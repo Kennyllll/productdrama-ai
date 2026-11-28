@@ -72,7 +72,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       sceneWarn: shotChecks({ ...s, layout: s.layout ?? autoLayout(s, i) }, basisOf(s, { name: sc.name, outdoor: sc.outdoor, sh, theme: videoTheme(v).theme === "custom" ? `custom:${videoTheme(v).themeText ?? ""}` : videoTheme(v).theme })).find((x) => x.startsWith("场地是")),
       members: (castOf(v.families, s.family ?? 1)?.members ?? []).filter((m) => !!s.hook?.selfie || m.id !== filmerId(v, s)).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100, role: m.role, label: `${m.name}（${roleOf(m.role).label}，${(m.heightCm / 100).toFixed(2)} 米）` })),
     };
-    if (!s.layout) stage[s.id].layout = castLayout(stage[s.id].layout, `${s.camera} ${s.description}`, stage[s.id].members ?? []);
+    if (!s.layout) stage[s.id].layout = castLayout(stage[s.id].layout, `${s.camera} ${s.description}`, stage[s.id].members ?? [], stage[s.id].productLen);
     return { code: s.id, label: labelOf(s, i), scene: sh, family: s.family ?? 1, special: s.special ?? "", locked: shots[i].locked };
   });
   const filmers = Object.fromEntries(

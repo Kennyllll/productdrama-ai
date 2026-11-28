@@ -30,3 +30,18 @@ test("写了谁的手就蹲着；没点到名字不放人；摆过的不动", ()
   const kept = { ...base, figures: [{ id: "x", kind: "child" as const, pose: "stand" as const, onProduct: false, dx: 1, dy: 0, yaw: 0 }] };
   assert.equal(castLayout(kept, "Kai", fam), kept);
 });
+
+test("人站在车身外面、互不重叠：不管机位从哪个方向拍", () => {
+  for (let i = 0; i < 8; i++) {
+    const base = autoLayout({ camera: "特写", description: "" }, i);
+    const l = castLayout(base, "爸爸Daniel的手调整座椅，妈妈Aiko在旁边，Kai看着", fam, 0.8);
+    const fs = l.figures!;
+    for (const f of fs) {
+      // 车沿南北放（yaw 0）：长 0.8、宽约 0.45；人中心要在车身外至少 0.3 米
+      const e = Math.hypot(f.dy / 0.4, f.dx / 0.224);
+      assert.ok(e > 1.5, `#${i} ${f.memberId} 在车里 (${f.dx}, ${f.dy})`);
+    }
+    for (let a = 0; a < fs.length; a++)
+      for (let b = a + 1; b < fs.length; b++) assert.ok(Math.hypot(fs[a].dx - fs[b].dx, fs[a].dy - fs[b].dy) > 0.45, `#${i} 两个人重叠`);
+  }
+});
