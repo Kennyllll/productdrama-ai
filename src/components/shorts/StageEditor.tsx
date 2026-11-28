@@ -12,6 +12,7 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import { saveProductRigAction, saveSceneVersionAction, sceneConflictsAction } from "@/app/scene-actions";
 import { saveShortLayoutAction } from "@/app/short-actions";
 import { camProblems, checkCam, fitProduct } from "@/lib/brain-camera";
+import { clearOfProduct } from "@/lib/auto-cast";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
 import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
@@ -107,9 +108,11 @@ export function StageEditor({
   onBrainCam,
   productLen = 0.8,
   noProduct = false,
+  fresh = false,
 }: {
   /** 分镜写了「无产品」（比如结尾 Logo）：不查产品大小 */
   noProduct?: boolean;
+  fresh?: boolean;
   /** 产品长（米）：3D 页检查产品有没有完整入画 */
   productLen?: number;
   /** 三栏 3D 页：场景列表、属性栏渲染到页面左右两栏 */
@@ -188,7 +191,7 @@ export function StageEditor({
   const commit = (next: Doc | ((d: Doc) => Doc)) => {
     const d = docRef.current;
     const raw = typeof next === "function" ? next(d) : next;
-    const fx = normalizeStage(raw, raw.rig ?? autoRig ?? KB002_RIG, activeItems(raw.items, scene.theme), [layout.camPos[0], layout.camPos[1]], members);
+    const fx = normalizeStage(raw, raw.rig ?? autoRig ?? KB002_RIG, activeItems(raw.items, scene.theme), [layout.camPos[0], layout.camPos[1]], members, productLen);
     setPast((p) => [...p.slice(-60), d]);
     setFuture([]);
     setDoc(fx.doc);
@@ -1077,6 +1080,12 @@ export function StageEditor({
     }),
     [noProduct, doc.bike, doc.bikeYaw, doc.rig, doc.items, doc.figures, rig, productLen, scene.theme, members],
   );
+  // 打开就查：旧摆位里人撞进产品 / 叠在一起，自动挪开（不保存，用户看一眼再点保存）；后台自动存构图时不动
+  useEffect(() => {
+    if (ro || locked || noProduct || !docRef.current.bike || new URLSearchParams(window.location.search).has("capture")) return;
+    if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length) commit((x) => x);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shotCode]);
   const problems = useMemo(() => (ro ? [] : camProblems({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene)), [ro, camNow.camPos, camNow.lookAt, camNow.lens, camScene]);
   const autoFit = () => {
     const r = fitProduct({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
@@ -1092,6 +1101,12 @@ export function StageEditor({
     setBrainMsg(`平台已自动修好机位（免费）：${r.fixes.join("；") || "机位没问题"}。还没保存，不满意点「撤销」`);
     if (brainBox.current) brainBox.current.open = true;
   };
+  // 没保存过的镜头：产品太小先免费自动放大（不保存，用户看一眼再点保存）
+  useEffect(() => {
+    if (!fresh || ro || locked || noProduct || new URLSearchParams(window.location.search).has("capture")) return;
+    if (problems.some((p) => p.small)) autoFit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shotCode]);
   const fixWithBrain = (ask: string) => {
     setAsk(ask);
     setAskOk(true);

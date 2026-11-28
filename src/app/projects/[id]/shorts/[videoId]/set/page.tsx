@@ -69,8 +69,9 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       brainReady,
       productLen: base?.lengthCm ? base.lengthCm / 100 : 0.8,
       noProduct: /^\s*(无产品|没有产品|不出现产品)/.test(s.productNote ?? ""),
+      fresh: !s.layout,
       sceneWarn: shotChecks({ ...s, layout: s.layout ?? autoLayout(s, i) }, basisOf(s, { name: sc.name, outdoor: sc.outdoor, sh, theme: videoTheme(v).theme === "custom" ? `custom:${videoTheme(v).themeText ?? ""}` : videoTheme(v).theme })).find((x) => x.startsWith("场地是")),
-      members: (castOf(v.families, s.family ?? 1)?.members ?? []).filter((m) => !!s.hook?.selfie || m.id !== filmerId(v, s)).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100, role: m.role, label: `${m.name}（${roleOf(m.role).label}，${(m.heightCm / 100).toFixed(2)} 米）` })),
+      members: (castOf(v.families, s.family ?? 1)?.members ?? []).filter((m) => !!s.hook?.selfie || m.id !== filmerId(v, s, castOf(v.families, s.family ?? 1)?.members)).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100, role: m.role, label: `${m.name}（${roleOf(m.role).label}，${(m.heightCm / 100).toFixed(2)} 米）` })),
     };
     if (!s.layout) stage[s.id].layout = castLayout(stage[s.id].layout, `${s.camera} ${s.description}`, stage[s.id].members ?? [], stage[s.id].productLen);
     return { code: s.id, label: labelOf(s, i), scene: sh, family: s.family ?? 1, special: s.special ?? "", locked: shots[i].locked };
@@ -78,8 +79,8 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
   const filmers = Object.fromEntries(
     v.shots.map((s) => {
       const ms = castOf(v.families, s.family ?? 1)?.members ?? [];
-      const id = filmerId(v, s);
-      return [s.id, { value: s.filmer ?? "", video: v.filmer ?? "", h: ms.find((m) => m.id === id)?.heightCm, dflt: ms.find((m) => m.id === v.filmer)?.name ?? "不指定", options: ms.map((m) => ({ id: m.id, label: `${m.name}（${roleOf(m.role).label}，${(m.heightCm / 100).toFixed(2)} 米）` })) }];
+      const id = filmerId(v, s, ms);
+      return [s.id, { value: s.filmer ?? "", video: v.filmer ?? "", h: ms.find((m) => m.id === id)?.heightCm, dflt: v.filmer ? (ms.find((m) => m.id === v.filmer)?.name ?? "不指定") : `自动：${ms.find((m) => m.id === filmerId(v, { ...s, filmer: undefined }, ms))?.name ?? "画面外的人"}`, options: ms.map((m) => ({ id: m.id, label: `${m.name}（${roleOf(m.role).label}，${(m.heightCm / 100).toFixed(2)} 米）` })) }];
     }),
   );
   return (

@@ -28,7 +28,7 @@ export function castConflicts(v: ShortVideo, s: ShortShot): string[] {
   if (!l || !cast) return [];
   const text = stripFilmer(stripNeg([s.description, s.camera, s.framePrompt, s.motionPrompt].join("\n")));
   const figs = figuresOf(l);
-  const fid = filmerId(v, s);
+  const fid = filmerId(v, s, cast.members);
   const inFrame = cast.members.filter((m) => figs.some((f) => f.memberId === m.id));
   const unbound = figs.some((f) => !f.memberId && f.kind === "adult");
   const now = inFrame.map((m) => m.name).join("、") || "没有家庭成员";

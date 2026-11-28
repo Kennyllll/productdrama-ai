@@ -488,7 +488,8 @@ export function ShortStudio({
               <label className="flex items-center gap-1">
                 拿手机的人：
                 <select disabled={busy} value={v.filmer ?? ""} onChange={(e) => changeFilmer(e.target.value)} className="rounded border border-white/10 bg-neutral-950 px-1 py-0.5 text-white">
-                  <option value="">不指定</option>
+                  <option value="">自动（每镜选没出镜的大人）</option>
+                  <option value="none">画面外的人（不是家里人）</option>
                   {cast.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}

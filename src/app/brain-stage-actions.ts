@@ -88,7 +88,7 @@ export async function brainStageAction(videoId: string, shotId: string, request:
     if (!s) throw new Error("镜头不存在");
     if (s.stage !== "draft") throw new Error("这一镜已经确认构图，先在镜头里点「退回构图」");
     const cast = castOf(v.families, s.family ?? 1);
-    const filmer = filmerId(v, s);
+    const filmer = filmerId(v, s, cast?.members);
     const ask = request.trim().slice(0, 500);
     if (ask.length < 2) throw new Error("先写一句要怎么调");
     const layout = s.layout ?? autoLayout(s, v.shots.indexOf(s));

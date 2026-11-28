@@ -359,7 +359,7 @@ export async function draftHookAction(videoId: string, libId: string, values: Re
     const base = v.shots.find((s) => s.hook) ?? first;
     const stage = lib.stage ?? DEFAULT_STAGE;
     const cast = castOf(v.families, first?.family ?? 1);
-    const filmer = filmerId(v, base ?? {});
+    const filmer = filmerId(v, base ?? {}, cast?.members);
     const members = cast?.members.filter((m) => m.id !== filmer) ?? [];
     const car = lib.scene === "car";
     const selfiePerson = selfie || car ? (cast?.members.find((m) => m.id === who) ?? selfieMember(cast?.members ?? [], filmer)) : undefined;
@@ -476,7 +476,7 @@ export async function adoptHookAction(videoId: string, libId: string, values: Re
       v.shots = [...hooks, s, ...body];
     } else v.shots = v.shots.map((x) => (x.id === old.id ? s : x));
     const stage = lib.stage ?? DEFAULT_STAGE;
-    let crew = people === undefined ? stage.people : cleanHookPeople(people, castOf(v.families, s.family ?? 1)?.members, filmerId(v, s)).people;
+    let crew = people === undefined ? stage.people : cleanHookPeople(people, castOf(v.families, s.family ?? 1)?.members, filmerId(v, s, castOf(v.families, s.family ?? 1)?.members)).people;
     const me = hook.selfie ? selfieMe(v, s, crew) : null;
     if (me) crew = crew.filter((c) => !me.memberId || c.memberId !== me.memberId);
     // 车里自拍：第一段不用 3D（产品不入镜，3D 里也没有汽车内饰）
@@ -500,7 +500,7 @@ export async function adoptHookAction(videoId: string, libId: string, values: Re
       s2.scene = s.scene ? { ...s.scene } : undefined;
       s2.family = s.family;
       s2.special = s.special;
-      const crew2 = cleanHookPeople(opts?.second?.people ?? lib.second.stage.people, castOf(v.families, s2.family ?? 1)?.members, filmerId(v, s2)).people;
+      const crew2 = cleanHookPeople(opts?.second?.people ?? lib.second.stage.people, castOf(v.families, s2.family ?? 1)?.members, filmerId(v, s2, castOf(v.families, s2.family ?? 1)?.members)).people;
       s2.layout = buildHookLayout({ ...lib.second.stage, people: crew2 }, s.layout ?? (old ?? base)?.layout, rigOf(v)?.gripY ?? 0.51);
       fixed.push(...fitFigureActions(s2.layout, rigOf(v)).map((x) => `第二段：${x}`));
       fitOp(s2, lib.second.stage.camH);
@@ -820,7 +820,7 @@ export async function setVideoFilmerAction(videoId: string, memberId: string | n
     const id = memberId || undefined;
     if (v.filmer === id) return { result: { state: state(videoId) } };
     const who = id ? castOf(v.families, 1)?.members.find((m) => m.id === id) : undefined;
-    if (id && !who) throw new Error("这个人不在这条视频的家庭里");
+    if (id && id !== "none" && !who) throw new Error("这个人不在这条视频的家庭里");
     if (listJobs(videoId).some((j) => j.status === "submitting" || j.status === "submitted")) throw new Error("有镜头正在生成，等生成完再换拍摄者");
     const label = (s: ShortShot) => (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`);
     const changed = v.shots.filter((s) => s.filmer === undefined);
@@ -1076,7 +1076,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
         need(s.description.trim().length > 0, "「画面」还没写：用一句中文写这一镜拍什么");
         if (s.framePrompt.trim().length <= 20) Object.assign(s, zhPrompts(s));
         need(!opMissing(s.operator), "拍摄者：勾了“空着的手入镜”，要先选动作");
-        need(!!s.hook?.selfie || !filmerId(v, s) || !(s.layout?.figures ?? []).some((f) => f.memberId === filmerId(v, s)), "拿手机的人不能同时出现在画面里：换一个人拍，或者把这个人偶换成别人");
+        need(!!s.hook?.selfie || !filmerId(v, s, castOf(v.families, s.family ?? 1)?.members) || !(s.layout?.figures ?? []).some((f) => f.memberId === filmerId(v, s, castOf(v.families, s.family ?? 1)?.members)), "拿手机的人不能同时出现在画面里：换一个人拍，或者把这个人偶换成别人");
         need(s.hook?.scene === "car" || (!!s.layout && !!s.compFile && fs.existsSync(path.join(videoDir(v.projectId, v.id), s.compFile))), "先在 3D 布景里摆好机位，并保存 3D 构图");
         s.stage = "comp_ok";
         break;
@@ -1568,7 +1568,7 @@ function selfieWho(v: ShortVideo, s: ShortShot): string {
 /** 出镜的人：Hook 面板里选的 → 妈妈 → 视频设定里拿手机的人 → 家里第一个大人 */
 function selfieId(v: ShortVideo, s: ShortShot): string | undefined {
   const members = castOf(v.families, s.family ?? 1)?.members ?? [];
-  return (members.find((x) => x.id === s.hook?.who) ?? selfieMember(members, filmerId(v, s)))?.id;
+  return (members.find((x) => x.id === s.hook?.who) ?? selfieMember(members, filmerId(v, s, members)))?.id;
 }
 
 /** 出镜的人的家庭资料（名字、年龄、发型、衣服），出图和看图检查用同一句 */
@@ -1604,7 +1604,7 @@ function carFramePrompt(v: ShortVideo, s: ShortShot): string {
 
 function selfieMe(v: ShortVideo, s: ShortShot, crew: HookPerson[]): HookPerson {
   const members = castOf(v.families, s.family ?? 1)?.members ?? [];
-  const fid = filmerId(v, s);
+  const fid = filmerId(v, s, members);
   void crew;
   const m = members.find((x) => x.id === s.hook?.who) ?? selfieMember(members, fid);
   return {
@@ -1690,8 +1690,8 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
 
 /** 拿手机的家庭成员：“Ryan, a 34-year-old man, …”（衣服跟视频节日）；没指定 = 空 */
 function filmerText(v: ShortVideo, s: ShortShot): string {
-  const id = filmerId(v, s);
-  const fam = id ? castOf(v.families, famOf(s)) : null;
+  const fam = castOf(v.families, famOf(s));
+  const id = filmerId(v, s, fam?.members);
   const m = fam?.members.find((x) => x.id === id);
   return fam && m ? memberText(m, videoTheme(v).theme, false) : "";
 }

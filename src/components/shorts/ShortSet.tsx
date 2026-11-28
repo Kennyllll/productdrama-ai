@@ -28,6 +28,8 @@ export interface StageProps {
   productLen?: number;
   /** 分镜写了「无产品」 */
   noProduct?: boolean;
+  /** 这一镜还没在 3D 里保存过：打开时平台先免费修好能修的 */
+  fresh?: boolean;
   /** 场地和文字对不上（服务端算好） */
   sceneWarn?: string;
 }
@@ -318,6 +320,7 @@ export function ShortSet({
               brainReady={st.brainReady}
               productLen={st.productLen}
               noProduct={st.noProduct}
+              fresh={st.fresh}
               glbUrl={glbUrl}
               modelId={modelId}
               rig={rig}

@@ -1,4 +1,5 @@
 // 3D 摆位的防呆规则（纯函数，客户端 3D 编辑器和测试共用）：谁骑车、谁拿车、车不立着时下车、新人偶放哪、场地物件叫什么、文字里 3D 摆不出来的动作。
+import { clearOfProduct } from "@/lib/auto-cast";
 import { isCarry, presetPose, rideOf, type FigureKind, type FigureSpec, type P3, type PoseTargets, type ProductRig } from "@/lib/figures";
 import { findItemType, type SceneItem } from "@/lib/shorts-scenes";
 import type { CastOption } from "@/lib/families";
@@ -188,7 +189,7 @@ export function attachCarried(d: StagePose, rig: ProductRig): StagePose {
  * 每次改完摆位都过一遍：有人拿车 → 车挂到手上；车不是立着的 → 骑车的人自动下车（站到车旁）；
  * 多人骑 → 只留第一个。返回新的摆位和要告诉用户的话（显示在刚点的按钮旁边）。
  */
-export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items: SceneItem[] = [], cam?: [number, number], members: Pick<CastOption, "id" | "name">[] = []): { doc: T; notes: string[] } {
+export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items: SceneItem[] = [], cam?: [number, number], members: Pick<CastOption, "id" | "name">[] = [], len = 0.8): { doc: T; notes: string[] } {
   const notes: string[] = [];
   let out: T = d;
   const carriers = d.bike ? d.figures.filter((f) => !f.onProduct && isCarry(f.pose)) : [];
@@ -209,6 +210,13 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
     }
     out = { ...out, figures: figs };
     notes.push(`${why}：${extra.map((f) => figName(d.figures, f, members)).join("、")}已下车，站到车旁边`);
+  }
+  if (out.bike) {
+    const c = clearOfProduct(out.figures, out.bikeYaw, len);
+    if (c.moved.length) {
+      out = { ...out, figures: c.figures };
+      notes.push(`${c.figures.filter((f) => c.moved.includes(f.id)).map((f) => figName(c.figures, f, members)).join("、")}撞进产品里或和别人叠在一起，已自动挪开`);
+    }
   }
   return { doc: out, notes };
 }

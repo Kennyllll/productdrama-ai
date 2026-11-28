@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { castLayout } from "@/lib/auto-cast";
+import { castLayout, clearOfProduct } from "@/lib/auto-cast";
+import type { FigureSpec } from "@/lib/figures";
 import { autoLayout } from "@/lib/shorts-set";
 
 const fam = [
@@ -44,4 +45,15 @@ test("人站在车身外面、互不重叠：不管机位从哪个方向拍", ()
     for (let a = 0; a < fs.length; a++)
       for (let b = a + 1; b < fs.length; b++) assert.ok(Math.hypot(fs[a].dx - fs[b].dx, fs[a].dy - fs[b].dy) > 0.45, `#${i} 两个人重叠`);
   }
+});
+
+test("人撞进产品 / 两人叠在一起：自动挪到车外、分开，骑车的人不动", () => {
+  const f = (id: string, dx: number, dy: number, pose: FigureSpec["pose"] = "crouch", onProduct = false): FigureSpec => ({ id, kind: "adult", pose, onProduct, dx, dy, yaw: 0 });
+  const r = clearOfProduct([f("r", 0, 0, "ride", true), f("a", 0.1, -0.3), f("b", 0.12, -0.32, "stand")], 0, 0.8);
+  assert.deepEqual(r.moved.sort(), ["a", "b"]);
+  const [rider, a, b] = r.figures;
+  assert.equal(rider.dx, 0);
+  for (const p of [a, b]) assert.ok(Math.hypot(p.dy / 0.4, p.dx / 0.224) > 1.3, JSON.stringify(p));
+  assert.ok(Math.hypot(a.dx - b.dx, a.dy - b.dy) >= 0.42);
+  assert.deepEqual(clearOfProduct([f("a", 0.9, 0)], 0, 0.8).moved, []);
 });

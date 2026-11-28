@@ -1,4 +1,4 @@
-import { filmerId, filmerScale } from "@/lib/families";
+import { filmerId, filmerScale, guessFilmer } from "@/lib/families";
 import { operatorPrompt } from "@/lib/shorts-operator";
 import { stripFilmer } from "@/lib/shorts-sync";
 import { test } from "node:test";
@@ -88,4 +88,20 @@ test("filmer sentences are not counted as people in 3D", () => {
   assert.doesNotMatch(stripFilmer("Maya 蹲着，爸爸 Marcus 在手机后面拍，画面里看不到他"), /Marcus/);
   assert.doesNotMatch(stripFilmer("Zoe smiles. Marcus's shadow falls on the path."), /Marcus/);
   assert.match(stripFilmer("Maya 蹲着，爸爸 Marcus 在旁边鼓掌"), /Marcus/);
+});
+
+test("没设拍摄者：按分镜推断谁拍", () => {
+  const ms = [
+    { id: "d", name: "Daniel", age: 36, role: "dad" },
+    { id: "a", name: "Aiko", age: 34, role: "mom" },
+    { id: "k", name: "Kai", age: 4, role: "son" },
+    { id: "g", name: "Keiko", age: 66, role: "grandma" },
+  ] as Parameters<typeof guessFilmer>[1];
+  assert.equal(guessFilmer("Kai骑车，爸爸Daniel在后面小跑跟随，妈妈Aiko举着手机拍摄", ms), "a");
+  assert.equal(guessFilmer("Daniel推出车，Aiko和Kai站在车道上，Kai笑着拍手", ms), "g");
+  assert.equal(guessFilmer("Kai骑车，Keiko鼓掌，Aiko指着Kai", ms), "d");
+  assert.equal(guessFilmer("Daniel、Aiko、Kai、Keiko一起", ms), undefined);
+  assert.equal(filmerId({}, { description: "Kai骑车，Keiko鼓掌，Aiko指着Kai" }, ms), "d");
+  assert.equal(filmerId({ filmer: "none" }, { description: "Kai骑车" }, ms), undefined);
+  assert.equal(filmerId({}, { description: "Kai骑车", hook: { selfie: true } }, ms), undefined);
 });

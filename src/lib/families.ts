@@ -337,10 +337,27 @@ export const PRESET_FAMILIES: FamilyData[] = [
 /** 预置成员（按 id）：老数据迁移时补每人的节日衣服 */
 export const presetMember = (id: string) => PRESET_FAMILIES.flatMap((f) => f.members).find((m) => m.id === id);
 
-/** 这一镜谁拿手机：镜头自己设的优先；"none" = 不指定 */
-export function filmerId(v: { filmer?: string }, s: { filmer?: string }): string | undefined {
+const FILMING = "(举着?手机|拿着?手机|用手机|在拍|拍摄|拍下|拍照|录像|录视频)";
+const escRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** 分镜里没写谁拍：文字里写了「X 举着手机拍摄」就是 X；否则选这一镜没出镜的大人；都出镜了 = 画面外的人 */
+export function guessFilmer(text: string, members: Pick<FamilyMember, "id" | "name" | "age" | "role">[]): string | undefined {
+  const low = text.toLowerCase();
+  const named = members.filter((m) => m.name.trim() && low.includes(m.name.trim().toLowerCase()));
+  const says = named.find((m) => new RegExp(`${escRe(m.name.trim())}[^，。,.；;]{0,8}${FILMING}`, "i").test(text));
+  if (says) return says.id;
+  return members.find((m) => !named.includes(m) && memberKind(m) === "adult")?.id;
+}
+
+/** 这一镜谁拿手机：镜头自己设的 → 视频设定 → 按分镜自动（给了 members 才推断）；"none" = 画面外的人 */
+export function filmerId(
+  v: { filmer?: string },
+  s: { filmer?: string; description?: string; camera?: string; hook?: { selfie?: boolean } },
+  members?: Pick<FamilyMember, "id" | "name" | "age" | "role">[],
+): string | undefined {
   const id = s.filmer ?? v.filmer;
-  return id && id !== "none" ? id : undefined;
+  if (id) return id !== "none" ? id : undefined;
+  return members && !s.hook?.selfie ? guessFilmer(`${s.camera ?? ""} ${s.description ?? ""}`, members) : undefined;
 }
 
 /** 拿手机的高度按拍摄者身高缩放（预设按 1.75 米的大人） */
