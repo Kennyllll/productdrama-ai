@@ -4,7 +4,7 @@ import { askConfirm } from "@/components/ConfirmHost";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { confirmBibleAction } from "@/app/actions";
-import { createFromTemplateAction, createShortVideoAction, deleteTemplateAction, setTemplateThemeAction } from "@/app/short-actions";
+import { createFromTemplateAction, createShortVideoAction, saveShortVideoAction, deleteTemplateAction, setTemplateThemeAction } from "@/app/short-actions";
 import { THEMES } from "@/lib/shorts-scenes";
 import Link from "next/link";
 import { gapsText, type ProductGap } from "@/lib/product-readiness";
@@ -29,6 +29,7 @@ export function NewShortForm({
   hasPackaging,
   gaps = [],
   families = [],
+  colors = [],
 }: {
   projectId: string;
   templates: { id: string; label: string; description: string; needsPackaging?: boolean }[];
@@ -36,6 +37,8 @@ export function NewShortForm({
   hasPackaging: boolean;
   gaps?: ProductGap[];
   families?: { id: string; name: string; who: string }[];
+  /** 这个产品已有的颜色款（不选 = 原色） */
+  colors?: { id: string; name: string }[];
 }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
@@ -44,6 +47,7 @@ export function NewShortForm({
   const [themeText, setThemeText] = useState("");
   const [fam, setFam] = useState(families.length ? "?" : "");
   const [error, setError] = useState("");
+  const [color, setColor] = useState("");
   const ask = gaps.find((g) => g.fields?.length);
   const [facts, setFacts] = useState<Record<string, string>>(() => Object.fromEntries((ask?.fields ?? []).map((f) => [f.key, f.value])));
   const confirmFacts = () =>
@@ -78,6 +82,10 @@ export function NewShortForm({
         start(async () => {
           const r = tp ? await createFromTemplateAction(projectId, tp.id, title, theme, themeText, fams) : await createShortVideoAction(projectId, title, pick, theme, themeText, fams);
           if (r.error || !r.result) return setError(r.error ?? "创建失败");
+          if (color) {
+            const c = await saveShortVideoAction(r.result, { colorId: color });
+            if (c.error) return setError(`视频建好了，但颜色没换上：${c.error}`);
+          }
           router.push(`/projects/${projectId}/shorts/${r.result}`);
         });
       }}
@@ -176,6 +184,18 @@ export function NewShortForm({
           </button>
         </div>
       ) : null}
+      <label className="block text-sm">
+        <span className="text-neutral-400">产品颜色</span>
+        <select value={color} onChange={(e) => setColor(e.target.value)} className={inputClass}>
+          <option value="">原色（产品资料里的颜色）</option>
+          {colors.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <span className="mt-1 block text-xs text-neutral-500">要新颜色：建好视频后在「视频设定 → 产品颜色」里建，传这个颜色的实物照。</span>
+      </label>
       <label className="block text-sm">
         <span className="text-neutral-400">标题（可空）</span>
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="例如：圣诞 · 爷爷奶奶送礼" className={inputClass} />

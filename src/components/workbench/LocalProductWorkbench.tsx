@@ -10,7 +10,7 @@ import { DrawingCalibrate } from "@/components/workbench/DrawingCalibrate";
 import type { ModelCad } from "@/lib/model-repo";
 import { Tag } from "@/components/ui";
 import { BibleRow } from "@/components/workbench/BibleRow";
-import { ColorKits, ModelBuilder, PhotoSlots, StickersBody } from "@/components/workbench/ProductKit";
+import { ModelBuilder, PhotoSlots, StickersBody } from "@/components/workbench/ProductKit";
 import { PROVIDERS, WHITE_REQUIRED } from "@/lib/fal-catalog";
 import { RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import type { KitData } from "@/lib/product-kit";
@@ -151,7 +151,7 @@ export function LocalProductWorkbench({
   const detailIds = new Set(details.map((d) => d.id));
 
   const done1 = !!product.name.trim() && product.sellingPoints.length > 0;
-  const done2 = !!logo && kit.white.length > 0 && (!!model || missingWhite.length === 0);
+  const done2 = !!logo && (!!model || (kit.white.length > 0 && missingWhite.length === 0));
   const done3 = !!model && reviewing.length === 0;
   const done4 = unconfirmed.length === 0;
   const precision3: Precision = model ? precisionOf({ source: model.source ?? "upload", cad: model.cad }) : "approx";
@@ -312,7 +312,7 @@ export function LocalProductWorkbench({
         done={done2}
         summary={`角度照 ${kit.white.length}/10 · 细节照 ${details.length} · Logo ${logo ? "有" : "缺"} · 贴纸 ${kit.stickers.length}`}
       >
-        <Part title="角度照" hint="至少 4 张：正面、左侧、背面、右侧。白底、产品占满画面、不要手，用手机原图。">
+        <Part title={model ? "角度照（可选）" : "角度照"} hint={model ? "已有 3D 模型，角度照可以不传；传了出首帧时细节更准。白底、产品占满画面、不要手。" : "至少 4 张：正面、左侧、背面、右侧。白底、产品占满画面、不要手，用手机原图。"}>
           <PhotoSlots projectId={projectId} kind="white_photo" assets={kit.white} required={model ? [] : WHITE_REQUIRED} library={kit.library.filter((a) => detailIds.has(a.id))} warnings={photoWarnings} />
         </Part>
 
@@ -463,13 +463,9 @@ export function LocalProductWorkbench({
         ) : null}
 
         {model ? (
-          <details className="rounded-lg border border-white/10 p-3">
-            <summary className="cursor-pointer text-sm text-neutral-200">其他颜色款（可选）{kit.colors.length ? ` · ${kit.colors.length} 个` : ""}</summary>
-            <p className="mt-2 text-xs text-neutral-500">每个颜色传这个颜色的实物照，出首帧时颜色、Logo 和贴纸照它来。</p>
-            <div className="mt-2">
-              <ColorKits kit={kit} hasBase />
-            </div>
-          </details>
+          <p className="rounded-lg border border-white/10 p-3 text-xs text-neutral-400">
+            其他颜色款不在这里传：新建短视频时选颜色，要新颜色就在视频页「视频设定 → 产品颜色」里建。{kit.colors.length ? `已有 ${kit.colors.length} 个颜色款。` : ""}
+          </p>
         ) : null}
       </Step>
 

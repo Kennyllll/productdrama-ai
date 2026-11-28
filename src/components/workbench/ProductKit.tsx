@@ -76,7 +76,7 @@ export function PhotoSlots({
   return (
     <div>
       <p className="mb-2 text-xs text-neutral-400">
-        已传 {got}/10 · <span className="text-amber-200">★</span> 必传{got < 10 ? "，其余选传，多传审核和出首帧更准" : ""}
+        已传 {got}/10 · {required.length ? <><span className="text-amber-200">★</span> 必传{got < 10 ? "，其余选传，多传审核和出首帧更准" : ""}</> : "都是选传"}
       </p>
       <ul className="grid max-w-2xl grid-cols-5 gap-2">
         {WHITE_ANGLES.map((a) => {

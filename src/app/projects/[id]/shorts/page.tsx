@@ -12,6 +12,7 @@ import { cadDir, getProductModel } from "@/lib/model-repo";
 import { listTemplates } from "@/lib/shorts-templates-repo";
 import { listFamilies } from "@/lib/families-repo";
 import { productGapsOf } from "@/lib/product-readiness-repo";
+import { loadKit } from "@/lib/product-kit";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +75,7 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
           <Card title="新建短视频">
             <NewShortForm
               gaps={productGapsOf(id)}
+              colors={loadKit(id).colors}
               projectId={id}
               templates={SHORT_TEMPLATES.map((t) => ({ id: t.id, label: t.label, description: t.description, needsPackaging: Boolean(t.needsPackaging) }))}
               saved={listTemplates().map((t) => ({ id: t.id, name: t.name, v: t.v, theme: t.theme, themeText: t.themeText, shots: t.shots.length, fromProduct: t.fromProduct, needsPackaging: Boolean(findTemplate(t.baseTemplateId).needsPackaging) }))}
