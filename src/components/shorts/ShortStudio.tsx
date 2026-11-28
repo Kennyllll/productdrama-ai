@@ -220,6 +220,7 @@ export function ShortStudio({
         r = await setVideoThemeAction(v.id, theme, text, true);
       }
       apply({ error: r.error, result: r.result?.state }, "已换节日");
+      recapture(r.result?.state);
     });
   };
 
@@ -244,6 +245,7 @@ export function ShortStudio({
         r = await setVideoFamilyAction(v.id, Number(slot), id || null, true);
       }
       apply({ error: r.error, result: r.result?.state }, "已换家庭");
+      recapture(r.result?.state);
     });
   const changeFilmer = (id: string) =>
     start(async () => {
@@ -253,6 +255,7 @@ export function ShortStudio({
         r = await setVideoFilmerAction(v.id, id || null, true);
       }
       apply({ error: r.error, result: r.result?.state }, "已换拿手机的人");
+      recapture(r.result?.state);
     });
 
   const live = useMemo(() => ({ ...v, shots }), [v, shots]);
@@ -329,14 +332,33 @@ export function ShortStudio({
         : next.video.shots,
     );
   };
+  // 换节日 / 家庭 / 拿手机的人以后构图被清掉的镜头：排队在后台逐镜重新保存
+  const capQ = useRef<string[]>([]);
+  const capN = useRef(0);
+  const capUrl = (id: string) => `/projects/${v.projectId}/shorts/${v.id}/set?shot=${id}&capture=1`;
+  const recapture = (s?: StudioState) => {
+    const ids = (s?.video.shots ?? []).filter((x) => x.stage === "draft" && x.layout && !x.compFile && x.hook?.scene !== "car" && !x.endCard).map((x) => x.id);
+    if (!ids.length) return;
+    capQ.current = ids.slice(1);
+    capN.current = ids.length;
+    setBgCap(capUrl(ids[0]));
+    setMsg({ tone: "ok", text: `${ids.length} 镜的 3D 构图要重新保存：正在后台自动保存，不用管…` });
+  };
   // 后台保存 3D 构图：隐藏的 3D 页存完会发消息回来
   useEffect(() => {
     if (!bgCap) return;
     const on = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || (e.data as { type?: string } | null)?.type !== "pd-3d-saved") return;
+      const nxt = capQ.current.shift();
+      if (nxt) {
+        setMsg({ tone: "ok", text: `3D 构图后台保存中…还剩 ${capQ.current.length + 1} 镜` });
+        return setBgCap(capUrl(nxt));
+      }
       setBgCap(null);
       void studioStateAction(v.id).then(merge);
-      setMsg({ tone: "ok", text: "3D 构图已在后台自动保存" });
+      const n = capN.current;
+      capN.current = 0;
+      setMsg({ tone: "ok", text: n > 1 ? `${n} 镜的 3D 构图已在后台重新保存。下一步：逐镜看一眼，点「① 确认构图」` : "3D 构图已在后台自动保存" });
     };
     window.addEventListener("message", on);
     const t = setTimeout(() => {

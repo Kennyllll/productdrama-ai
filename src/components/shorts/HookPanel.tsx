@@ -98,6 +98,7 @@ export function HookPanel({ videoId, lib, shot, targetId, setHref, onDone, onClo
         setSelfie(!on);
         return onDone(r);
       }
+      if (r.result && onBgCapture) onBgCapture(setHref(shot.id));
       onDone(r, on ? "已改成自拍：3D 已把拿手机的人摆到镜头前。文字还是旧的，点「重写剧本」（约 $0.01）" : "已取消自拍：3D 已去掉自拍的人。文字还是旧的，点「重写剧本」（约 $0.01）");
       setMsg("改了自拍：文字还是按旧设置写的，点「重写剧本」");
     });
@@ -113,6 +114,7 @@ export function HookPanel({ videoId, lib, shot, targetId, setHref, onDone, onClo
         setWho(prev);
         return onDone(r);
       }
+      if (r.result && onBgCapture && r.result.video.shots.find((x) => x.id === shot.id)?.compFile === null) onBgCapture(setHref(shot.id));
       onDone(r, "已换出镜的人：文字还是按旧的人写的，点「重写剧本」（约 $0.01）");
       setMsg("换了出镜的人：文字还是按旧的人写的，点「重写剧本」");
     });
