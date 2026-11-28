@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { emptyBible } from "@/lib/mock/demo";
-import { gapsText, productGaps } from "@/lib/product-readiness";
+import { gapsText, guessAge, productGaps } from "@/lib/product-readiness";
 import type { LocalProduct } from "@/lib/types";
 
 const filled: LocalProduct = {
@@ -25,4 +25,12 @@ test("必须确认的细节：没填或没勾都算缺", () => {
   assert.equal(g.length, 1);
   assert.match(g[0].text, /尺寸、适用年龄/);
   assert.equal(productGaps(null, [], false)[0].step, 1);
+});
+
+test("旧产品缺年龄：从类目「2–5 岁」猜出建议，新建短视频旁边直接确认", () => {
+  assert.equal(guessAge({ category: "儿童出行 / 平衡车（2–5 岁）", sellingPoints: [] }), "2–5 岁");
+  assert.equal(guessAge({ category: "平衡车", sellingPoints: [] }), "");
+  const bible = filled.bible.map((f) => (f.key === "age" ? { ...f, value: "需用户提供", needsConfirmation: true } : f));
+  const g = productGaps({ ...filled, category: "平衡车（2–5 岁）", bible }, [], true);
+  assert.deepEqual(g[0].fields, [{ key: "age", label: "适用年龄", value: "2–5 岁" }]);
 });

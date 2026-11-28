@@ -3,6 +3,7 @@
 import { askConfirm } from "@/components/ConfirmHost";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { confirmBibleAction } from "@/app/actions";
 import { createFromTemplateAction, createShortVideoAction, deleteTemplateAction, setTemplateThemeAction } from "@/app/short-actions";
 import { THEMES } from "@/lib/shorts-scenes";
 import Link from "next/link";
@@ -43,6 +44,15 @@ export function NewShortForm({
   const [themeText, setThemeText] = useState("");
   const [fam, setFam] = useState(families.length ? "?" : "");
   const [error, setError] = useState("");
+  const ask = gaps.find((g) => g.fields?.length);
+  const [facts, setFacts] = useState<Record<string, string>>(() => Object.fromEntries((ask?.fields ?? []).map((f) => [f.key, f.value])));
+  const confirmFacts = () =>
+    start(async () => {
+      const r = await confirmBibleAction(projectId, facts);
+      if (r.error) return setError(r.error);
+      setError("");
+      router.refresh();
+    });
   const [pending, start] = useTransition();
   const tp = pick.startsWith("tpl:") ? saved.find((x) => `tpl:${x.id}` === pick) : undefined;
   const t = tp ? undefined : templates.find((x) => x.id === pick);
@@ -170,6 +180,25 @@ export function NewShortForm({
         <span className="text-neutral-400">标题（可空）</span>
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="例如：圣诞 · 爷爷奶奶送礼" className={inputClass} />
       </label>
+      {ask?.fields ? (
+        <div className="space-y-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm">
+          <p className="text-amber-200">这个产品还差 {ask.fields.length} 项细节要你确认（照片看不出来，出图和写剧本要用）：</p>
+          {ask.fields.map((f) => (
+            <label key={f.key} className="block">
+              <span className="text-neutral-300">{f.label}</span>
+              <input
+                value={facts[f.key] ?? ""}
+                onChange={(e) => setFacts((x) => ({ ...x, [f.key]: e.target.value }))}
+                placeholder={f.key === "age" ? "例：2–5 岁" : f.key === "size" ? "例：长 80 × 高 55 cm，座高 30–38 cm" : ""}
+                className={inputClass}
+              />
+            </label>
+          ))}
+          <button type="button" disabled={pending} onClick={confirmFacts} className="rounded-lg bg-amber-400 px-3 py-1.5 text-sm font-medium text-black disabled:opacity-50">
+            确认并保存（免费）
+          </button>
+        </div>
+      ) : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <button disabled={pending || gaps.length > 0} className="rounded-lg bg-amber-400 px-3 py-1.5 text-sm font-medium text-black disabled:cursor-not-allowed disabled:opacity-50">
@@ -183,6 +212,7 @@ export function NewShortForm({
             </Link>
           </span>
         ) : null}
+        {fam === "?" ? <span className="text-xs text-amber-300">还要在上面选一个家庭。</span> : null}
       </div>
     </form>
   );
