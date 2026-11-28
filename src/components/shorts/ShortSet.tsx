@@ -198,6 +198,7 @@ export function ShortSet({
     if (dirty && !await askConfirm("这个镜头的修改还没保存，切换会丢掉。确定切换？")) return;
     setCode(c);
   };
+  const nextTodo = shotsView.find((s) => s.code !== code && !s.locked && (!s.edited || s.needsCapture));
   const saveAll = () => (stageDirty ? setStageSave((n) => n + 1) : setCap((n) => n + 1));
   return (
     <div className="space-y-3">
@@ -260,6 +261,25 @@ export function ShortSet({
             知道了
           </button>
         </p>
+      ) : null}
+      {!lockedMsg && cur ? (
+        canSave ? (
+          <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
+            下一步：看一眼画面里的人、车和机位{!cur.edited && st?.layout.figures?.length ? "（已按分镜文字自动摆好）" : ""}，不对就拖一下，然后点右上角「保存」。
+          </p>
+        ) : (
+          <p className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-400/5 px-3 py-2 text-sm text-emerald-100">
+            {cur.label ?? ""} 已保存。下一步：
+            {nextTodo ? (
+              <button type="button" onClick={() => goShot(nextTodo.code)} className="rounded border border-emerald-400/50 px-2 py-0.5 hover:bg-emerald-400/10">
+                摆 {nextTodo.label ?? nextTodo.code}
+              </button>
+            ) : null}
+            <Link href={`/projects/${projectId}/shorts/${videoId}?shot=${code}`} className="rounded border border-emerald-400/50 px-2 py-0.5 hover:bg-emerald-400/10">
+              {nextTodo ? "或" : ""}回镜头点「确认构图」
+            </Link>
+          </p>
+        )
       ) : null}
       {b && st?.sceneWarn ? (
         <p className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">

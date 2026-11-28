@@ -67,7 +67,7 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
       }
     });
 
-  const bind = (patch: Parameters<typeof setShotSceneAction>[2]) => run(() => setShotSceneAction(videoId, shot.code, patch), "已保存本镜场地设置");
+  const bind = (patch: Parameters<typeof setShotSceneAction>[2], ok = "已保存本镜场地设置") => run(() => setShotSceneAction(videoId, shot.code, patch), ok);
 
   const saveVersion = () =>
     start(async () => {
@@ -105,7 +105,7 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
         <select className={inp} disabled={pending || Boolean(locked)} value={sc.id} onChange={async (e) => {
           const id = e.target.value;
           if (dirty && !await askConfirm("3D 里还有没保存的改动（人偶、产品位置）。换场地会重新载入，这些改动会丢。\n\n先点右上角「保存」再换更稳妥。仍然现在换？")) return;
-          bind({ sceneId: id });
+          bind({ sceneId: id }, "已换场地：看一眼 3D 里的人、车和机位，再点右上角「保存」");
         }}>
           {scenes.map((s) => (
             <option key={s.id} value={s.id}>
