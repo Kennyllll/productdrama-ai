@@ -38,6 +38,8 @@ export interface CamScene {
   h: number;
   items: SceneItem[];
   people: { name: string; x: number; y: number; h: number }[];
+  /** 分镜写的是特写 / 近景：只拍手和产品，不该拍到整个人 */
+  close?: boolean;
 }
 
 /** 产品外框的 8 个角（车头沿 [-sin, cos]，宽按长的 0.45 估） */
@@ -117,6 +119,8 @@ export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; sm
   const pts = productPts(s);
   if (!inFrame(c, pts, 1)) out.push({ msg: "产品被画面裁掉了", ask: `产品被画面裁掉了：镜头拉远或换个角度，让整个产品完整入画；${keep}` });
   else if ((productSpan(c, s) ?? 1) < SMALL) out.push({ msg: "产品在画面里太小", ask: `产品在画面里太小：镜头拉近一点或换焦段，让产品更大，但要完整入画；${keep}`, small: true });
+  else if (s.close && s.people.some((p) => inFrame(c, [[p.x, p.y, Math.max(0.3, p.h * 0.85)]], 1)) && (productSpan(c, s) ?? 1) < CLOSE)
+    out.push({ msg: "特写拍到了整个人", ask: `这一镜是特写：镜头推近，只拍手和产品，人只露手或半边身子，产品完整入画；${keep}`, small: true });
   const [bx, by] = s.bike;
   const sx = bx - c.camPos[0];
   const sy = by - c.camPos[1];
@@ -139,10 +143,13 @@ export function productSpan(c: Cam, s: CamScene): number | null {
   return Math.max(Math.max(...ys) - Math.min(...ys), (Math.max(...xs) - Math.min(...xs)) * (9 / 16));
 }
 const SMALL = 0.5;
+/** 特写时产品至少占这么大 */
+const CLOSE = 0.85;
 
 /** 产品太小：免费自动修。看向产品中心，机位朝产品推近（高度不变、不近于 0.6 米、不穿墙穿家具），还不够再换长焦；做不到返回 null */
 export function fitProduct(c0: Cam, s: CamScene, target = 0.6): { cam: Cam; note: string } | null {
   if (!s.bike) return null;
+  if (s.close) target = Math.max(target, 0.9);
   const pts = productPts(s);
   const z = c0.camPos[2];
   const look: P3 = [s.bike[0], s.bike[1], r2(Math.min(s.h / 2, 0.5))];

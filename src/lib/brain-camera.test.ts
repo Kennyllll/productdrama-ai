@@ -82,3 +82,13 @@ test("自动放大不会把站着拍的机位推到产品头顶（俯角不超�
   assert.ok((1.5 - r.cam.lookAt[2]) / d <= Math.tan(Math.PI / 6) + 1e-6);
   assert.ok((productSpan(r.cam, s) ?? 0) >= 0.5);
 });
+
+test("特写拍到整个人：平台报出来，自动放大后产品占满画面", () => {
+  const s = { bike: [0, 0] as [number, number], bikeYaw: 0, len: 0.8, h: 0.6, items: [], people: [{ name: "Daniel", x: 0.2, y: 0.6, h: 1.75 }], close: true };
+  const c = { camPos: [0, -1.2, 1.3] as [number, number, number], lookAt: [0, 0, 0.4] as [number, number, number], lens: 28 };
+  assert.ok(camProblems(c, s).some((p) => p.msg === "特写拍到了整个人" && p.small));
+  assert.ok(!camProblems(c, { ...s, close: false }).some((p) => p.msg === "特写拍到了整个人"));
+  const r = fitProduct(c, s);
+  assert.ok(r && (productSpan(r.cam, s) ?? 0) > (productSpan(c, s) ?? 0));
+  assert.ok(!camProblems(r!.cam, s).some((p) => /裁掉|特写/.test(p.msg)));
+});

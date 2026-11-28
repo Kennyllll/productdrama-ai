@@ -109,10 +109,12 @@ export function StageEditor({
   productLen = 0.8,
   noProduct = false,
   fresh = false,
+  closeUp = false,
 }: {
   /** 分镜写了「无产品」（比如结尾 Logo）：不查产品大小 */
   noProduct?: boolean;
   fresh?: boolean;
+  closeUp?: boolean;
   /** 产品长（米）：3D 页检查产品有没有完整入画 */
   productLen?: number;
   /** 三栏 3D 页：场景列表、属性栏渲染到页面左右两栏 */
@@ -1076,9 +1078,10 @@ export function StageEditor({
               len: productLen,
               h: Math.max(0.4, (doc.rig ?? rig)?.gripY ?? 0.6),
               items: activeItems(doc.items, scene.theme),
+              close: closeUp,
               people: doc.figures.map((f, k) => ({ name: members.find((m) => m.id === f.memberId)?.name ?? `人偶${k + 1}`, x: (doc.bike?.[0] ?? 0) + (f.onProduct ? 0 : f.dx), y: (doc.bike?.[1] ?? 0) + (f.onProduct ? 0 : f.dy), h: f.h ?? (f.kind === "adult" ? 1.7 : 1) })),
     }),
-    [noProduct, doc.bike, doc.bikeYaw, doc.rig, doc.items, doc.figures, rig, productLen, scene.theme, members],
+    [noProduct, doc.bike, doc.bikeYaw, doc.rig, doc.items, doc.figures, rig, productLen, scene.theme, members, closeUp],
   );
   // 打开就查：旧摆位里人撞进产品 / 叠在一起，自动挪开（不保存，用户看一眼再点保存）；后台自动存构图时不动
   useEffect(() => {

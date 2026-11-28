@@ -30,6 +30,8 @@ export interface StageProps {
   noProduct?: boolean;
   /** 这一镜还没在 3D 里保存过：打开时平台先免费修好能修的 */
   fresh?: boolean;
+  /** 分镜写的是特写 / 近景 */
+  closeUp?: boolean;
   /** 场地和文字对不上（服务端算好） */
   sceneWarn?: string;
 }
@@ -321,6 +323,7 @@ export function ShortSet({
               productLen={st.productLen}
               noProduct={st.noProduct}
               fresh={st.fresh}
+              closeUp={st.closeUp}
               glbUrl={glbUrl}
               modelId={modelId}
               rig={rig}
