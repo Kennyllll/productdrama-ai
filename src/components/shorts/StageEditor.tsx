@@ -1103,6 +1103,12 @@ export function StageEditor({
     setNote((n) => [n, `${who}离镜头太近，已挪到车旁边或后面`].filter(Boolean).join("；"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nearKey]);
+  // 大脑输入框：先按平台查到的第一条问题把要求填好；用户自己改过就不再覆盖
+  const askTouched = useRef(false);
+  const firstAsk = problems[0]?.ask ?? "";
+  useEffect(() => {
+    if (!askTouched.current) setAsk(firstAsk);
+  }, [firstAsk]);
   const autoFit = () => {
     const r = fitProduct({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
     if (!r) return setBrainMsg("⚠ 平台自动放大做不到（推近会撞墙 / 家具或裁掉产品），可以点「让大脑修好」");
@@ -1181,7 +1187,7 @@ export function StageEditor({
     <div className="space-y-2 rounded-xl border border-violet-400/30 bg-violet-400/5 p-3">
       <p className="text-white">跟大脑说一句 <span className="text-[11px] text-neutral-400">说想怎么摆人、车和机位，大脑帮你摆</span></p>
       <div className="flex gap-2">
-        <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="比如：小孩骑在车上，大人站在旁边，镜头拉远拍全车" className="min-w-0 flex-1 rounded border border-white/10 bg-neutral-950 px-2 py-1 text-white" />
+        <input value={ask} onChange={(e) => ((askTouched.current = true), setAsk(e.target.value))} placeholder="比如：小孩骑在车上，大人站在旁边，镜头拉远拍全车" className="min-w-0 flex-1 rounded border border-white/10 bg-neutral-950 px-2 py-1 text-white" />
         <button type="button" disabled={!brainReady || thinking || askOk || ask.trim().length < 2} onClick={() => setAskOk(true)} className="rounded-lg bg-violet-400 px-3 py-1 font-medium text-black disabled:opacity-40">
           {thinking ? "想中…" : "让大脑调"}
         </button>

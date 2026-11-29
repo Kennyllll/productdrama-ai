@@ -7,7 +7,7 @@ const field = "rounded-md border border-white/10 bg-black/40 px-2 py-1 text-xs t
 
 /** 超次数 / 超预算：管理员当场输 PIN + 写原因放行这一次。放行后才算勾上 */
 export function OverLimitApproval({ videoId, shotId, kind, usd, approved, onApproved }: { videoId: string; shotId: string; kind: string; usd: number; approved: boolean; onApproved: (ok: boolean) => void }) {
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState("检查没过，要重出这一镜");
   const [pin, setPin] = useState("");
   const [msg, setMsg] = useState("");
   const [pending, start] = useTransition();

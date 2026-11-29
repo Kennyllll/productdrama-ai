@@ -10,7 +10,7 @@ const btn = "rounded-md border border-white/15 px-2 py-1 text-xs text-neutral-20
 /** 调整预算：降低直接改；提高要写原因 + 管理员 PIN；超过默认 1.5 倍再勾一次 */
 export function BudgetEditor({ budget, defaultUsd, custom, busy, onSet }: { budget: number; defaultUsd: number; custom: boolean; busy: boolean; onSet: (usd: number | null, reason: string, pin: string, bigOk: boolean) => void }) {
   const [draft, setDraft] = useState("");
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState("这条视频要多出几镜，预算不够");
   const [pin, setPin] = useState("");
   const [bigOk, setBigOk] = useState(false);
   const n = Number(draft);

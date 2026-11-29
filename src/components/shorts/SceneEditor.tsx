@@ -37,7 +37,7 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
   const [ai, setAi] = useState("");
   const [msg, setMsg] = useState("");
   const [q, setQ] = useState<Quote | null>(null);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState("参考图和 3D 场地不像，重新生成");
   const locked = shot.locked;
   const openQuote = (r = reason) =>
     start(async () => {

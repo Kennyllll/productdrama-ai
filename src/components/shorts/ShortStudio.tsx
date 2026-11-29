@@ -426,6 +426,8 @@ export function ShortStudio({
       else for (const g of gaps) await saveShortLayoutAction(v.id, g.x.id, null);
     }
     for (const h of hands) await setShotOperatorAction(v.id, h.x.id, opNoHand(h.x.operator));
+    // 拿回最新分镜：不然页面里旧的拍摄者设置再被保存一次，会把刚存好的构图清掉
+    if (hands.length) merge(await studioStateAction(v.id));
     startAuto(list.map((x) => x.id), shots, true);
   };
   const bgCapture = (u: string) => {
@@ -1205,7 +1207,8 @@ export function ShortStudio({
                 shotId: s.id,
                 kind,
                 seconds: kind === "video" ? s.genSeconds : 0,
-                reason,
+                // 重做原因先按上次检查结果填好，用户看一眼就行
+                reason: reason || s.checkNote?.trim().slice(0, 160) || "上一版和 3D 构图对不上，重出一次",
                 overLimit: false,
                 quote: null,
               });
