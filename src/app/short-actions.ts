@@ -66,7 +66,7 @@ import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision 
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
-import { cleanCarDraft, cleanShotNotes, dropGlare } from "@/lib/prompt-clean";
+import { cleanCarDraft, cleanShotNotes, dropGlare, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
 import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
 import { blockingText, itemSight, PEDAL_MOTION, PEDAL_RULE } from "@/lib/shorts-blocking";
@@ -1304,7 +1304,7 @@ function castPortraits(v: ShortVideo, s: ShortShot): RefPart[] {
     .slice(0, 4);
 }
 
-const FRAME_PROMPT_MAX = 4900;
+const FRAME_PROMPT_LIMIT = 4900;
 
 /** 产品的车把 / 座椅接触点：模型页保存的为准；没保存时和 3D 页一样先用 KB002 的（3D 页会按模型尺寸估，服务器这边拿不到尺寸） */
 /** 工厂精确模型按本镜机位的截图：首帧检查拿它比形状（照片建模的近似模型不算） */
@@ -1619,8 +1619,9 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const NOTES = "@@NOTES@@";
   const parts = [
     s.hook?.selfie ? SELFIE_STYLE : me?.sc.outdoor ? (FRAME_STYLE[look] ?? FRAME_STYLE.ugc).replace("filmed it at home: natural indoor light", "filmed it outside the house: natural outdoor daylight") : (FRAME_STYLE[look] ?? FRAME_STYLE.ugc),
-    ...plan.map((r, k) => `Image ${k + 1} ${r.text}`),
-    s.layout ? layoutText(s.layout) : "",
+    ...refLines(plan.map((r) => r.text)),
+    // 产品朝向在下面 3D 摆位里写了，机位这段不重复
+    s.layout ? layoutText(s.layout).replace(/\s*Product orientation \([^)]*\):[^.]*\./, "") : "",
     s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt): ${blockingText(s.layout, rigOf(v))}` : "",
     s.layout?.bike && rigOf(v)?.footY !== undefined ? `Pedals: ${PEDAL_RULE}.` : "",
     castText(v, s),
@@ -1629,7 +1630,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     otherFamily ? "This shot shows a different family from the earlier shots: different people and a different home; only the product is the same model." : "",
     specialText(v, s),
     NOTES,
-    s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s)),
+    s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), true),
     s.hook?.selfie ? "" : "Nobody looks into the lens: each person's eyes are on the product, their hands or another person.",
     s.productNote.trim()
       ? `Product: ${p?.name || "the product"} — use the product reference photos: keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "structure")?.value.trim() || p?.bible.find((f) => f.key === "geometry")?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
@@ -1641,7 +1642,8 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
       : "The product appears fully assembled and out of any box. No cardboard boxes, shipping boxes, product packaging or unwrapping anywhere in the image.",
     "No text, captions, watermarks or UI overlays in the image.",
   ].filter(Boolean);
-  // Sunburst 的 prompt 上限 5000 字符：超了先缩短「画面细节」，其余规则一个字不删
+  // Sunburst 的 prompt 上限 5000 字符：超了先缩短「画面细节」，其余规则一个字不删。Seedream 没有这个上限，不缩
+  const FRAME_PROMPT_MAX = frameModelOf(s).id === "sunburst" ? FRAME_PROMPT_LIMIT : Infinity;
   const lead = "Shot notes (wardrobe, expression, light and mood only; positions, actions and background come from above): ";
   // 衣服以家庭库为准、自拍画风以手机前置为准：补充文字里打架的句子直接删掉
   const notes = cleanShotNotes(s.framePrompt.trim().replace(/^English:\s*/i, ""), {
@@ -1674,6 +1676,13 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     if (out.length <= FRAME_PROMPT_MAX) break;
     const k = parts.findIndex((x) => cut.test(x));
     if (k >= 0) parts[k] = parts[k].replace(cut, "").trim();
+    out = build();
+  }
+  // 最后兜底：次要的整段依次去掉，保证不会卡在字数上
+  for (const re of [/^Set dressing/, /^Location:/, /^The product appears fully assembled/]) {
+    if (out.length <= FRAME_PROMPT_MAX) break;
+    const k = parts.findIndex((x) => re.test(x));
+    if (k >= 0) parts.splice(k, 1);
     out = build();
   }
   return out;
@@ -1767,7 +1776,8 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const me = kind === "scene" ? shotScene(v, s) : null;
   if (kind === "scene" && !me) throw new Error("本镜还没有场地");
   const prompt = kind === "video" ? videoPromptOf(v, s) : kind === "scene" ? scenePromptOf(me!) : framePromptOf(v, s);
-  if (kind !== "video" && prompt.length > 5000) throw new Error(`提示词 ${prompt.length} 字符，超过出图模型的 5000 上限：先删减场地或镜头的特殊要求`);
+  // 5000 字上限只有 Sunburst（首帧选 Sunburst、场地参考图）有；Seedream 不拦
+  if ((kind === "scene" || (kind === "frame" && frameModelOf(s).id === "sunburst")) && prompt.length > 5000) throw new Error(`提示词 ${prompt.length} 字符，超过 Sunburst 的 5000 上限：首帧换成 Seedream 4.5 就能出`);
   const hash = paramsKey(kind, { prompt, seconds: secs, resolution: kind === "video" ? v.resolution : kind === "frame" ? jobModelOf(kind, s) : "", frameJobId: kind === "video" ? s.frameJobId : kind === "scene" ? `${me!.sc.id}:v${me!.ver.v}` : s.compFile });
   let unit: number = kind === "video" ? videoUsdPerSec(s, v.resolution) : kind === "frame" ? frameModelOf(s).usd : FRAME_USD_FALLBACK;
   // 估价接口免费；能拿到金额就以它为准

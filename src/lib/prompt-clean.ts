@@ -48,3 +48,23 @@ export function cleanCarDraft(t: string, lang: "en" | "zh"): string {
       .replace(/[，；]$/, "。");
   return cleanShotNotes(t.replace(SIDE_EN, "in the middle of the frame"), { wardrobe: true, selfie: false }).text;
 }
+
+const CASTING = /^is the approved casting photo of (.+?): (.*)$/;
+/** 参考图说明：连着几张定妆照、要求一样的，合成一句（「图 3–5 依次是 A、B、C 的定妆照」），省字也更清楚 */
+export function refLines(texts: string[]): string[] {
+  const out: string[] = [];
+  for (let k = 0; k < texts.length; ) {
+    const m = CASTING.exec(texts[k]);
+    let j = k + 1;
+    if (m) while (j < texts.length && CASTING.exec(texts[j])?.[2] === m[2]) j++;
+    if (!m || j - k < 2) {
+      out.push(`Image ${k + 1} ${texts[k]}`);
+      k++;
+      continue;
+    }
+    const who = texts.slice(k, j).map((t) => CASTING.exec(t)![1]);
+    out.push(`Images ${k + 1}–${j} are the approved casting photos of ${who.slice(0, -1).join(", ")} and ${who[who.length - 1]}, in that order; for each person: ${m[2].replace(/\bIgnore its\b/g, "Ignore each photo's")}`);
+    k = j;
+  }
+  return out;
+}

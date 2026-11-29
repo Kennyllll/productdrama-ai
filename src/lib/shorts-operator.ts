@@ -189,8 +189,14 @@ export const operatorShows = (op: string | undefined, l: SetLayout | null | unde
 };
 
 /** 写进首帧 / 视频提示词：姿态 + 按机位算出来露什么、不露什么 */
-export function operatorPrompt(op: string | undefined, l?: SetLayout | null, who?: string): string {
+export function operatorPrompt(op: string | undefined, l?: SetLayout | null, who?: string, frame = false): string {
   const o = parseOp(op);
+  // 首帧（一张图）：拍的人身体不在画面里时，只写露出来的那只手；「整段视频」的句子不写
+  if (frame && !o.custom && l && !o.shadow && !operatorView(o.pose, l).parts.length) {
+    if (!o.hand) return "The person filming is behind the phone and not in the image: no body parts, no phone, no face.";
+    const fh = freeHand(o);
+    return `Only the free ${fh.side} hand of the person filming${who ? ` (${who})` : ""} shows: it enters from the bottom-${fh.side} corner of the frame${o.act ? `, ${actOf(o.act)!.en}` : ""}, small and slightly out of focus, never covering the product or anyone's face. No other part of them, no phone and no face in the image.`;
+  }
   const bits: string[] = who ? [`The person holding the phone and filming is ${who}; only the parts described below can show.`] : [];
   if (o.custom) bits.push(`The person filming with the phone is partly visible: ${o.custom}.`);
   else {
