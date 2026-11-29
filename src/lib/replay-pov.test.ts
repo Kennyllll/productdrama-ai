@@ -6,6 +6,7 @@ import { castLayout, clearOfProduct } from "@/lib/auto-cast";
 import { guessFilmer } from "@/lib/families";
 import { KB002_RIG } from "@/lib/figures";
 import { autoLayout } from "@/lib/shorts-set";
+import { defaultOperator, opHandIssue } from "@/lib/shorts-operator";
 import { needsHolder, normalizeStage, type StagePose } from "@/lib/stage-rules";
 
 const FAMILY = [
@@ -45,4 +46,14 @@ SHOTS.forEach((text, i) => {
     assert.ok(!needsHolder(doc, KB002_RIG), "平衡车立着没人扶");
     assert.equal(clearOfProduct(doc.figures, doc.bikeYaw, 0.8).moved.length, 0, "有人撞进车里或叠在一起");
   });
+});
+
+test("回放 POV 送礼 · 2：分镜没写拍摄者的手，默认不让手入镜；特写里手入镜要报出来", () => {
+  SHOTS.forEach((text, i) => {
+    const camera = text.split(" ")[0];
+    assert.ok(!defaultOperator({ camera, description: text }).includes("hand"), `#${i + 1} 默认让拍摄者的手入镜`);
+  });
+  assert.equal(opHandIssue({ camera: "特写", description: SHOTS[2], operator: "stand+hand=wave" }), "特写里拍摄者的手入镜，会盖住画面");
+  assert.equal(opHandIssue({ camera: "中景", description: SHOTS[1], operator: "stand+hand=point" }), "分镜没写拍摄者的手，3D 里却让手入镜");
+  assert.equal(opHandIssue({ camera: "中景", description: "拍摄者伸出手指向Kai", operator: "stand+hand=point" }), "");
 });

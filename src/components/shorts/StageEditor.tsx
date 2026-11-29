@@ -12,7 +12,7 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import { saveProductRigAction, saveSceneVersionAction, sceneConflictsAction } from "@/app/scene-actions";
 import { saveShortLayoutAction } from "@/app/short-actions";
 import { camProblems, checkCam, fitProduct } from "@/lib/brain-camera";
-import { clearOfProduct } from "@/lib/auto-cast";
+import { awayFromCam, clearOfProduct } from "@/lib/auto-cast";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
 import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, needsHolder, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
@@ -1080,7 +1080,7 @@ export function StageEditor({
               h: Math.max(0.4, (doc.rig ?? rig)?.gripY ?? 0.6),
               items: activeItems(doc.items, scene.theme),
               close: closeUp,
-              people: doc.figures.map((f, k) => ({ name: members.find((m) => m.id === f.memberId)?.name ?? `人偶${k + 1}`, x: (doc.bike?.[0] ?? 0) + (f.onProduct ? 0 : f.dx), y: (doc.bike?.[1] ?? 0) + (f.onProduct ? 0 : f.dy), h: f.h ?? (f.kind === "adult" ? 1.7 : 1) })),
+              people: doc.figures.map((f, k) => ({ id: f.id, name: members.find((m) => m.id === f.memberId)?.name ?? `人偶${k + 1}`, x: (doc.bike?.[0] ?? 0) + (f.onProduct ? 0 : f.dx), y: (doc.bike?.[1] ?? 0) + (f.onProduct ? 0 : f.dy), h: f.h ?? (f.kind === "adult" ? 1.7 : 1) })),
     }),
     [noProduct, doc.bike, doc.bikeYaw, doc.rig, doc.items, doc.figures, rig, productLen, scene.theme, members, closeUp],
   );
@@ -1091,6 +1091,18 @@ export function StageEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shotCode]);
   const problems = useMemo(() => (ro ? [] : camProblems({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene)), [ro, camNow.camPos, camNow.lookAt, camNow.lens, camScene]);
+  // 有人离镜头太近：自动挪到产品旁边或后面（不保存，用户看一眼再点保存；一键摆好时跟着存）
+  const nearKey = problems.map((p) => p.near).filter(Boolean).join(",");
+  useEffect(() => {
+    const d = docRef.current;
+    if (!nearKey || ro || locked || !d.bike) return;
+    const r = awayFromCam(d.figures, [camNow.camPos[0] - d.bike[0], camNow.camPos[1] - d.bike[1]], nearKey.split(","), d.bikeYaw, productLen);
+    if (!r.moved.length) return;
+    commit((x) => ({ ...x, figures: r.figures }));
+    const who = r.moved.map((id) => figName(d.figures, d.figures.find((f) => f.id === id)!, members)).join("、");
+    setNote((n) => [n, `${who}离镜头太近，已挪到车旁边或后面`].filter(Boolean).join("；"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearKey]);
   const autoFit = () => {
     const r = fitProduct({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
     if (!r) return setBrainMsg("⚠ 平台自动放大做不到（推近会撞墙 / 家具或裁掉产品），可以点「让大脑修好」");

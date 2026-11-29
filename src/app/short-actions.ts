@@ -68,7 +68,7 @@ import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
 import { cleanCarDraft, cleanShotNotes, dropGlare } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
-import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf } from "@/lib/shorts-operator";
+import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
 import { blockingText, itemSight, PEDAL_MOTION, PEDAL_RULE } from "@/lib/shorts-blocking";
 import path from "node:path";
 import {
@@ -212,16 +212,6 @@ function cleanHook(h: unknown, useSeconds: number): ShotHook {
   return { name: str(x.name, 30).trim() || "开头", cut, zoomB: cut ? Math.round(clampNum(x.zoomB, 1, 1.5, 1) * 100) / 100 : undefined, ...lib, ...fx };
 }
 
-/** 正文镜头默认露一点拍摄者，像家长随手拍：低机位就蹲着；有孩子的镜头隔一镜伸手 / 指；户外只拍产品的镜头露影子 */
-function defaultOperator(s: ShortShot, i: number): string {
-  const t = `${s.camera} ${s.description}`.toLowerCase();
-  const pose = /低机位|低角度|地面|蹲|low angle|floor/.test(t) ? "crouch" : "stand";
-  const kid = /孩子|女儿|儿子|宝宝|小孩|child|kid|toddler|boy|girl/.test(t);
-  const out = /户外|室外|车道|院子|后院|公园|人行道|outdoor|driveway|yard|park|sidewalk/.test(t);
-  if (kid && i % 2 === 1) return `${pose}+hand=${i % 4 === 1 ? "point" : "reach"}`;
-  if (!kid && out) return `${pose}+shadow`;
-  return pose;
-}
 
 function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
   const gen0 = Math.round(clampNum(s.genSeconds, VIDEO_MIN_SEC, 12, VIDEO_MIN_SEC));
@@ -1004,7 +994,7 @@ export async function aiShotsAction(videoId: string): Promise<Result<StudioState
     if (!Array.isArray(list) || !list.length) throw new AiError("AI 没有返回分镜，请重试");
     v.shots = list.slice(0, 8).map((s, i) => cleanShot({ ...s, id: undefined, hook: i === 0 ? { name: "原版" } : undefined }));
     v.shots.forEach((s, i) => {
-      if (i > 0 && !s.operator) s.operator = defaultOperator(s, i);
+      if (i > 0 && !s.operator) s.operator = defaultOperator(s);
     });
     v.hooksReady = true;
     v.exportHooks = [];

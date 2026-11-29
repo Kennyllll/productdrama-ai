@@ -37,7 +37,7 @@ export interface CamScene {
   len: number;
   h: number;
   items: SceneItem[];
-  people: { name: string; x: number; y: number; h: number }[];
+  people: { id?: string; name: string; x: number; y: number; h: number }[];
   /** 分镜写的是特写 / 近景：只拍手和产品，不该拍到整个人 */
   close?: boolean;
 }
@@ -107,8 +107,8 @@ export function checkCam(raw: Cam, s: CamScene): { cam: Cam | null; fixes: strin
 }
 
 /** 3D 页实时检查当前机位：每条问题带一句写好的要求，点「让大脑修好」直接交给大脑 */
-export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; small?: boolean }[] {
-  const out: { msg: string; ask: string; small?: boolean }[] = [];
+export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; small?: boolean; near?: string }[] {
+  const out: { msg: string; ask: string; small?: boolean; near?: string }[] = [];
   const keep = "人和产品的位置保持原样";
   const z = c.camPos[2];
   if (wallBetween([c.camPos[0], c.camPos[1]], z, s.items)) out.push({ msg: "机位在墙外", ask: `机位在墙外：把机位挪回屋里，拍全产品；${keep}` });
@@ -126,10 +126,19 @@ export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; sm
   const sy = by - c.camPos[1];
   const sl = Math.hypot(sx, sy) || 1;
   for (const p of s.people) {
+    // 人离镜头比产品近得多、又在画面里：在最前面显得很大（只露半个头 / 一只大手），盖住画面
+    const d = Math.hypot(p.x - c.camPos[0], p.y - c.camPos[1]);
+    const seen = [0.1, p.h * 0.5, p.h * 0.85].some((z) => {
+      const q = project(c, [p.x, p.y, z]);
+      return q !== null && Math.abs(q[0]) <= 1.1 && Math.abs(q[1]) <= 1.1;
+    });
     const t = ((p.x - c.camPos[0]) * sx + (p.y - c.camPos[1]) * sy) / (sl * sl);
-    if (t <= 0.05 || t >= 0.8) continue;
     const off = Math.abs((p.x - c.camPos[0]) * sy - (p.y - c.camPos[1]) * sx) / sl;
-    if (off < 0.25) out.push({ msg: `${p.name} 挡在镜头和产品中间`, ask: `${p.name} 挡住了产品：挪一下 ${p.name} 的站位或换个机位，让产品完整露出来；产品保持原样` });
+    // 挡在中间的人也在镜头这一侧：同样自动挪到产品旁边或后面
+    if (t > 0.05 && t < 0.8 && off < 0.25)
+      out.push({ msg: `${p.name} 挡在镜头和产品中间`, ask: `${p.name} 挡住了产品：挪一下 ${p.name} 的站位或换个机位，让产品完整露出来；产品保持原样`, near: p.id ?? p.name });
+    else if (d < Math.min(1.2, 0.7 * sl) && seen)
+      out.push({ msg: `${p.name} 离镜头太近，在画面前面显得很大`, ask: `${p.name} 离镜头太近：把 ${p.name} 挪到产品旁边或后面；产品和机位保持原样`, near: p.id ?? p.name });
   }
   return out;
 }

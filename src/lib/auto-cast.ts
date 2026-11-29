@@ -120,3 +120,23 @@ export function clearOfProduct(figs: FigureSpec[], bikeYaw = 0, len = 0.8): { fi
   for (const f of out) if (moved.has(f.id)) f.yaw = Math.round((Math.atan2(-f.dx, -f.dy) * 180) / Math.PI);
   return { figures: out, moved: [...moved] };
 }
+
+/** 离镜头太近的人（在画面最前面显得很大）：挪到产品另一侧（镜像到产品后面），面朝产品，再查一遍不撞车、不叠人。
+ * cam 是机位相对产品的位置。骑着 / 拿着 / 手按在车把上扶车的人不挪 */
+export function awayFromCam(figs: FigureSpec[], cam: [number, number], ids: string[], bikeYaw = 0, len = 0.8): { figures: FigureSpec[]; moved: string[] } {
+  const n = Math.hypot(cam[0], cam[1]);
+  if (n < 1e-6) return { figures: figs, moved: [] };
+  const u = [cam[0] / n, cam[1] / n];
+  const r = (x: number) => Math.round(x * 1000) / 1000;
+  const moved: string[] = [];
+  const out = figs.map((f) => {
+    if (!ids.includes(f.id) || f.onProduct || isCarry(f.pose) || (f.pose === "hold" && f.custom?.handL)) return f;
+    const a = f.dx * u[0] + f.dy * u[1];
+    if (a <= 0) return f;
+    moved.push(f.id);
+    const dx = f.dx - 2 * a * u[0];
+    const dy = f.dy - 2 * a * u[1];
+    return { ...f, dx: r(dx), dy: r(dy), yaw: r((Math.atan2(-dx, -dy) * 180) / Math.PI) };
+  });
+  return moved.length ? { figures: clearOfProduct(out, bikeYaw, len).figures, moved } : { figures: figs, moved };
+}

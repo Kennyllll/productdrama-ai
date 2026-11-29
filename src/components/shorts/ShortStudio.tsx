@@ -43,6 +43,7 @@ import {
   deleteHookShotAction,
   shotStageAction,
   saveShortLayoutAction,
+  setShotOperatorAction,
   type StageAction,
   type StudioState,
   fitShotActionsAction,
@@ -92,6 +93,7 @@ import { type TextField } from "@/lib/shorts-sync";
 import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
 import type { Conflict } from "@/lib/shorts";
 import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
+import { opHandIssue, opNoHand } from "@/lib/shorts-operator";
 import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
 import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
@@ -361,8 +363,10 @@ export function ShortStudio({
     return cast.filter((m) => m.name.trim() && (x.description ?? "").includes(m.name.trim()) && m.id !== who && !bound.has(m.id)).map((m) => m.name);
   };
   const gaps = shots.map((x, i) => ({ x, i, names: castGap(x) })).filter((g) => g.names.length);
+  // 拍摄者空着的手入镜，可这一镜是特写 / 分镜没写：一键摆好时自动去掉手再重存
+  const hands = shots.map((x, i) => ({ x, i, why: x.stage === "draft" && !x.endCard ? opHandIssue(x) : "" })).filter((h) => h.why);
   // 要自动摆的镜头：还没存构图，或者 3D 和分镜里的人对不上
-  const needsComp = (x: ShortShot) => x.stage === "draft" && x.hook?.scene !== "car" && !x.endCard && (!x.compFile || castGap(x).length > 0);
+  const needsComp = (x: ShortShot) => x.stage === "draft" && x.hook?.scene !== "car" && !x.endCard && (!x.compFile || castGap(x).length > 0 || !!opHandIssue(x));
   const recapture = (s?: StudioState) => {
     const all = s?.video.shots ?? [];
     startAuto(all.filter((x) => needsComp(x) && x.layout && !x.compFile).map((x) => x.id), all, false);
@@ -374,6 +378,7 @@ export function ShortStudio({
       if (!redo) list = list.filter((x) => !gaps.some((g) => g.x.id === x.id));
       else for (const g of gaps) await saveShortLayoutAction(v.id, g.x.id, null);
     }
+    for (const h of hands) await setShotOperatorAction(v.id, h.x.id, opNoHand(h.x.operator));
     startAuto(list.map((x) => x.id), shots, true);
   };
   const bgCapture = (u: string) => {
@@ -858,9 +863,9 @@ export function ShortStudio({
                 去做这一镜 →
               </button>
             ) : null}
-            {gaps.length ? (
+            {gaps.length || hands.length ? (
               <p className="basis-full text-xs text-amber-200">
-                平台查到：{gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`).join("；")}。点「一键摆好全部镜头」会按分镜重摆。
+                平台查到：{[...gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`), ...hands.map((h) => `#${h.i + 1} ${h.why}`)].join("；")}。点「一键摆好全部镜头」会自动改好。
               </p>
             ) : null}
             {autoRes ? (

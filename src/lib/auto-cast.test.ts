@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { castLayout, clearOfProduct } from "@/lib/auto-cast";
+import { awayFromCam, castLayout, clearOfProduct } from "@/lib/auto-cast";
 import type { FigureSpec } from "@/lib/figures";
 import { autoLayout } from "@/lib/shorts-set";
 
@@ -78,4 +78,14 @@ test("动作按这个人自己那段话判断：隔着逗号也认得「抓住�
   const base = autoLayout({ camera: "中景", description: "" }, 2);
   const l = castLayout(base, "爸爸Daniel跑过去，双手抓住车把，妈妈Aiko在旁边笑着拍手", fam, 0.8);
   assert.deepEqual(l.figures!.map((f) => f.pose), ["hold", "stand"]);
+});
+
+test("离镜头太近的人挪到产品另一侧，不撞进产品；扶着车把的人不挪", () => {
+  const a = { id: "a", kind: "adult" as const, pose: "point" as const, onProduct: false, dx: 0.15, dy: -0.9, yaw: 0 };
+  const h = { id: "h", kind: "adult" as const, pose: "hold" as const, onProduct: false, dx: 0.4, dy: -0.5, yaw: 0, custom: { handL: [0, 0.5, 0.3] as [number, number, number] } };
+  const r = awayFromCam([a, h], [0, -1.6], ["a", "h"], 0, 0.8);
+  assert.deepEqual(r.moved, ["a"]);
+  const f = r.figures.find((x) => x.id === "a")!;
+  assert.ok(f.dy > 0.4, "挪到产品后面");
+  assert.deepEqual(r.figures.find((x) => x.id === "h"), h);
 });

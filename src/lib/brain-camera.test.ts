@@ -92,3 +92,10 @@ test("特写拍到整个人：平台报出来，自动放大后产品占满画�
   assert.ok(r && (productSpan(r.cam, s) ?? 0) > (productSpan(c, s) ?? 0));
   assert.ok(!camProblems(r!.cam, s).some((p) => /裁掉|特写/.test(p.msg)));
 });
+
+test("人离镜头比产品近得多、又在画面里：报「离镜头太近」；站在产品后面的人不报", () => {
+  const s: CamScene = { bike: [0, 0], bikeYaw: 0, len: 0.8, h: 0.6, items: [], people: [{ id: "a", name: "Aiko", x: 0.15, y: -0.9, h: 1.7 }, { id: "d", name: "Daniel", x: 0.3, y: 0.8, h: 1.7 }] };
+  const c = { camPos: [0, -1.6, 1.3] as [number, number, number], lookAt: [0, 0, 0.3] as [number, number, number], lens: 28 };
+  const near = camProblems(c, s).filter((p) => p.near).map((p) => p.near);
+  assert.deepEqual(near, ["a"]);
+});

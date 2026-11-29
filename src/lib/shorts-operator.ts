@@ -56,6 +56,30 @@ export const opMissing = (op: string | undefined) => {
   return !o.custom && o.hand && !o.act ? "空着的手入镜：还没选动作（必填）" : "";
 };
 export const opCompKey = (o: OpSpec) => [o.custom ? "custom" : o.pose, o.hand ? `${o.phone}${o.act}` : ""].join("|");
+/** 分镜里写了拍摄者自己的手入镜（POV 伸手 / 镜头前的手），才把空着的手画进画面 */
+const WANTS_HAND = /拍摄者|拿手机的人|镜头外|画面外|(?:镜头|画面)(?:前|下方|边缘|下角)[^，。]{0,6}手|伸出[^，。]{0,4}手|pov[^，。]{0,6}手|own hand|filmer'?s hand/i;
+const CLOSE_UP = /特写|近景|close/i;
+/** 空着的手入镜：特写里会盖住半个画面；分镜没写也不该加。返回要告诉用户的话，没问题返回空 */
+export function opHandIssue(s: { camera?: string; description?: string; operator?: string }): string {
+  const o = parseOp(s.operator);
+  if (o.custom || !o.hand) return "";
+  if (CLOSE_UP.test(s.camera ?? "")) return "特写里拍摄者的手入镜，会盖住画面";
+  if (!WANTS_HAND.test(`${s.camera ?? ""} ${s.description ?? ""}`)) return "分镜没写拍摄者的手，3D 里却让手入镜";
+  return "";
+}
+/** 去掉空着的手，其他（姿态、影子）不变 */
+export const opNoHand = (op: string | undefined) => opString({ ...parseOp(op), hand: false, act: null });
+
+/** 正文镜头默认的拍摄者：低机位就蹲着；分镜写了拍摄者的手才让手入镜（特写不入）；户外没孩子的镜头露影子 */
+export function defaultOperator(s: { camera?: string; description?: string }): string {
+  const t = `${s.camera ?? ""} ${s.description ?? ""}`.toLowerCase();
+  const pose = /低机位|低角度|地面|蹲|low angle|floor/.test(t) ? "crouch" : "stand";
+  const kid = /孩子|女儿|儿子|宝宝|小孩|child|kid|toddler|boy|girl/.test(t);
+  const out = /户外|室外|车道|院子|后院|公园|人行道|outdoor|driveway|yard|park|sidewalk/.test(t);
+  if (WANTS_HAND.test(t) && !CLOSE_UP.test(s.camera ?? "")) return `${pose}+hand=${kid ? "point" : "reach"}`;
+  if (!kid && out) return `${pose}+shadow`;
+  return pose;
+}
 export const poseOf = (p: OpPose) => OP_POSES.find((x) => x.id === p) ?? OP_POSES[0];
 
 export function describeOp(op: string | undefined): string {
