@@ -141,6 +141,7 @@ export function ShortStudio({
   families = [],
   hookLib = [],
   cast = [],
+  productNoun = "产品",
 }: {
   initial: StudioState;
   templates: { id: string; label: string; look: string }[];
@@ -161,6 +162,7 @@ export function ShortStudio({
   hookLib?: HookDef[];
   /** 家庭位 1 的成员：选谁拿手机 */
   cast?: { id: string; name: string; age?: number; role?: MemberRole }[];
+  productNoun?: string;
 }) {
   const [st, setSt] = useState(initial);
   const [shots, setShots] = useState<ShortShot[]>(initial.video.shots);
@@ -370,6 +372,51 @@ export function ShortStudio({
   const recapture = (s?: StudioState) => {
     const all = s?.video.shots ?? [];
     startAuto(all.filter((x) => needsComp(x) && x.layout && !x.compFile).map((x) => x.id), all, false);
+  };
+  // 「+ 镜头」：点一个剧情模板，按这条视频的家里人和产品填好画面，不用自己写
+  const [addMenu, setAddMenu] = useState(false);
+  const shotTemplates = () => {
+    const kid = cast.find((m) => typeof m.age === "number" && m.age < 14)?.name ?? "孩子";
+    const adults = cast.filter((m) => typeof m.age === "number" && m.age >= 14).map((m) => m.name);
+    const [a1, a2] = [adults[0] ?? "爸爸", adults[1] ?? "妈妈"];
+    const P = productNoun;
+    return [
+      { beat: "看到礼物", camera: "中景，手机手持，从正面拍摄", description: `${kid}看到系着红色蝴蝶结的${P}，瞪大眼睛冲过去，${a1}在旁边笑着看。` },
+      { beat: "第一次骑", camera: "中远景，手机手持，从侧面跟随拍摄", description: `${kid}骑着${P}向前滑行，${a1}在后面小跑跟随。` },
+      { beat: "家人鼓掌", camera: "中景，手机手持，从侧面拍摄", description: `${kid}骑着${P}滑过，${a2}在旁边拍手欢呼。` },
+      { beat: "产品细节", camera: "特写，手机手持，焦点在座椅调节处", description: `${a1}的手调整${P}座椅高度，${kid}在旁边看。` },
+      { beat: "收车结尾", camera: "中景，手机手持，从正面拍摄", description: `${a1}蹲着帮${kid}把${P}靠墙放好，${kid}还坐在座椅上舍不得下来。` },
+    ];
+  };
+  const addShot = (t?: { beat: string; camera: string; description: string }) => {
+    const nid = Math.random().toString(36).slice(2, 10);
+    const next: ShortShot[] = [
+      ...shots,
+      {
+        id: nid,
+        beat: t?.beat ?? "",
+        useSeconds: 3,
+        trimStart: 0,
+        genSeconds: VIDEO_MIN_SEC,
+        description: t?.description ?? "",
+        camera: t?.camera ?? "",
+        caption: "",
+        productNote: "",
+        compositeNote: "",
+        framePrompt: "",
+        motionPrompt: "",
+        stage: "draft",
+        layout: null,
+        compFile: null,
+        frameJobId: null,
+        videoJobId: null,
+        checkNote: "",
+      },
+    ];
+    setAddMenu(false);
+    setShots(next);
+    setFocus(nid);
+    act(() => saveShortVideoAction(v.id, { shots: next }), "已加一个镜头并保存");
   };
   const autoAll = async () => {
     let list = shots.filter(needsComp);
@@ -842,7 +889,7 @@ export function ShortStudio({
           ? !v.concepts.length
             ? aiReady
               ? ["点下面的「AI 出 4 个创意」", null]
-              : ["还没填 DeepSeek Key：点下面「+ 镜头」自己写第一个镜头（免费）", null]
+              : ["还没填 DeepSeek Key：点下面「+ 镜头」，点一个剧情模板（免费）", null]
             : !v.conceptId
               ? ["在下面 4 个创意里点选一个", null]
               : ["点「按选中创意出分镜」", null]
@@ -1059,38 +1106,23 @@ export function ShortStudio({
             <button
               className={btn}
               disabled={busy}
-              onClick={() => {
-                const nid = Math.random().toString(36).slice(2, 10);
-                const next: ShortShot[] = [
-                  ...shots,
-                  {
-                    id: nid,
-                    beat: "",
-                    useSeconds: 3,
-                    trimStart: 0,
-                    genSeconds: VIDEO_MIN_SEC,
-                    description: "",
-                    camera: "",
-                    caption: "",
-                    productNote: "",
-                    compositeNote: "",
-                    framePrompt: "",
-                    motionPrompt: "",
-                    stage: "draft",
-                    layout: null,
-                    compFile: null,
-                    frameJobId: null,
-                    videoJobId: null,
-                    checkNote: "",
-                  },
-                ];
-                setShots(next);
-                setFocus(nid);
-                act(() => saveShortVideoAction(v.id, { shots: next }), "已加一个镜头并保存");
-              }}
+              onClick={() => setAddMenu((x) => !x)}
             >
               + 镜头
             </button>
+            {addMenu ? (
+              <span className="flex basis-full flex-wrap items-center gap-1 text-xs">
+                <span className="text-neutral-400">点一个，按家里人和产品填好（免费）：</span>
+                {shotTemplates().map((t) => (
+                  <button key={t.beat} className={btn} disabled={busy} onClick={() => addShot(t)}>
+                    {t.beat}
+                  </button>
+                ))}
+                <button className={btn} disabled={busy} onClick={() => addShot()}>
+                  空白，自己写
+                </button>
+              </span>
+            ) : null}
             <button
               className={primary}
               disabled={busy || !dirty}

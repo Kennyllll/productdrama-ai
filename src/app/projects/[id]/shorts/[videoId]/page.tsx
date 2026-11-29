@@ -34,6 +34,7 @@ export default async function ShortVideoPage({ params, searchParams }: { params:
   return (
     <>
       <ShortStudio
+          productNoun={findLocalProject(id)?.name.match(/平衡车|三轮车|滑板车|自行车|扭扭车|学步车|推车/)?.[0] ?? "产品"}
           cast={(castOf(video.families, 1)?.members ?? []).map((m) => ({ id: m.id, name: m.name, age: m.age, role: m.role }))}
         initial={{ video, jobs: listJobs(videoId).map(toJobView), sync: syncOf(video), running: runningOf(videoId, (id) => getJob(id)?.status === "completed") }}
         templates={SHORT_TEMPLATES.map((t) => ({ id: t.id, label: t.label, look: t.look }))}
