@@ -69,12 +69,13 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       brainReady,
       productLen: base?.lengthCm ? base.lengthCm / 100 : 0.8,
       noProduct: /^\s*(无产品|没有产品|不出现产品)/.test(s.productNote ?? ""),
-      fresh: !s.layout,
+      fresh: !s.layout?.figures?.length,
       closeUp: /特写|近景|close/i.test(s.camera ?? ""),
       sceneWarn: shotChecks({ ...s, layout: s.layout ?? autoLayout(s, i) }, basisOf(s, { name: sc.name, outdoor: sc.outdoor, sh, theme: videoTheme(v).theme === "custom" ? `custom:${videoTheme(v).themeText ?? ""}` : videoTheme(v).theme })).find((x) => x.startsWith("场地是")),
       members: (castOf(v.families, s.family ?? 1)?.members ?? []).filter((m) => !!s.hook?.selfie || m.id !== filmerId(v, s, castOf(v.families, s.family ?? 1)?.members)).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100, role: m.role, label: `${m.name}（${roleOf(m.role).label}，${(m.heightCm / 100).toFixed(2)} 米）` })),
     };
-    if (!s.layout) stage[s.id].layout = castLayout(stage[s.id].layout, `${s.camera} ${s.description}`, stage[s.id].members ?? [], stage[s.id].productLen);
+    // 没摆过、或摆过但一个人都没有（分镜写了人）：按分镜文字摆人
+    if (!s.layout?.figures?.length) stage[s.id].layout = castLayout(stage[s.id].layout, `${s.camera} ${s.description}`, stage[s.id].members ?? [], stage[s.id].productLen);
     return { code: s.id, label: labelOf(s, i), scene: sh, family: s.family ?? 1, special: s.special ?? "", locked: shots[i].locked };
   });
   const filmers = Object.fromEntries(

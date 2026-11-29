@@ -42,6 +42,7 @@ import {
   setVideoFilmerAction,
   deleteHookShotAction,
   shotStageAction,
+  saveShortLayoutAction,
   type StageAction,
   type StudioState,
   fitShotActionsAction,
@@ -90,6 +91,8 @@ import { MOVES } from "@/lib/shorts-set";
 import { type TextField } from "@/lib/shorts-sync";
 import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
 import type { Conflict } from "@/lib/shorts";
+import { AUTO_RUN, type AutoRun } from "@/lib/auto-run";
+import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
 import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
 import { ColorKits } from "@/components/workbench/ProductKit";
@@ -155,10 +158,9 @@ export function ShortStudio({
   families?: { id: string; name: string }[];
   hookLib?: HookDef[];
   /** 家庭位 1 的成员：选谁拿手机 */
-  cast?: { id: string; name: string }[];
+  cast?: { id: string; name: string; age?: number; role?: MemberRole }[];
 }) {
   const [st, setSt] = useState(initial);
-  const [bgCap, setBgCap] = useState<string | null>(null);
   const [shots, setShots] = useState<ShortShot[]>(initial.video.shots);
   const [dirty, setDirty] = useState(false);
   const [brief, setBrief] = useState(initial.video.brief);
@@ -332,45 +334,89 @@ export function ShortStudio({
         : next.video.shots,
     );
   };
-  // 换节日 / 家庭 / 拿手机的人以后构图被清掉的镜头：排队在后台逐镜重新保存
-  const capQ = useRef<string[]>([]);
-  const capN = useRef(0);
-  const capUrl = (id: string) => `/projects/${v.projectId}/shorts/${v.id}/set?shot=${id}&capture=1`;
-  const recapture = (s?: StudioState) => {
-    const ids = (s?.video.shots ?? []).filter((x) => x.stage === "draft" && x.layout && !x.compFile && x.hook?.scene !== "car" && !x.endCard).map((x) => x.id);
+  // 一键摆好 / 换节日、家庭、拿手机的人以后构图被清掉：逐镜打开 3D 页自动摆、修、存，存完自动回到这里。
+  // 在前台跑（看得见进度）：藏起来的 iframe 会被浏览器暂停渲染，存不上
+  const startAuto = (ids: string[], all: ShortShot[], confirm: boolean) => {
     if (!ids.length) return;
-    capQ.current = ids.slice(1);
-    capN.current = ids.length;
-    setBgCap(capUrl(ids[0]));
-    setMsg({ tone: "ok", text: `${ids.length} 镜的 3D 构图要重新保存：正在后台自动保存，不用管…` });
+    const run: AutoRun = {
+      videoId: v.id,
+      ids,
+      cur: ids[0],
+      labels: { ...Object.fromEntries(ids.map((id) => [id, "开头"])), ...Object.fromEntries(all.map((x, i) => [x.id, x.hook ? "开头" : `#${i + 1}`])) },
+      probs: {},
+      confirm,
+      back: window.location.pathname,
+      at: Date.now(),
+    };
+    sessionStorage.setItem(AUTO_RUN, JSON.stringify(run));
+    window.location.href = `/projects/${v.projectId}/shorts/${v.id}/set?shot=${run.cur}&capture=1&run=${Date.now()}`;
   };
-  // 后台保存 3D 构图：隐藏的 3D 页存完会发消息回来
-  useEffect(() => {
-    if (!bgCap) return;
-    const on = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin || (e.data as { type?: string } | null)?.type !== "pd-3d-saved") return;
-      const nxt = capQ.current.shift();
-      if (nxt) {
-        setMsg({ tone: "ok", text: `3D 构图后台保存中…还剩 ${capQ.current.length + 1} 镜` });
-        return setBgCap(capUrl(nxt));
+  // 分镜写了家里人（拿手机拍的人除外），3D 里却没有这个人
+  const castGap = (x: ShortShot): string[] => {
+    if (!x.layout || x.stage !== "draft" || x.hook || x.endCard) return [];
+    const fam = cast.filter((m) => typeof m.age === "number" && m.role) as Parameters<typeof filmerId>[2];
+    const who = filmerId(v, x, fam);
+    const bound = new Set((x.layout.figures ?? []).map((f) => f.memberId));
+    return cast.filter((m) => m.name.trim() && (x.description ?? "").includes(m.name.trim()) && m.id !== who && !bound.has(m.id)).map((m) => m.name);
+  };
+  const gaps = shots.map((x, i) => ({ x, i, names: castGap(x) })).filter((g) => g.names.length);
+  // 要自动摆的镜头：还没存构图，或者 3D 和分镜里的人对不上
+  const needsComp = (x: ShortShot) => x.stage === "draft" && x.hook?.scene !== "car" && !x.endCard && (!x.compFile || castGap(x).length > 0);
+  const recapture = (s?: StudioState) => {
+    const all = s?.video.shots ?? [];
+    startAuto(all.filter((x) => needsComp(x) && x.layout && !x.compFile).map((x) => x.id), all, false);
+  };
+  const autoAll = async () => {
+    let list = shots.filter(needsComp);
+    if (gaps.length) {
+      const redo = await askConfirm(`${gaps.map((g) => `#${g.i + 1}`).join("、")} 的 3D 和分镜对不上，要按分镜重新摆（会换掉之前摆的 3D）。继续？`);
+      if (!redo) list = list.filter((x) => !gaps.some((g) => g.x.id === x.id));
+      else for (const g of gaps) await saveShortLayoutAction(v.id, g.x.id, null);
+    }
+    startAuto(list.map((x) => x.id), shots, true);
+  };
+  const bgCapture = (u: string) => {
+    const id = new URL(u, window.location.origin).searchParams.get("shot");
+    if (id) startAuto([id], shots, false);
+  };
+  const [autoRes, setAutoRes] = useState<{ ok: boolean; text: string } | null>(null);
+  const finishAll = async (run: AutoRun) => {
+    const ok: string[] = [];
+    const bad: string[] = [];
+    // 以数据库为准：真的存上构图才算摆好
+    const fresh = await studioStateAction(v.id);
+    merge(fresh);
+    const saved = new Set((fresh?.video.shots ?? []).filter((x) => x.layout && x.compFile).map((x) => x.id));
+    for (const id of run.ids) {
+      const p = run.probs[id] ?? [];
+      if (!saved.has(id) && !p.length) p.push("3D 构图没存上");
+      if (p.length) {
+        bad.push(`${run.labels[id]}：${p.join("、")}`);
+        continue;
       }
-      setBgCap(null);
-      void studioStateAction(v.id).then(merge);
-      const n = capN.current;
-      capN.current = 0;
-      setMsg({ tone: "ok", text: n > 1 ? `${n} 镜的 3D 构图已在后台重新保存。下一步：逐镜看一眼，点「① 确认构图」` : "3D 构图已在后台自动保存" });
-    };
-    window.addEventListener("message", on);
-    const t = setTimeout(() => {
-      setBgCap(null);
-      setMsg({ tone: "err", text: "3D 构图没能在后台保存好：点卡片上的「打开 3D 摆位 + 机位」，再点「保存」" });
-    }, 120_000);
-    return () => {
-      window.removeEventListener("message", on);
-      clearTimeout(t);
-    };
+      if (!run.confirm) continue;
+      const r = await shotStageAction(v.id, id, "confirm_comp");
+      if (!r.error) ok.push(run.labels[id]);
+      else if (!r.error.startsWith("按顺序做")) bad.push(`${run.labels[id]}：${r.error}`);
+    }
+    if (ok.length) void studioStateAction(v.id).then(merge);
+    const n = run.ids.filter((id) => saved.has(id)).length;
+    setAutoRes({
+      ok: !bad.length,
+      text: `平台已自动摆好并保存 ${n}/${run.ids.length} 镜${ok.length ? `，已确认构图：${ok.join(" ")}` : ""}${bad.length ? `。要你看一眼：${bad.join("；")}` : run.confirm ? "。其他镜轮到时点「① 确认构图」" : "。下一步：逐镜看一眼，点「① 确认构图」"}`,
+    });
+  };
+  useEffect(() => {
+    const raw = sessionStorage.getItem(AUTO_RUN);
+    if (!raw) return;
+    const run = JSON.parse(raw) as AutoRun;
+    if (Date.now() - run.at > 30 * 60_000) return void sessionStorage.removeItem(AUTO_RUN);
+    if (run.videoId !== v.id || !new URLSearchParams(window.location.search).has("autoDone")) return;
+    sessionStorage.removeItem(AUTO_RUN);
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    void finishAll(run);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bgCap]);
+  }, []);
   const pollOn = Object.values(running).some((r) => !r.error);
   // 只在有任务时轮询；每次只取几百字节的「变了没」，变了才取完整状态（见 useRunPoll）
   const typical = useRunPoll(v.id, pollOn, () => void studioStateAction(v.id).then(merge));
@@ -782,21 +828,33 @@ export function ShortStudio({
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3">
             <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-semibold text-black">下一步</span>
             <span className="text-sm text-amber-50">{text}</span>
+            {shots.some(needsComp) ? (
+              <button className={`${primary} ml-auto`} disabled={busy} onClick={autoAll}>
+                一键摆好全部镜头（免费）
+              </button>
+            ) : null}
             {go ? (
               <button className={`${primary} ml-auto`} onClick={() => setFocus(go)}>
                 去做这一镜 →
               </button>
             ) : null}
+            {gaps.length ? (
+              <p className="basis-full text-xs text-amber-200">
+                平台查到：{gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`).join("；")}。点「一键摆好全部镜头」会按分镜重摆。
+              </p>
+            ) : null}
+            {autoRes ? (
+              <p className={`flex basis-full items-start gap-3 rounded-lg px-3 py-2 text-sm ${autoRes.ok ? "bg-emerald-400/10 text-emerald-100" : "bg-rose-400/10 text-rose-100"}`}>
+                <span className="flex-1">{autoRes.text}</span>
+                <button className="text-xs text-neutral-400 hover:text-white" onClick={() => setAutoRes(null)}>
+                  知道了
+                </button>
+              </p>
+            ) : null}
           </div>
         );
       })()}
       <NearToast msg={msg} busy={busy} onClose={closeMsg} />
-      {bgCap ? (
-        <>
-          <p className="rounded-md bg-sky-400/10 px-3 py-2 text-sm text-sky-200">3D 构图正在后台自动保存…</p>
-          <iframe src={bgCap} title="后台保存 3D 构图" aria-hidden className="pointer-events-none fixed bottom-0 right-0 h-[900px] w-[1400px] opacity-0" />
-        </>
-      ) : null}
       {!hfReady ? (
         <p className="rounded-md bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
           尚未配置 Higgsfield Key：免费步骤可用，付费生成不可用。
@@ -1148,7 +1206,7 @@ export function ShortStudio({
                 ) : null,
                 i === 0 && hookPanel ? (
                   <li key="h-panel" className="col-span-full">
-                    <HookPanel aiReady={aiReady} onBgCapture={setBgCap} cast={cast} themePicker={themeSelect} key={hookPanel.shotId ?? hookPanel.targetId ?? "new"} videoId={v.id} lib={hookLib} shot={hookPanel.shotId ? v.shots.find((x) => x.id === hookPanel.shotId) : undefined} targetId={hookPanel.targetId} setHref={(id) => `/projects/${v.projectId}/shorts/${v.id}/set?shot=${id}&capture=1`} onDone={apply} onClose={() => setHookPanel(null)} />
+                    <HookPanel aiReady={aiReady} onBgCapture={bgCapture} cast={cast} themePicker={themeSelect} key={hookPanel.shotId ?? hookPanel.targetId ?? "new"} videoId={v.id} lib={hookLib} shot={hookPanel.shotId ? v.shots.find((x) => x.id === hookPanel.shotId) : undefined} targetId={hookPanel.targetId} setHref={(id) => `/projects/${v.projectId}/shorts/${v.id}/set?shot=${id}&capture=1`} onDone={apply} onClose={() => setHookPanel(null)} />
                   </li>
                 ) : null,
                 !s.hook && i === firstBody ? (

@@ -57,3 +57,25 @@ test("人撞进产品 / 两人叠在一起：自动挪到车外、分开，骑�
   assert.ok(Math.hypot(a.dx - b.dx, a.dy - b.dy) >= 0.42);
   assert.deepEqual(clearOfProduct([f("a", 0.9, 0)], 0, 0.8).moved, []);
 });
+
+test("写了「指着」就摆指向、「扶着」就摆双手扶，并且站得离车更近", () => {
+  const base = autoLayout({ camera: "特写", description: "" }, 2);
+  const l = castLayout(base, "爸爸Daniel扶着车把，妈妈Aiko在旁指着座椅", fam, 0.8);
+  const [d, a] = l.figures!;
+  assert.equal(d.pose, "hold");
+  assert.equal(a.pose, "point");
+  const s = castLayout(base, "爸爸Daniel在旁边，妈妈Aiko在旁边", fam, 0.8).figures!;
+  assert.ok(Math.hypot(d.dx, d.dy) < Math.hypot(s[0].dx, s[0].dy));
+});
+
+test("写了「坐在长椅上」就摆坐姿，「推出」车就摆扶车", () => {
+  const base = autoLayout({ camera: "中景", description: "" }, 2);
+  const l = castLayout(base, "爸爸Daniel从车库推出平衡车，妈妈Aiko坐在长椅上鼓掌", fam, 0.8);
+  assert.deepEqual(l.figures!.map((f) => f.pose), ["hold", "sit"]);
+});
+
+test("动作按这个人自己那段话判断：隔着逗号也认得「抓住车把」", () => {
+  const base = autoLayout({ camera: "中景", description: "" }, 2);
+  const l = castLayout(base, "爸爸Daniel跑过去，双手抓住车把，妈妈Aiko在旁边笑着拍手", fam, 0.8);
+  assert.deepEqual(l.figures!.map((f) => f.pose), ["hold", "stand"]);
+});

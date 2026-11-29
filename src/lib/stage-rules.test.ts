@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KB002_RIG, type FigureSpec } from "@/lib/figures";
 import type { SceneItem } from "@/lib/shorts-scenes";
-import { attachCarried, carryBlock, carryHand, castTextIssues, freeSpot, isStructure, isUpright, itemAt, itemLabel, normalizeStage, relSpot, rideBlock, roomBox, stageRuleIssues, stageTextNotes, wallBetween, type StagePose } from "@/lib/stage-rules";
+import { handContacts } from "@/lib/shorts-blocking";
+import { attachCarried, carryBlock, carryHand, castTextIssues, freeSpot, isStructure, isUpright, itemAt, itemLabel, needsHolder, normalizeStage, relSpot, rideBlock, roomBox, stageRuleIssues, stageTextNotes, wallBetween, type StagePose } from "@/lib/stage-rules";
 
 const fig = (o: Partial<FigureSpec> = {}): FigureSpec => ({ id: "f1", kind: "child", pose: "stand", onProduct: false, dx: 1, dy: 0, yaw: 0, ...o });
 const doc = (figures: FigureSpec[], o: Partial<StagePose> = {}): StagePose => ({ figures, bike: [0, 0], bikeYaw: 0, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, ...o });
@@ -126,4 +127,23 @@ test("站在车的左右前后：按车头方向算，面向车", () => {
   assert.equal(l.yaw, 90);
   const f = relSpot(90, 0, 1);
   assert.deepEqual([f.dx, f.dy], [-1, 0]);
+});
+
+test("平衡车立着没人骑：平台自动让大人扶住车把，手碰到握把，人在车外", () => {
+  for (const yaw of [0, 90, 200]) {
+    const d: StagePose = { bike: [1, 2], bikeYaw: yaw, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, figures: [{ id: "a", kind: "adult", pose: "stand", onProduct: false, dx: 1.2, dy: 0.3, yaw: 0 }] };
+    assert.ok(needsHolder(d, KB002_RIG));
+    const { doc, notes } = normalizeStage(d, KB002_RIG);
+    const f = doc.figures[0];
+    assert.equal(f.pose, "hold");
+    assert.ok(handContacts(f, doc as never, KB002_RIG).includes("grip"), `${yaw}° 手没碰到车把`);
+    assert.ok(!needsHolder(doc, KB002_RIG));
+    assert.ok(notes.some((n) => n.includes("扶住车把")));
+    const yr = (yaw * Math.PI) / 180;
+    const along = f.dx * -Math.sin(yr) + f.dy * Math.cos(yr);
+    const lat = f.dx * Math.cos(yr) + f.dy * Math.sin(yr);
+    assert.ok(Math.hypot(along / 0.4, lat / 0.224) > 1, `${yaw}° 人在车里`);
+  }
+  const ride: StagePose = { bike: [0, 0], bikeYaw: 0, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, figures: [{ id: "k", kind: "child", pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0 }] };
+  assert.ok(!needsHolder(ride, KB002_RIG));
 });

@@ -15,10 +15,11 @@ import { camProblems, checkCam, fitProduct } from "@/lib/brain-camera";
 import { clearOfProduct } from "@/lib/auto-cast";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
-import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
+import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, needsHolder, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
 import { estimateRig, figuresOf, FIGURE_POSES, isCarry, JOINTS, KB002_RIG, RIG_KEYS, rideOf, rigFrom, rigLocal, type FigureKind, type FigureSpec, type JointId, type P3, type ProductRig, type RigKey } from "@/lib/figures";
 import type { SetLayout } from "@/lib/production-repo";
 import { activeItems, ITEM_TYPES, newItem, type SceneItem } from "@/lib/shorts-scenes";
+import { autoProblems } from "@/lib/auto-run";
 
 interface Doc {
   figures: FigureSpec[];
@@ -1085,8 +1086,8 @@ export function StageEditor({
   );
   // 打开就查：旧摆位里人撞进产品 / 叠在一起，自动挪开（不保存，用户看一眼再点保存）；后台自动存构图时不动
   useEffect(() => {
-    if (ro || locked || noProduct || !docRef.current.bike || new URLSearchParams(window.location.search).has("capture")) return;
-    if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length) commit((x) => x);
+    if (ro || locked || noProduct || !docRef.current.bike) return;
+    if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length || needsHolder(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG)) commit((x) => x);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shotCode]);
   const problems = useMemo(() => (ro ? [] : camProblems({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene)), [ro, camNow.camPos, camNow.lookAt, camNow.lens, camScene]);
@@ -1106,10 +1107,14 @@ export function StageEditor({
   };
   // 没保存过的镜头：产品太小先免费自动放大（不保存，用户看一眼再点保存）
   useEffect(() => {
-    if (!fresh || ro || locked || noProduct || new URLSearchParams(window.location.search).has("capture")) return;
+    if (!fresh || ro || locked || noProduct) return;
     if (problems.some((p) => p.small)) autoFit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shotCode]);
+  // 「一键摆好」：把修完还剩的问题记下来，回到视频页时列给用户
+  useEffect(() => {
+    autoProblems(shotCode, problems.map((p) => p.msg));
+  }, [problems, shotCode]);
   const fixWithBrain = (ask: string) => {
     setAsk(ask);
     setAskOk(true);

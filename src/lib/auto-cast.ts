@@ -10,10 +10,24 @@ export interface CastMember {
 }
 
 const RIDE = /骑|滑行|坐在(车|座)|ride|riding|scoot/i;
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** len = 产品长度（米）：人站在车身外面，不和车、不和彼此重叠 */
+/** 分镜里这个人自己的那段话：从他的名字到下一个别人的名字（「Kai跑向车，双手抓住车把，妈妈Aiko…」→ Kai 抓车把） */
+export function ownText(text: string, name: string, members: { name: string }[]): string {
+  const low = text.toLowerCase();
+  const me = name.trim().toLowerCase();
+  if (!me) return "";
+  const others = members.map((o) => o.name.trim().toLowerCase()).filter((n) => n && n !== me);
+  let out = "";
+  for (let i = low.indexOf(me); i >= 0; i = low.indexOf(me, i + me.length)) {
+    const from = i + me.length;
+    const end = Math.min(low.length, ...others.map((n) => low.indexOf(n, from)).filter((j) => j >= 0));
+    out += text.slice(from, end) + "。";
+  }
+  return out;
+}
+
 export function castLayout(l: SetLayout, text: string, members: CastMember[], len = 0.8): SetLayout {
   if (l.figures?.length) return l;
   const low = text.toLowerCase();
@@ -34,18 +48,20 @@ export function castLayout(l: SetLayout, text: string, members: CastMember[], le
     const id = `a${i + 1}`;
     const who = { memberId: m.id, ...(m.h ? { h: m.h } : {}) };
     if (m === rider) return { id, kind: m.kind, pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0, ...who };
-    const crouch = new RegExp(`${esc(m.name.trim())}[^，。,.]{0,12}(蹲|的手)`, "i").test(text);
+    const near = (re: string) => new RegExp(re, "i").test(ownText(text, m.name, members));
+    // 指着 → 指向；扶 / 推着 / 握 → 双手扶；蹲 / 写了谁的手 → 蹲下（手够得着低处）
+    const pose = near("指") ? "point" : near("扶|推|握|抓") ? "hold" : near("坐在(?!车|平衡车|座)|坐着") ? "sit" : near("蹲|的手|弯腰") ? "crouch" : "stand";
     const t = (slots[k] * Math.PI) / 180;
     const w = [ux * Math.cos(t) - uy * Math.sin(t), ux * Math.sin(t) + uy * Math.cos(t)];
     const along = w[0] * head[0] + w[1] * head[1];
     const lat = w[0] * head[1] - w[1] * head[0];
     // 车身外缘（椭圆）+ 人的身位：蹲着膝盖往前伸约 0.4 米
     const edge = 1 / Math.hypot(along / halfL, lat / halfW);
-    const d = edge + (crouch ? 0.6 : 0.4) + (m.kind === "adult" ? 0.05 : 0) + 0.15 * Math.floor(k / 2);
+    const d = edge + ({ crouch: 0.6, point: 0.3, hold: 0.25 }[pose as string] ?? 0.4) + (m.kind === "adult" ? 0.05 : 0) + 0.15 * Math.floor(k / 2);
     k++;
     const dx = r2(w[0] * d);
     const dy = r2(w[1] * d);
-    return { id, kind: m.kind, pose: crouch ? "crouch" : "stand", onProduct: false, dx, dy, yaw: Math.round((Math.atan2(-dx, -dy) * 180) / Math.PI), ...who };
+    return { id, kind: m.kind, pose, onProduct: false, dx, dy, yaw: Math.round((Math.atan2(-dx, -dy) * 180) / Math.PI), ...who };
   });
   return { ...l, figures, figure: true, source: `${l.source ?? "自动摆位"}，按分镜文字放了 ${figures.length} 个人` };
 }
@@ -61,7 +77,8 @@ export function clearOfProduct(figs: FigureSpec[], bikeYaw = 0, len = 0.8): { fi
   const halfL = Math.max(0.2, len / 2);
   const halfW = Math.max(0.2, len * 0.28);
   const out = figs.map((f) => ({ ...f }));
-  const free = (f: FigureSpec) => !f.onProduct && !isCarry(f.pose);
+  // 骑着 / 拿着 / 手按在车把上扶车的人不挪
+  const free = (f: FigureSpec) => !f.onProduct && !isCarry(f.pose) && !(f.pose === "hold" && f.custom?.handL);
   const dir = (f: FigureSpec): [number, number] => {
     const d = Math.hypot(f.dx, f.dy);
     return d > 0.05 ? [f.dx / d, f.dy / d] : [head[1], -head[0]];

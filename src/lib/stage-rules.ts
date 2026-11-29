@@ -185,6 +185,70 @@ export function attachCarried(d: StagePose, rig: ProductRig): StagePose {
   return { ...d, bike, bikeYaw, bikeLift, bikePitch: 0, bikeRoll: 0, bikeGround: 0, figures: d.figures.map(shift) };
 }
 
+/** 人物本地点 → three 坐标（和 Set3D / shorts-blocking 的 toThree 一致；人不在车上） */
+function figWorld(f: Pick<FigureSpec, "dx" | "dy" | "yaw">, d: StagePose, p: P3): P3 {
+  const th = Math.PI - rad(f.yaw);
+  const px = (d.bike?.[0] ?? 0) + f.dx;
+  const pz = -((d.bike?.[1] ?? 0) + f.dy);
+  return [p[0] * Math.cos(th) + p[2] * Math.sin(th) + px, p[1], -p[0] * Math.sin(th) + p[2] * Math.cos(th) + pz];
+}
+/** 两个握把的 three 坐标 */
+function gripsOf(d: StagePose, rig: ProductRig): [P3, P3] {
+  const r = rideOf(rig);
+  const y = rad(d.bikeYaw);
+  const th = y + Math.PI;
+  const px = (d.bike?.[0] ?? 0) + Math.sin(y) * rig.seatBack;
+  const pz = -(d.bike?.[1] ?? 0) + Math.cos(y) * rig.seatBack;
+  const w = (p: P3): P3 => [p[0] * Math.cos(th) + p[2] * Math.sin(th) + px, p[1], -p[0] * Math.sin(th) + p[2] * Math.cos(th) + pz];
+  return [w([r.gripX, r.gripY, r.gripZ]), w([-r.gripX, r.gripY, r.gripZ])];
+}
+const holdsGrip = (f: FigureSpec, d: StagePose, rig: ProductRig) =>
+  !f.onProduct &&
+  (["handL", "handR"] as const).some((k) => {
+    const h = f.custom?.[k];
+    return !!h && gripsOf(d, rig).some((g) => Math.hypot(...(figWorld(f, d, h).map((v, i) => v - g[i]) as P3)) < 0.12);
+  });
+
+/** 平衡车（没有脚踏）立着、没人骑、没人拿、也没人扶：真实里会倒 */
+export const needsHolder = (d: StagePose, rig: ProductRig) =>
+  !!d.bike && rig.footY === undefined && isUpright(d) && !ridersOf(d).length && !carrierOf(d) && !d.figures.some((f) => holdsGrip(f, d, rig));
+
+/** 让一个人扶住车：站在车把一侧、蹲低，一只手握近侧握把、一只手扶车把中间 */
+export function holdUpright(d: StagePose, rig: ProductRig, members: Pick<CastOption, "id" | "name">[] = []): { doc: StagePose; note: string } {
+  const cands = d.figures.filter((f) => !f.onProduct && !isCarry(f.pose));
+  if (!cands.length || !d.bike) return { doc: d, note: "平衡车立着没人扶会倒：点「+ 大人」或「+ 小孩」加一个人扶车，或把车放倒" };
+  const who = cands.find((f) => f.pose === "hold") ?? cands.find((f) => f.kind === "adult") ?? cands[0];
+  const [g1, g2] = gripsOf(d, rig);
+  const lat = [g1[0] - g2[0], g1[2] - g2[2]];
+  const n = Math.hypot(lat[0], lat[1]) || 1;
+  const u = [lat[0] / n, lat[1] / n];
+  const F = figWorld(who, d, [0, 0, 0]);
+  const mid = [(g1[0] + g2[0]) / 2, (g1[2] + g2[2]) / 2];
+  const sign = (F[0] - mid[0]) * u[0] + (F[2] - mid[1]) * u[1] >= 0 ? 1 : -1;
+  const near = sign > 0 ? g1 : g2;
+  const dist = who.kind === "adult" ? 0.3 : 0.25;
+  const P = [near[0] + u[0] * sign * dist, near[2] + u[1] * sign * dist];
+  // 面朝车：朝 -sign·u（three 坐标）；地图 y = -z
+  const fx = -u[0] * sign;
+  const fy = u[1] * sign;
+  const yaw = r3(wrap((Math.atan2(fx, fy) * 180) / Math.PI));
+  const dx = r3(P[0] - d.bike[0]);
+  const dy = r3(-P[1] - d.bike[1]);
+  const f0 = { ...who, dx, dy, yaw };
+  const th = Math.PI - rad(yaw);
+  const local = (g: P3): P3 => {
+    const ox = g[0] - P[0];
+    const oz = g[2] - P[1];
+    return [r3(ox * Math.cos(th) - oz * Math.sin(th)), r3(g[1]), r3(ox * Math.sin(th) + oz * Math.cos(th))];
+  };
+  const a = local(near);
+  const b = local([(g1[0] + g2[0]) / 2, (g1[1] + g2[1]) / 2, (g1[2] + g2[2]) / 2]);
+  const base = presetPose(who.kind, who.kind === "adult" ? "crouch" : "hold", rideOf(rig), who.h);
+  const [L, R] = a[0] >= b[0] ? [a, b] : [b, a];
+  const holder: FigureSpec = { ...f0, pose: "hold", custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, handL: L, handR: R }, action: who.action || "扶住车把" };
+  return { doc: { ...d, figures: d.figures.map((f) => (f.id === who.id ? holder : f)) }, note: `平衡车立着没人骑会倒：已让${figName(d.figures, who, members)}扶住车把` };
+}
+
 /**
  * 每次改完摆位都过一遍：有人拿车 → 车挂到手上；车不是立着的 → 骑车的人自动下车（站到车旁）；
  * 多人骑 → 只留第一个。返回新的摆位和要告诉用户的话（显示在刚点的按钮旁边）。
@@ -210,6 +274,11 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
     }
     out = { ...out, figures: figs };
     notes.push(`${why}：${extra.map((f) => figName(d.figures, f, members)).join("、")}已下车，站到车旁边`);
+  }
+  if (needsHolder(out, rig)) {
+    const h = holdUpright(out, rig, members);
+    out = { ...out, ...h.doc };
+    notes.push(h.note);
   }
   if (out.bike) {
     const c = clearOfProduct(out.figures, out.bikeYaw, len);

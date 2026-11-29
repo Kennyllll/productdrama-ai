@@ -38,6 +38,7 @@ export interface StageProps {
 import type { CastOption } from "@/lib/families";
 import { activeItems, type Scene, type SceneItem } from "@/lib/shorts-scenes";
 import type { FigureSpec } from "@/lib/figures";
+import { autoNext, readAutoRun } from "@/lib/auto-run";
 
 export function ShortSet({
   projectId,
@@ -93,6 +94,20 @@ export function ShortSet({
   const [camLive, setCamLive] = useState<Pick<SetLayout, "camPos" | "lookAt" | "lens"> | null>(null);
   const [brainCam, setBrainCam] = useState<(Pick<SetLayout, "camPos" | "lookAt" | "lens"> & { n: number }) | null>(null);
   const [cap, setCap] = useState(0);
+  // 一键摆好：顶部写进度；一镜 75 秒还没存好就记下来，接着做下一镜
+  const [autoTip, setAutoTip] = useState<string | null>(null);
+  useEffect(() => {
+    const run = autoCapture ? readAutoRun(videoId) : null;
+    if (!run) return;
+    setAutoTip(`平台正在自动摆 ${run.labels[run.cur] ?? ""}（第 ${run.ids.indexOf(run.cur) + 1}/${run.ids.length} 镜）：摆人、扶车、修机位、查冲突、保存。不用动，做完自动回到视频页…`);
+    const t = setTimeout(() => autoNext(videoId, run.cur, "75 秒内没存好"), 75_000);
+    return () => clearTimeout(t);
+  }, [autoCapture, videoId]);
+  // 视频页在后台打开的 3D 页：存好或存失败都告诉视频页，让它接着做下一镜
+  const tellParent = (shot: string, error?: string) => {
+    if (!autoCapture || autoNext(videoId, shot, error)) return;
+    if (window.parent !== window) window.parent.postMessage({ type: "pd-3d-saved", shot, error }, window.location.origin);
+  };
   const [reopening, setReopening] = useState(false);
   const [reopenMsg, setReopenMsg] = useState("");
   const [stageSave, setStageSave] = useState(0);
@@ -266,7 +281,8 @@ export function ShortSet({
           </button>
         </p>
       ) : null}
-      {!lockedMsg && cur ? (
+      {autoTip ? <p className="rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 py-2 text-sm text-sky-100">{autoTip}</p> : null}
+      {!autoTip && !lockedMsg && cur ? (
         canSave ? (
           <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
             下一步：看一眼画面里的人、车和机位{!cur.edited && st?.layout.figures?.length ? "（已按分镜文字自动摆好）" : ""}，不对就拖一下，然后点右上角「保存」。
@@ -356,16 +372,21 @@ export function ShortSet({
             initialCode={code}
             codePrefix="#"
             onShotChange={(c) => (setCode(c), setDraft(null), setLive(null), setCamLive(null), setBrainCam(null), setStageDirty(false), window.history.replaceState(window.history.state, "", `?shot=${c}`))}
-            onSave={(c, layout) => saveShortLayoutAction(videoId, c, layout)}
+            onSave={async (c, layout) => {
+              const r = await saveShortLayoutAction(videoId, c, layout);
+              if (r.error) tellParent(c, r.error);
+              return r;
+            }}
             onCapture={async (c, png) => {
               const r = await saveShortCompAction(videoId, c, png);
+              if (r.error) tellParent(c, r.error);
               // 构图存好后 3D 页还要再存同角度产品参考图：等它存完再跳走 / 通知视频页，不然出首帧时少一张参考图
               if (!r.error && autoCapture) {
                 const go = () => {
                   // 开头两段：先存好切镜后的第二段，再回到第一段（有人、有动作的那段）存好并停在那里
                   if (nextCode && c === initialCode) window.location.href = `?shot=${nextCode}&capture=1`;
                   // 视频页在后台打开的 3D 页：存完告诉视频页
-                  else if (window.parent !== window) window.parent.postMessage({ type: "pd-3d-saved", shot: c }, window.location.origin);
+                  else tellParent(c);
                 };
                 afterCapture.current = go;
                 setTimeout(() => {
