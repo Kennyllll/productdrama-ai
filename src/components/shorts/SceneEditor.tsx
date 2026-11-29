@@ -171,6 +171,15 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
               {q.needsReason ? (
                 <input className={`${inp} w-full`} value={reason} onChange={(e) => setReason(e.target.value)} onBlur={() => openQuote()} placeholder="重做原因（至少 4 个字）" />
               ) : null}
+              {q.needsReason ? (
+                <div className="flex flex-wrap gap-1">
+                  {["家具摆得不对", "光线 / 节日不对", "画面有多余的东西", "和 3D 场地不像"].map((x) => (
+                    <button key={x} type="button" className="rounded border border-white/15 px-1.5 py-0.5 hover:bg-white/10" onClick={() => (setReason(x), openQuote(x))}>
+                      {x}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               {q.warnings.map((w) => (
                 <p key={w} className="text-amber-300">
                   ⚠ {w}

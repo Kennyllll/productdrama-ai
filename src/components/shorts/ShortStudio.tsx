@@ -1935,6 +1935,16 @@ export function ShortStudio({
                         }}
                       />
                       </label>
+                      {!s.hook.line?.trim() ? (
+                        <span className="flex flex-wrap gap-1 text-xs">
+                          <span className="text-neutral-500">点一句直接用：</span>
+                          {["You guys, look what just showed up!", "Okay, I have to show you this.", "Best gift we got all year, no joke."].map((x) => (
+                            <button key={x} type="button" disabled={busy} className="rounded border border-white/15 px-1.5 py-0.5 text-neutral-200 hover:bg-white/10" onClick={() => act(() => setHookSelfieAction(v.id, s.id, true, x), "台词已保存")}>
+                              {x}
+                            </button>
+                          ))}
+                        </span>
+                      ) : null}
                       {s.hook.lineZh ? <p className="text-xs text-neutral-500">中文意思：{s.hook.lineZh}</p> : s.hook.line?.trim() ? <p className="text-xs text-neutral-500">台词改过了，中文意思要自己对一下</p> : null}
                       {(() => {
                         // 按约 2.6 个英文词 / 秒估算：台词比这一段用的秒数长，切镜时会被切断
@@ -2519,7 +2529,14 @@ function Approval({
         )}
         {q?.needsReason ? (
           <label className="block text-xs text-neutral-400">
-            重做原因（这次改了构图 / 首帧 / 提示词 / 时长中的哪一项，为什么）
+            重做原因（点一个就行，也可以自己改）
+            <span className="my-1 flex flex-wrap gap-1">
+              {["首帧和 3D 构图对不上", "产品画错了", "人物不对", "动作不自然", "节日 / 场景不对"].map((x) => (
+                <button key={x} type="button" className="rounded border border-white/15 px-1.5 py-0.5 text-[11px] text-neutral-200 hover:bg-white/10" onClick={() => onChange({ reason: x })}>
+                  {x}
+                </button>
+              ))}
+            </span>
             <textarea
               value={pending.reason}
               onChange={(e) => onChange({ reason: e.target.value })}

@@ -140,3 +140,28 @@ export function awayFromCam(figs: FigureSpec[], cam: [number, number], ids: stri
   });
   return moved.length ? { figures: clearOfProduct(out, bikeYaw, len).figures, moved } : { figures: figs, moved };
 }
+
+const ROLE_TAIL = /(?:\s|和|与|跟|还有|以及|爸爸|妈妈|奶奶|爷爷|外婆|外公|儿子|女儿|哥哥|姐姐|弟弟|妹妹|孩子|grandma|grandpa|mom|dad)+$/i;
+/** 这个人的动作（一句大白话）：分镜里他自己那段话的第一句，比如「Daniel的手调整平衡车座椅高度…」 */
+export function actionFromText(text: string, name: string, members: { name: string }[]): string {
+  const own = ownText(text, name, members)
+    .split("。")
+    .map((x) => x.replace(ROLE_TAIL, "").replace(/^[，,、；;\s]+|[，,、；;\s]+$/g, ""))
+    .find((x) => x.length >= 2);
+  return own ? `${name.trim()}${own}`.slice(0, 60) : "";
+}
+
+/** 人偶「动作」栏空着：按分镜自动填，用户不用自己写 */
+export function fillActions<T extends SetLayout>(l: T, text: string, members: { id: string; name: string }[]): T {
+  if (!l.figures?.length) return l;
+  let hit = false;
+  const figures = l.figures.map((f) => {
+    if (f.action?.trim() || !f.memberId) return f;
+    const m = members.find((x) => x.id === f.memberId);
+    const action = m ? actionFromText(text, m.name, members) : "";
+    if (!action) return f;
+    hit = true;
+    return { ...f, action };
+  });
+  return hit ? { ...l, figures } : l;
+}

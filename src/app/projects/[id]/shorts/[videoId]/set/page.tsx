@@ -11,7 +11,7 @@ import { findLocalProject } from "@/lib/repo";
 import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
 import { videoTheme } from "@/lib/shorts";
 import { autoLayout } from "@/lib/shorts-set";
-import { castLayout } from "@/lib/auto-cast";
+import { castLayout, fillActions } from "@/lib/auto-cast";
 import { basisOf, shotChecks } from "@/lib/shorts-sync";
 import { activeItems, findTheme, type SceneItem } from "@/lib/shorts-scenes";
 import { ensureScenes, legacyShotScene, versionOf } from "@/lib/shorts-scenes-repo";
@@ -76,6 +76,8 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
     };
     // 没摆过、或摆过但一个人都没有（分镜写了人）：按分镜文字摆人
     if (!s.layout?.figures?.length) stage[s.id].layout = castLayout(stage[s.id].layout, `${s.camera} ${s.description}`, stage[s.id].members ?? [], stage[s.id].productLen);
+    // 人偶「动作」栏空着就按分镜填好（没确认构图的镜头）
+    if (s.stage === "draft") stage[s.id].layout = fillActions(stage[s.id].layout, `${s.camera} ${s.description}`, stage[s.id].members ?? []);
     return { code: s.id, label: labelOf(s, i), scene: sh, family: s.family ?? 1, special: s.special ?? "", locked: shots[i].locked };
   });
   const filmers = Object.fromEntries(

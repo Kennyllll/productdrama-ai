@@ -107,7 +107,7 @@ export function DraftView({ p, old, busy, useDisabled, figIds, figHref, onUse, o
       {changed.includes("description") ? pair("description") : null}
       {p.left.length ? (
         <div className="rounded border border-rose-400/50 bg-rose-500/10 p-2 text-rose-100">
-          <p className="font-medium">改完还有 {p.left.length} 处和 3D 对不上，建议先别用，点「告诉 AI 哪里不对」：</p>
+          <p className="font-medium">改完还有 {p.left.length} 处和 3D 对不上，点「让 AI 按这 {p.left.length} 处再改」，不用自己写：</p>
           <ul className="list-disc pl-4">
             {p.left.map((x) => (
               <li key={x}>{x}</li>
@@ -144,14 +144,19 @@ export function DraftView({ p, old, busy, useDisabled, figIds, figHref, onUse, o
         </details>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <button className={primary} disabled={busy || useDisabled || !changed.length} onClick={onUse}>
+        {p.left.length ? (
+          <button className={primary} disabled={busy} onClick={() => onFeedback(`平台检查改完还有这些地方和 3D 对不上，请按 3D 事实改到完全一致（3D 里没有的人和东西不要写，房间按 3D 的场地写）：${p.left.join("；")}`)}>
+            {busy ? "AI 重写中…" : `让 AI 按这 ${p.left.length} 处再改（约 $0.01）`}
+          </button>
+        ) : null}
+        <button className={p.left.length ? btn : primary} disabled={busy || useDisabled || !changed.length} onClick={onUse}>
           {p.left.length ? "仍然用这个" : "用这个"}
         </button>
         <button className={btn} disabled={busy} onClick={onDrop}>
           不要
         </button>
         <button className={btn} disabled={busy} onClick={() => setFb(fb === null ? "" : null)}>
-          告诉 AI 哪里不对
+          自己补一句（可不填）
         </button>
       </div>
       {fb !== null ? (

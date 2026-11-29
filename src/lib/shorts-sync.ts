@@ -100,6 +100,9 @@ const INDOOR = /living room|bedroom|\brug\b|carpet|couch|sofa|客厅|卧室|地�
 const OUTDOOR = /driveway|garage|lawn|sidewalk|\bpark\b|backyard|车道|车库|草坪|公园|人行道|后院/i;
 const DAD = /\b(dad|daddy|father)\b|爸爸/i;
 const ADULT = /\b(dad|daddy|father|mom|mommy|mother|parent|grandma|grandpa|adult|uncle|aunt|woman|man|lady|guy)\b|爸爸|妈妈|大人|爷爷|奶奶|家长|女人|男人/i;
+/** 「kid's bedroom」「儿童房」说的是房间，不是画面里有孩子 */
+const KID_PLACE = /\b(?:kids?|child(?:ren)?)['’]?s?['’]?\s+(?:bed)?rooms?\b|\b(?:kids?|child(?:ren)?)['’]?s?['’]?\s+(?:toys?|playroom|furniture)\b|儿童房|(?:孩子|小孩)的?(?:房间|卧室|玩具)/gi;
+export const mentionsKid = (t: string) => KID.test(t.replace(KID_PLACE, " "));
 const KID = /\b(boy|girl|kid|child|toddler|son|daughter)\b|男孩|女孩|孩子|小孩|儿子|女儿/i;
 
 /** 去掉否定说法（no dad / 不要爸爸），免得“画面里不要爸爸”被当成提到了爸爸 */
@@ -126,7 +129,7 @@ export function shotChecks(s: ShortShot, b: ShotBasis): string[] {
   // 按名字写的大人（Maya crouches…）也算写了
   const named = figs.some((f) => f.kind === "adult" && !!f.memberId && /^[a-z][a-z-]{1,20}$/i.test(f.memberId) && new RegExp(`\\b${f.memberId}\\b`, "i").test(text));
   if (adults > 0 && !ADULT.test(text) && !named) out.push(`3D 里有 ${adults} 个大人人偶，文字里没写是谁、在做什么`);
-  if (kids === 0 && KID.test(text)) out.push("文字里有孩子，3D 里没有小孩人偶");
+  if (kids === 0 && mentionsKid(text)) out.push("文字里有孩子，3D 里没有小孩人偶");
   if (b.scene) {
     const m = b.outdoor ? text.match(INDOOR) : text.match(OUTDOOR);
     if (m) out.push(`场地是「${b.sceneName}」（${b.outdoor ? "室外" : "室内"}），文字里还写着「${m[0]}」`);

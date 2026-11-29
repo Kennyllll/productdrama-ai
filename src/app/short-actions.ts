@@ -100,6 +100,7 @@ import { getRig } from "@/lib/product-rig-repo";
 import { castOf, getFamily, portraitPath } from "@/lib/families-repo";
 import { familyWord, leftovers, mapCast, swapText, type Swap, type TemplateCastMember } from "@/lib/template-retarget";
 import { memberKind, memberText, filmerId, portraitFor, type FamilyMember } from "@/lib/families";
+import { fillActions } from "@/lib/auto-cast";
 import { fitFigureActions, promptConflicts } from "@/lib/shorts-conflicts";
 
 type Result<T> = { error?: string; result?: T };
@@ -1945,8 +1946,10 @@ function fitOp(x: ShortShot, camH: number) {
 export async function saveShortLayoutAction(videoId: string, shotId: string, layout: SetLayout | null): Promise<{ error?: string }> {
   try {
     const { v, s } = draftShot(videoId, shotId);
-    const l = layout ? cleanLayout(layout) : null;
-    if (layout && !l) throw new Error("布景数据不完整");
+    const l0 = layout ? cleanLayout(layout) : null;
+    if (layout && !l0) throw new Error("布景数据不完整");
+    // 动作栏空着的人偶：按分镜自动填，提示词里的动作只看这一栏
+    const l = l0 ? fillActions(l0, `${s.camera} ${s.description}`, castOf(v.families, s.family ?? 1)?.members ?? []) : null;
     if (l) await translateActions(l, s.layout);
     s.layout = l;
     if (l && !s.hook?.selfie) fitOp(s, l.camPos[2]);

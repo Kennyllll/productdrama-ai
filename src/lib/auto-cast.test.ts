@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { awayFromCam, castLayout, clearOfProduct } from "@/lib/auto-cast";
+import { actionFromText, awayFromCam, castLayout, fillActions, clearOfProduct } from "@/lib/auto-cast";
 import type { FigureSpec } from "@/lib/figures";
 import { autoLayout } from "@/lib/shorts-set";
 
@@ -88,4 +88,14 @@ test("离镜头太近的人挪到产品另一侧，不撞进产品；扶着车�
   const f = r.figures.find((x) => x.id === "a")!;
   assert.ok(f.dy > 0.4, "挪到产品后面");
   assert.deepEqual(r.figures.find((x) => x.id === "h"), h);
+});
+
+test("人偶「动作」栏按分镜自动填：取这个人自己那段话的第一句，不带下一个人的称呼", () => {
+  const text = "爸爸Daniel的手调整平衡车座椅高度，按下快拆杆，然后锁紧。妈妈Aiko的手在旁指着座椅高度指示线。";
+  assert.equal(actionFromText(text, "Daniel", fam), "Daniel的手调整平衡车座椅高度，按下快拆杆，然后锁紧");
+  assert.equal(actionFromText(text, "Aiko", fam), "Aiko的手在旁指着座椅高度指示线");
+  const base = autoLayout({ camera: "特写", description: "" }, 2);
+  const l = castLayout(base, text, fam, 0.8);
+  const f = fillActions({ ...l, figures: l.figures!.map((x, i) => (i ? { ...x, action: "自己写的" } : x)) }, text, fam);
+  assert.deepEqual(f.figures!.map((x) => x.action), ["Daniel的手调整平衡车座椅高度，按下快拆杆，然后锁紧", "自己写的"]);
 });

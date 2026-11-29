@@ -18,6 +18,11 @@ export function OverLimitApproval({ videoId, shotId, kind, usd, approved, onAppr
       <p>超出默认次数或预算：需要管理员放行这一次（{`$${usd.toFixed(2)}`}）</p>
       <div className="flex flex-wrap items-center gap-1">
         <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="为什么要超限？" className={`${field} w-44`} aria-label="超限原因" />
+        {["检查没过要重出", "上次网络报错没出成", "画面还不够好"].map((x) => (
+          <button key={x} type="button" className="rounded border border-amber-300/40 px-1.5 py-0.5 hover:bg-amber-400/10" onClick={() => setReason(x)}>
+            {x}
+          </button>
+        ))}
         <input value={pin} onChange={(e) => setPin(e.target.value)} placeholder="管理员 PIN" type="password" inputMode="numeric" autoComplete="off" className={`${field} w-24`} aria-label="管理员 PIN" />
         <button
           type="button"

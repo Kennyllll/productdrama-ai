@@ -245,7 +245,7 @@ export function holdUpright(d: StagePose, rig: ProductRig, members: Pick<CastOpt
   const b = local([(g1[0] + g2[0]) / 2, (g1[1] + g2[1]) / 2, (g1[2] + g2[2]) / 2]);
   const base = presetPose(who.kind, who.kind === "adult" ? "crouch" : "hold", rideOf(rig), who.h);
   const [L, R] = a[0] >= b[0] ? [a, b] : [b, a];
-  const holder: FigureSpec = { ...f0, pose: "hold", custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, handL: L, handR: R }, action: who.action || "扶住车把" };
+  const holder: FigureSpec = { ...f0, pose: "hold", custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, handL: L, handR: R }, action: !who.action ? "扶住车把" : /扶|握|推|车把/.test(who.action) ? who.action : `${who.action}，另一只手扶住车把` };
   return { doc: { ...d, figures: d.figures.map((f) => (f.id === who.id ? holder : f)) }, note: `平衡车立着没人骑会倒：已让${figName(d.figures, who, members)}扶住车把` };
 }
 
