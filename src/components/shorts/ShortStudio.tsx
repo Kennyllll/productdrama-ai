@@ -91,7 +91,7 @@ import { MOVES } from "@/lib/shorts-set";
 import { type TextField } from "@/lib/shorts-sync";
 import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
 import type { Conflict } from "@/lib/shorts";
-import { AUTO_RUN, type AutoRun } from "@/lib/auto-run";
+import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
 import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
 import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
@@ -335,7 +335,8 @@ export function ShortStudio({
     );
   };
   // 一键摆好 / 换节日、家庭、拿手机的人以后构图被清掉：逐镜打开 3D 页自动摆、修、存，存完自动回到这里。
-  // 在前台跑（看得见进度）：藏起来的 iframe 会被浏览器暂停渲染，存不上
+  // 用户留在视频页，右下角小窗里跑 3D 页（看得见进度）。小窗不能藏起来：透明 / 屏幕外的 iframe 会被浏览器暂停渲染，存不上
+  const [autoFrame, setAutoFrame] = useState<string | null>(null);
   const startAuto = (ids: string[], all: ShortShot[], confirm: boolean) => {
     if (!ids.length) return;
     const run: AutoRun = {
@@ -349,7 +350,7 @@ export function ShortStudio({
       at: Date.now(),
     };
     sessionStorage.setItem(AUTO_RUN, JSON.stringify(run));
-    window.location.href = `/projects/${v.projectId}/shorts/${v.id}/set?shot=${run.cur}&capture=1&run=${Date.now()}`;
+    setAutoFrame(`/projects/${v.projectId}/shorts/${v.id}/set?shot=${run.cur}&capture=1&run=${Date.now()}`);
   };
   // 分镜写了家里人（拿手机拍的人除外），3D 里却没有这个人
   const castGap = (x: ShortShot): string[] => {
@@ -406,6 +407,25 @@ export function ShortStudio({
       text: `平台已自动摆好并保存 ${n}/${run.ids.length} 镜${ok.length ? `，已确认构图：${ok.join(" ")}` : ""}${bad.length ? `。要你看一眼：${bad.join("；")}` : run.confirm ? "。其他镜轮到时点「① 确认构图」" : "。下一步：逐镜看一眼，点「① 确认构图」"}`,
     });
   };
+  useEffect(() => {
+    if (!autoFrame) return;
+    const done = () => {
+      setAutoFrame(null);
+      const run = readAutoRun(v.id);
+      sessionStorage.removeItem(AUTO_RUN);
+      if (run) void finishAll(run);
+    };
+    const on = (e: MessageEvent) => {
+      if (e.origin === window.location.origin && (e.data as { type?: string } | null)?.type === "pd-auto-done") done();
+    };
+    window.addEventListener("message", on);
+    const t = setTimeout(done, (readAutoRun(v.id)?.ids.length ?? 1) * 100_000);
+    return () => {
+      window.removeEventListener("message", on);
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoFrame]);
   useEffect(() => {
     const raw = sessionStorage.getItem(AUTO_RUN);
     if (!raw) return;
@@ -829,7 +849,7 @@ export function ShortStudio({
             <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-semibold text-black">下一步</span>
             <span className="text-sm text-amber-50">{text}</span>
             {shots.some(needsComp) ? (
-              <button className={`${primary} ml-auto`} disabled={busy} onClick={autoAll}>
+              <button className={`${primary} ml-auto`} disabled={busy || !!autoFrame} onClick={autoAll}>
                 一键摆好全部镜头（免费）
               </button>
             ) : null}
@@ -854,6 +874,14 @@ export function ShortStudio({
           </div>
         );
       })()}
+      {autoFrame ? (
+        <div className="fixed bottom-4 right-4 z-40 w-[350px] overflow-hidden rounded-xl border border-sky-400/40 bg-neutral-950 shadow-xl">
+          <p className="px-3 py-2 text-xs text-sky-100">平台正在自动摆 3D（免费）。这页可以接着看，做完会在「下一步」里写结果</p>
+          <div className="h-[225px] w-[350px] overflow-hidden">
+            <iframe src={autoFrame} title="自动摆 3D" className="pointer-events-none h-[900px] w-[1400px]" style={{ transform: "scale(0.25)", transformOrigin: "0 0" }} />
+          </div>
+        </div>
+      ) : null}
       <NearToast msg={msg} busy={busy} onClose={closeMsg} />
       {!hfReady ? (
         <p className="rounded-md bg-amber-400/10 px-3 py-2 text-sm text-amber-200">

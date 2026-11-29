@@ -38,7 +38,10 @@ export function autoNext(videoId: string, shot: string, error?: string): boolean
   const nxt = run.ids[run.ids.indexOf(id) + 1];
   if (nxt) run.cur = nxt;
   saveAutoRun(run);
-  window.location.href = nxt ? `?shot=${nxt}&capture=1&run=${Date.now()}` : `${run.back}?autoDone=1`;
+  if (nxt) window.location.href = `?shot=${nxt}&capture=1&run=${Date.now()}`;
+  // 视频页里的小窗：做完告诉视频页；单独打开的 3D 页：回视频页
+  else if (window.parent !== window) window.parent.postMessage({ type: "pd-auto-done" }, window.location.origin);
+  else window.location.href = `${run.back}?autoDone=1`;
   return true;
 }
 
