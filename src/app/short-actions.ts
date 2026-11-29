@@ -1214,7 +1214,8 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       file: async () => (fs.existsSync(comp) ? comp : null),
     });
     // 照片模型形状不准：不发灰模，3D 构图里车也是灰块，形状只照实物照
-    if (modelPrecision(modelFor(v.projectId, v.colorId)) === "exact" && angleRefPath(v, s))
+    // 同角度产品图没存上：不拦出图，少发这一张（还有 3D 构图和实物照）
+    if (modelPrecision(modelFor(v.projectId, v.colorId)) === "exact" && fs.existsSync(angleRefPath(v, s) ?? ""))
       out.push({
         text:
           modelFor(v.projectId, v.colorId)?.source === "fal"
@@ -1837,6 +1838,13 @@ async function angleRef(v: ShortVideo, s: ShortShot): Promise<string | null> {
   return out && fs.existsSync(out) ? out : null;
 }
 
+/** 一键摆好收尾核对：构图存了、却没有同角度产品图的镜头（精确模型才要这张） */
+export async function angleGapsAction(videoId: string): Promise<string[]> {
+  const v = getShortVideo(videoId);
+  if (!v || modelPrecision(modelFor(v.projectId, v.colorId)) !== "exact") return [];
+  return v.shots.filter((s) => s.compFile && !s.hook?.selfie && angleRefPath(v, s) && !fs.existsSync(angleRefPath(v, s)!)).map((s) => s.id);
+}
+
 /** 保存同角度产品参考图（浏览器 3D 截图，PNG data URL），跟着当前 3D 构图走 */
 export async function saveShortAngleAction(videoId: string, shotId: string, dataUrl: string): Promise<{ error?: string }> {
   try {
@@ -1870,7 +1878,7 @@ async function frameRefs(v: ShortVideo, s: ShortShot, sent: SentRef[] = []): Pro
   const urls: string[] = [];
   for (const r of refPlan(v, s)) {
     const f = await r.file();
-    if (!f) throw new Error("参考图文件不存在：先点「退回构图」，再打开 3D 点「保存」");
+    if (!f) throw new Error("3D 构图图片丢了：点「退回构图」，再点「一键摆好全部镜头」自动重存（免费）");
     urls.push(await up(readFile(keyFromPath(f)), "image/png", `ref-${urls.length + 1}.png`));
   }
   if (!car && findTemplate(v.templateId).needsPackaging) {
@@ -1910,16 +1918,23 @@ async function translateActions(l: SetLayout, prev: SetLayout | null) {
     return !!f.action && !f.actionEn;
   });
   if (!todo.length) return;
-  const { data } = await chatJson({
+  // 翻译失败（没 Key、超时、输出截断）不拦保存：先用中文原话，出图模型看得懂
+  const zh = () => todo.forEach((f) => (f.actionEn = f.action!.slice(0, 400)));
+  let data: unknown = null;
+  try {
+    ({ data } = await chatJson({
     system: "Translate each Chinese line, describing what one person is doing in a photo, into one short literal English phrase for an image model, starting with a present participle (e.g. 'gripping the handlebars with both hands to hold the bike steady'). Add nothing that is not in the Chinese. Output json: {\"items\":[\"...\"]} in the same order.",
     user: JSON.stringify(todo.map((f) => f.action)),
-    maxTokens: 800,
-  });
+    maxTokens: 2000,
+    thinking: false,
+  }));
+  } catch {
+    return zh();
+  }
   const items = (data as { items?: unknown } | null)?.items;
   todo.forEach((f, k) => {
     const t = Array.isArray(items) ? items[k] : null;
-    if (typeof t !== "string" || !t.trim()) throw new Error("人偶「动作」栏翻译失败，请再点一次保存");
-    f.actionEn = t.trim().slice(0, 400);
+    f.actionEn = (typeof t === "string" && t.trim() ? t.trim() : f.action!).slice(0, 400);
   });
 }
 

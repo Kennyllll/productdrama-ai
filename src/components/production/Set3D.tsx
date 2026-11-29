@@ -296,30 +296,49 @@ export function Set3D({
     };
 
     // 同角度产品参考图：只留产品、白底，沿「产品 → 本镜摄影机」的方向把产品拍满画面
+    // 用页面已有的渲染器画到离屏缓冲里：不再新建 WebGL（视频页小窗里新建常常失败，角度图就悄悄没存上）
     productShotRef.current = () => {
       if (!bike.visible || bikeStandIn.parent) return null;
-      const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-      r.setSize(768, 768, false);
+      const W = 768;
+      const rt = new THREE.WebGLRenderTarget(W, W);
+      rt.texture.colorSpace = THREE.SRGBColorSpace;
       const hide = [ground, propsGroup, figGroup, opGroup, handGroup];
       const was = hide.map((o) => o.visible);
-      for (const o of hide) o.visible = false;
       const bg = scene.background;
-      scene.background = new THREE.Color("#ffffff");
-      const box = new THREE.Box3().setFromObject(bike);
-      const c = box.getCenter(new THREE.Vector3());
-      const rad = box.getSize(new THREE.Vector3()).length() / 2 || 1;
-      const cam = new THREE.PerspectiveCamera(30, 1, rad / 100, rad * 100);
-      const d = shotCam.position.clone().sub(c);
-      if (d.lengthSq() < 1e-6) d.set(0, 0, 1);
-      cam.position.copy(c).add(d.normalize().multiplyScalar((rad / Math.sin(Math.PI / 12)) * 1.05));
-      cam.lookAt(c);
-      r.render(scene, cam);
-      const png = r.domElement.toDataURL("image/png");
-      scene.background = bg;
-      hide.forEach((o, i) => (o.visible = was[i]));
-      r.dispose();
-      r.forceContextLoss();
-      return png;
+      const prev = camR.getRenderTarget();
+      try {
+        for (const o of hide) o.visible = false;
+        scene.background = new THREE.Color("#ffffff");
+        const box = new THREE.Box3().setFromObject(bike);
+        const c = box.getCenter(new THREE.Vector3());
+        const rad = box.getSize(new THREE.Vector3()).length() / 2 || 1;
+        const cam = new THREE.PerspectiveCamera(30, 1, rad / 100, rad * 100);
+        const d = shotCam.position.clone().sub(c);
+        if (d.lengthSq() < 1e-6) d.set(0, 0, 1);
+        cam.position.copy(c).add(d.normalize().multiplyScalar((rad / Math.sin(Math.PI / 12)) * 1.05));
+        cam.lookAt(c);
+        camR.setRenderTarget(rt);
+        camR.render(scene, cam);
+        const buf = new Uint8Array(W * W * 4);
+        camR.readRenderTargetPixels(rt, 0, 0, W, W, buf);
+        const cv = document.createElement("canvas");
+        cv.width = W;
+        cv.height = W;
+        const ctx = cv.getContext("2d");
+        if (!ctx) return null;
+        const img = ctx.createImageData(W, W);
+        // WebGL 读出来是倒的：逐行翻过来
+        for (let y = 0; y < W; y++) img.data.set(buf.subarray((W - 1 - y) * W * 4, (W - y) * W * 4), y * W * 4);
+        ctx.putImageData(img, 0, 0);
+        return cv.toDataURL("image/png");
+      } catch {
+        return null;
+      } finally {
+        camR.setRenderTarget(prev);
+        scene.background = bg;
+        hide.forEach((o, i) => (o.visible = was[i]));
+        rt.dispose();
+      }
     };
 
     let raf = 0;
@@ -550,8 +569,14 @@ export function Set3D({
         const png = camCanvas.current?.toDataURL("image/png");
         proxyRef.current?.(false);
         const c = png ? await onCapture(code, png) : { error: "截图失败" };
-        const pp = !c.error && onCaptureProduct ? productShotRef.current?.() : null;
-        const p: { error?: string } = pp && onCaptureProduct ? await onCaptureProduct(code, pp) : {};
+        // 同角度产品图：出首帧要用，拍不到就再等两帧重试；还不行就明说，不悄悄跳过
+        let pp = !c.error && onCaptureProduct ? productShotRef.current?.() : null;
+        for (let i = 0; !c.error && onCaptureProduct && !pp && i < 10; i++) {
+          await new Promise((res) => setTimeout(res, 300));
+          pp = productShotRef.current?.() ?? null;
+        }
+        const p: { error?: string } = !onCaptureProduct || c.error ? {} : pp ? await onCaptureProduct(code, pp) : { error: "同角度产品图没截到" };
+        if (p.error && onCaptureProduct) await onCaptureProduct(code, "");
         setMsg(c.error ?? p.error ?? "机位和 3D 构图都已保存。点左上「← 回到镜头」确认构图，或点上面的下一镜接着摆");
         setDirty(false);
         router.refresh();

@@ -44,6 +44,7 @@ import {
   shotStageAction,
   saveShortLayoutAction,
   setShotOperatorAction,
+  angleGapsAction,
   type StageAction,
   type StudioState,
   fitShotActionsAction,
@@ -442,6 +443,9 @@ export function ShortStudio({
     const fresh = await studioStateAction(v.id);
     merge(fresh);
     const saved = new Set((fresh?.video.shots ?? []).filter((x) => x.layout && x.compFile).map((x) => x.id));
+    // 出首帧要用同角度产品图：没存上的镜头不确认，列出来
+    const noAngle = new Set(await angleGapsAction(v.id));
+    for (const id of run.ids) if (saved.has(id) && noAngle.has(id) && !(run.probs[id] ?? []).length) run.probs[id] = ["同角度产品图没存上，再点一次「一键摆好全部镜头」"];
     for (const id of run.ids) {
       const p = run.probs[id] ?? [];
       if (!saved.has(id) && !p.length) p.push("3D 构图没存上");

@@ -389,16 +389,19 @@ export function ShortSet({
                   else tellParent(c);
                 };
                 afterCapture.current = go;
+                // 正常是存完同角度产品图再走；15 秒还没回来才兜底接着走
                 setTimeout(() => {
                   if (afterCapture.current !== go) return;
                   afterCapture.current = null;
                   go();
-                }, 5000);
+                }, 15000);
               }
               return r;
             }}
             onCaptureProduct={async (c, png) => {
-              const r = await saveShortAngleAction(videoId, c, png);
+              // png 为空 = 3D 页没截到产品图：一键摆好时记成这一镜的问题
+              const r = png ? await saveShortAngleAction(videoId, c, png) : { error: "同角度产品图没截到" };
+              if (r.error) tellParent(c, `同角度产品图没存上（${r.error}）`);
               const go = afterCapture.current;
               afterCapture.current = null;
               go?.();
