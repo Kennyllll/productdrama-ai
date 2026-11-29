@@ -48,12 +48,10 @@ SHOTS.forEach((text, i) => {
   });
 });
 
-test("回放 POV 送礼 · 2：分镜没写拍摄者的手，默认不让手入镜；特写里手入镜要报出来", () => {
-  SHOTS.forEach((text, i) => {
-    const camera = text.split(" ")[0];
-    assert.ok(!defaultOperator({ camera, description: text }).includes("hand"), `#${i + 1} 默认让拍摄者的手入镜`);
-  });
+test("回放 POV 送礼 · 2：正文默认露拍摄者的手（像随手拍），特写不露；特写里手入镜要报出来", () => {
+  const op = (i: number) => defaultOperator({ camera: SHOTS[i].split(" ")[0], description: SHOTS[i] }, i);
+  assert.equal(op(1), "stand+hand=point", "#2 有孩子的中景：默认指向孩子");
+  assert.ok(!op(2).includes("hand"), "#3 特写：不伸手");
   assert.equal(opHandIssue({ camera: "特写", description: SHOTS[2], operator: "stand+hand=wave" }), "特写里拍摄者的手入镜，会盖住画面");
-  assert.equal(opHandIssue({ camera: "中景", description: SHOTS[1], operator: "stand+hand=point" }), "分镜没写拍摄者的手，3D 里却让手入镜");
-  assert.equal(opHandIssue({ camera: "中景", description: "拍摄者伸出手指向Kai", operator: "stand+hand=point" }), "");
+  assert.equal(opHandIssue({ camera: "中景", description: SHOTS[1], operator: "stand+hand=point" }), "");
 });

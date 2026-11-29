@@ -994,7 +994,7 @@ export async function aiShotsAction(videoId: string): Promise<Result<StudioState
     if (!Array.isArray(list) || !list.length) throw new AiError("AI 没有返回分镜，请重试");
     v.shots = list.slice(0, 8).map((s, i) => cleanShot({ ...s, id: undefined, hook: i === 0 ? { name: "原版" } : undefined }));
     v.shots.forEach((s, i) => {
-      if (i > 0 && !s.operator) s.operator = defaultOperator(s);
+      if (i > 0 && !s.operator) s.operator = defaultOperator(s, i);
     });
     v.hooksReady = true;
     v.exportHooks = [];
