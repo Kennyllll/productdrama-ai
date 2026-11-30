@@ -66,7 +66,7 @@ import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision 
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
-import { cleanCarDraft, cleanShotNotes, dropGlare, refLines } from "@/lib/prompt-clean";
+import { cleanCarDraft, cleanShotNotes, dropGlare, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
 import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
 import { blockingText, itemSight, PEDAL_MOTION, PEDAL_RULE } from "@/lib/shorts-blocking";
@@ -1836,6 +1836,26 @@ function angleRefPath(v: ShortVideo, s: ShortShot): string | null {
 async function angleRef(v: ShortVideo, s: ShortShot): Promise<string | null> {
   const out = angleRefPath(v, s);
   return out && fs.existsSync(out) ? out : null;
+}
+
+/** 出首帧前免费自检：要发给 AI 的东西都在不在。缺构图图 / 同角度产品图的可以一键重存补齐 */
+export async function frameCheckAction(videoId: string, shotId: string): Promise<{ name: string; ok: boolean; fix?: "recap" }[]> {
+  try {
+    const v = load(videoId);
+    const s = v.shots.find((x) => x.id === shotId);
+    if (!s || s.hook?.scene === "car") return [];
+    const out: { name: string; ok: boolean; fix?: "recap" }[] = [];
+    const comp = s.compFile ? path.join(videoDir(v.projectId, v.id), s.compFile) : null;
+    out.push({ name: "3D 构图图", ok: !!comp && fs.existsSync(comp), fix: "recap" });
+    const ap = angleRefPath(v, s);
+    if (modelPrecision(modelFor(v.projectId, v.colorId)) === "exact" && ap) out.push({ name: "同角度产品图", ok: fs.existsSync(ap), fix: "recap" });
+    out.push({ name: "产品照", ok: (await productRefFiles(v.projectId, v.colorId)).length > 0 });
+    const len = framePromptOf(v, s).length;
+    out.push({ name: `提示词 ${len} 字`, ok: len <= frameLimit(frameModelOf(s).id) });
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 /** 一键摆好收尾核对：构图存了、却没有同角度产品图的镜头（精确模型才要这张） */

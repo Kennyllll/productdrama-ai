@@ -45,6 +45,7 @@ import {
   saveShortLayoutAction,
   setShotOperatorAction,
   angleGapsAction,
+  frameCheckAction,
   type StageAction,
   type StudioState,
   fitShotActionsAction,
@@ -342,7 +343,7 @@ export function ShortStudio({
   // 一键摆好 / 换节日、家庭、拿手机的人以后构图被清掉：逐镜打开 3D 页自动摆、修、存，存完自动回到这里。
   // 用户留在视频页，右下角小窗里跑 3D 页（看得见进度）。小窗不能藏起来：透明 / 屏幕外的 iframe 会被浏览器暂停渲染，存不上
   const [autoFrame, setAutoFrame] = useState<string | null>(null);
-  const startAuto = (ids: string[], all: ShortShot[], confirm: boolean) => {
+  const startAuto = (ids: string[], all: ShortShot[], confirm: boolean, retried = false) => {
     if (!ids.length) return;
     const run: AutoRun = {
       videoId: v.id,
@@ -351,6 +352,7 @@ export function ShortStudio({
       labels: { ...Object.fromEntries(ids.map((id) => [id, "开头"])), ...Object.fromEntries(all.map((x, i) => [x.id, x.hook ? "开头" : `#${i + 1}`])) },
       probs: {},
       confirm,
+      retried,
       back: window.location.pathname,
       at: Date.now(),
     };
@@ -365,11 +367,23 @@ export function ShortStudio({
     const bound = new Set((x.layout.figures ?? []).map((f) => f.memberId));
     return cast.filter((m) => m.name.trim() && (x.description ?? "").includes(m.name.trim()) && m.id !== who && !bound.has(m.id)).map((m) => m.name);
   };
+  // 构图存了、同角度产品图却没存上的镜头：一键摆好会自动重存
+  const [angleGap, setAngleGap] = useState<string[]>([]);
+  const compKey = shots.map((x) => `${x.id}:${x.compFile ?? ""}`).join(",");
+  useEffect(() => {
+    let live = true;
+    void angleGapsAction(v.id).then((r) => live && setAngleGap(r));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compKey]);
+  const noAngle = shots.map((x, i) => ({ x, i })).filter(({ x }) => x.stage === "draft" && angleGap.includes(x.id));
   const gaps = shots.map((x, i) => ({ x, i, names: castGap(x) })).filter((g) => g.names.length);
   // 拍摄者空着的手入镜，可这一镜是特写 / 分镜没写：一键摆好时自动去掉手再重存
   const hands = shots.map((x, i) => ({ x, i, why: x.stage === "draft" && !x.endCard ? opHandIssue(x) : "" })).filter((h) => h.why);
   // 要自动摆的镜头：还没存构图，或者 3D 和分镜里的人对不上
-  const needsComp = (x: ShortShot) => x.stage === "draft" && x.hook?.scene !== "car" && !x.endCard && (!x.compFile || castGap(x).length > 0 || !!opHandIssue(x));
+  const needsComp = (x: ShortShot) => x.stage === "draft" && x.hook?.scene !== "car" && !x.endCard && (!x.compFile || castGap(x).length > 0 || !!opHandIssue(x) || angleGap.includes(x.id));
   const recapture = (s?: StudioState) => {
     const all = s?.video.shots ?? [];
     startAuto(all.filter((x) => needsComp(x) && x.layout && !x.compFile).map((x) => x.id), all, false);
@@ -419,6 +433,26 @@ export function ShortStudio({
     setFocus(nid);
     act(() => saveShortVideoAction(v.id, { shots: next }), "已加一个镜头并保存");
   };
+  // 出首帧前免费自检：打开的镜头构图确认后，查要发给 AI 的东西都在；有缺的先补齐，补齐前不能点生成
+  const [checks, setChecks] = useState<Record<string, { name: string; ok: boolean; fix?: "recap" }[]>>({});
+  const fShot = shots.find((x) => x.id === focus);
+  const fKey = fShot ? `${fShot.id}|${fShot.stage}|${fShot.compFile}|${fShot.frameModel ?? ""}` : "";
+  useEffect(() => {
+    if (!fShot || !["comp_ok", "frame_ready"].includes(fShot.stage)) return;
+    let live = true;
+    const id = fShot.id;
+    void frameCheckAction(v.id, id).then((r) => live && setChecks((c) => ({ ...c, [id]: r })));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fKey]);
+  const recapOne = (id: string) =>
+    start(async () => {
+      const r = await shotStageAction(v.id, id, "reopen_comp");
+      apply(r);
+      if (!r.error) startAuto([id], shots, true);
+    });
   const autoAll = async () => {
     let list = shots.filter(needsComp);
     if (gaps.length) {
@@ -445,6 +479,12 @@ export function ShortStudio({
     const saved = new Set((fresh?.video.shots ?? []).filter((x) => x.layout && x.compFile).map((x) => x.id));
     // 出首帧要用同角度产品图：没存上的镜头不确认，列出来
     const noAngle = new Set(await angleGapsAction(v.id));
+    // 同角度产品图没存上：不用用户再点，自动重跑这几镜一次
+    const redo = run.ids.filter((id) => saved.has(id) && noAngle.has(id) && !(run.probs[id] ?? []).length);
+    if (redo.length && !run.retried) return startAuto(redo, fresh?.video.shots ?? shots, run.confirm, true);
+    // 参考图补齐了：之前「参考图文件不存在」的失败提示一并清掉
+    for (const id of run.ids)
+      if (saved.has(id) && !noAngle.has(id) && /参考图/.test(running[id]?.error ?? "")) await clearRunErrorAction(v.id, id).then(merge);
     for (const id of run.ids) if (saved.has(id) && noAngle.has(id) && !(run.probs[id] ?? []).length) run.probs[id] = ["同角度产品图没存上，再点一次「一键摆好全部镜头」"];
     for (const id of run.ids) {
       const p = run.probs[id] ?? [];
@@ -916,9 +956,9 @@ export function ShortStudio({
                 去做这一镜 →
               </button>
             ) : null}
-            {gaps.length || hands.length ? (
+            {gaps.length || hands.length || noAngle.length ? (
               <p className="basis-full text-xs text-amber-200">
-                平台查到：{[...gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`), ...hands.map((h) => `#${h.i + 1} ${h.why}`)].join("；")}。点「一键摆好全部镜头」会自动改好。
+                平台查到：{[...gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`), ...hands.map((h) => `#${h.i + 1} ${h.why}`), ...noAngle.map((h) => `#${h.i + 1} 同角度产品图没存上`)].join("；")}。点「一键摆好全部镜头」会自动改好。
               </p>
             ) : null}
             {autoRes ? (
@@ -1815,6 +1855,21 @@ export function ShortStudio({
                         "退回构图",
                         s.stage !== "draft" && s.stage !== "accepted",
                       )}
+                      {(s.stage === "comp_ok" || s.stage === "frame_ready") && checks[s.id]?.length ? (
+                        <span className="flex basis-full flex-wrap items-center gap-2 text-xs">
+                          <span className="text-neutral-400">出首帧前自检（免费）：</span>
+                          {checks[s.id].map((c) => (
+                            <span key={c.name} className={c.ok ? "text-emerald-300" : "text-rose-300"}>
+                              {c.ok ? "✓" : "✗"} {c.name}
+                            </span>
+                          ))}
+                          {checks[s.id].some((c) => !c.ok && c.fix === "recap") ? (
+                            <button className={primary} disabled={busy} onClick={() => recapOne(s.id)}>
+                              自动补齐（免费）
+                            </button>
+                          ) : null}
+                        </span>
+                      ) : null}
                       {s.stage === "comp_ok" || s.stage === "frame_ready" ? (
                       <select
                         aria-label="首帧模型"
@@ -1839,7 +1894,8 @@ export function ShortStudio({
                           dirty ||
                           !hfReady ||
                           wait > 0 ||
-                          runBusy
+                          runBusy ||
+                          (checks[s.id] ?? []).some((c) => !c.ok)
                         }
                         onClick={() => open("frame")}
                       >

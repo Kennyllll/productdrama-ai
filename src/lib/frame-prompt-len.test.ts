@@ -1,7 +1,7 @@
 // 首帧提示词别写重复的话：定妆照说明合成一句；拍的人只露手时只写手
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { refLines } from "@/lib/prompt-clean";
+import { frameLimit, refLines } from "@/lib/prompt-clean";
 import { operatorPrompt } from "@/lib/shorts-operator";
 import { autoLayout } from "@/lib/shorts-set";
 
@@ -22,4 +22,9 @@ test("首帧里拍的人身体不入镜、只露手：只写手，不写整段�
   assert.match(frame, /^Only the free left hand of the person filming/);
   assert.ok(!/whole clip/.test(frame));
   assert.ok(frame.length < video.length - 300, `${frame.length} vs ${video.length}`);
+});
+
+test("首帧长度上限只卡 Sunburst，Seedream 不拦", () => {
+  assert.equal(frameLimit("sunburst"), 5000);
+  assert.equal(frameLimit("seedream"), Infinity);
 });

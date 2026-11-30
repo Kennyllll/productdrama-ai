@@ -389,12 +389,12 @@ export function ShortSet({
                   else tellParent(c);
                 };
                 afterCapture.current = go;
-                // 正常是存完同角度产品图再走；15 秒还没回来才兜底接着走
+                // 正常是存完同角度产品图再走；45 秒还没回来才兜底接着走（截图慢时别提前关掉 3D 页）
                 setTimeout(() => {
                   if (afterCapture.current !== go) return;
                   afterCapture.current = null;
                   go();
-                }, 15000);
+                }, 45000);
               }
               return r;
             }}

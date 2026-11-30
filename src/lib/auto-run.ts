@@ -11,6 +11,8 @@ export interface AutoRun {
   probs: Record<string, string[]>;
   /** 存好以后顺手确认构图 */
   confirm: boolean;
+  /** 同角度产品图没存上时已经自动重跑过一次 */
+  retried?: boolean;
   back: string;
   at: number;
 }

@@ -68,3 +68,8 @@ export function refLines(texts: string[]): string[] {
   }
   return out;
 }
+
+/** 首帧提示词上限：只有 Sunburst 限 5000 字，Seedream 不限 */
+export function frameLimit(modelId: string): number {
+  return modelId === "sunburst" ? 5000 : Infinity;
+}
