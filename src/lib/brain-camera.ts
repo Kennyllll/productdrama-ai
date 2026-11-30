@@ -2,7 +2,7 @@
 import type { SetLayout } from "@/lib/production-repo";
 import type { P3 } from "@/lib/figures";
 import type { SceneItem } from "@/lib/shorts-scenes";
-import { itemAt, wallBetween } from "@/lib/stage-rules";
+import { isStructure, itemAt, itemLabel, wallBetween } from "@/lib/stage-rules";
 
 export type Cam = Pick<SetLayout, "camPos" | "lookAt" | "lens">;
 export const LENSES = [18, 24, 28, 35, 50, 85];
@@ -139,6 +139,20 @@ export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; sm
       out.push({ msg: `${p.name} 挡在镜头和产品中间`, ask: `${p.name} 挡住了产品：挪一下 ${p.name} 的站位或换个机位，让产品完整露出来；产品保持原样`, near: p.id ?? p.name });
     else if (d < Math.min(1.2, 0.7 * sl) && seen)
       out.push({ msg: `${p.name} 离镜头太近，在画面前面显得很大`, ask: `${p.name} 离镜头太近：把 ${p.name} 挪到产品旁边或后面；产品和机位保持原样`, near: p.id ?? p.name });
+  }
+  // 地上的道具（玩具、礼物盒）离镜头比产品近得多、又在画面里：挡在最前面
+  for (const i of s.items) {
+    if (isStructure(i) || i.h <= 0.06 || i.z > 1.2) continue;
+    const d = Math.hypot(i.x - c.camPos[0], i.y - c.camPos[1]);
+    const pts: P3[] = [[i.x, i.y, i.z + i.h / 2], ...[-1, 1].flatMap((u) => [-1, 1].map((v): P3 => [i.x + (u * i.w) / 2, i.y + (v * i.d) / 2, i.z + i.h]))];
+    const seen = pts.some((p) => {
+      const q = project(c, p);
+      return q !== null && Math.abs(q[0]) <= 1 && Math.abs(q[1]) <= 1;
+    });
+    if (seen && d < Math.min(1.2, 0.7 * sl)) {
+      const name = itemLabel(i, s.items);
+      out.push({ msg: `${name}离镜头太近，挡在画面最前面`, ask: `${name}挡在镜头前面：换个角度或把机位挪开，让${name}不在画面最前面；产品保持原样` });
+    }
   }
   return out;
 }

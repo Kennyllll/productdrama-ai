@@ -99,3 +99,11 @@ test("人离镜头比产品近得多、又在画面里：报「离镜头太近�
   const near = camProblems(c, s).filter((p) => p.near).map((p) => p.near);
   assert.deepEqual(near, ["a"]);
 });
+
+test("地上的玩具离镜头太近、在画面里：报挡在最前面；放在车后面不报", () => {
+  const cam = { camPos: [0, -2, 1] as [number, number, number], lookAt: [0, 0, 0.3] as [number, number, number], lens: 28 };
+  const near = camProblems(cam, scene({ items: [...room, item({ id: "toy", type: "toy", x: 0.1, y: -1.2, w: 0.35, d: 0.3, h: 0.3 })] }));
+  assert.ok(near.some((p) => p.msg.includes("离镜头太近，挡在画面最前面")), near.map((p) => p.msg).join(" | "));
+  const far = camProblems(cam, scene({ items: [...room, item({ id: "toy", type: "toy", x: -0.5, y: 0.6, w: 0.35, d: 0.3, h: 0.3 })] }));
+  assert.ok(!far.some((p) => p.msg.includes("挡在画面最前面")), far.map((p) => p.msg).join(" | "));
+});
