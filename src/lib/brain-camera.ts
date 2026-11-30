@@ -202,3 +202,18 @@ export function fitProduct(c0: Cam, s: CamScene, target = 0.6): { cam: Cam; note
   const note = [moved > 0 && `机位往产品推近 ${r2(moved)} 米`, c.lens !== lens0 && `焦段换成 ${c.lens}mm`].filter(Boolean).join("，") || "镜头对准产品中心";
   return { cam: c, note };
 }
+
+const PROP = "挡在画面最前面";
+/** 道具挡在镜头最前面：机位绕产品转一点角度避开（高度、焦段不变；不出墙、不穿家具、不裁产品） */
+export function dodgeProps(c0: Cam, s: CamScene): { cam: Cam; note: string } | null {
+  if (!camProblems(c0, s).some((p) => p.msg.includes(PROP))) return null;
+  const [cx, cy] = [c0.lookAt[0], c0.lookAt[1]];
+  const dx = c0.camPos[0] - cx;
+  const dy = c0.camPos[1] - cy;
+  for (const deg of [15, -15, 30, -30, 45, -45, 60, -60, 90, -90]) {
+    const a = (deg * Math.PI) / 180;
+    const cam: Cam = { ...c0, camPos: [r2(cx + dx * Math.cos(a) - dy * Math.sin(a)), r2(cy + dx * Math.sin(a) + dy * Math.cos(a)), c0.camPos[2]] };
+    if (!camProblems(cam, s).some((p) => p.msg.includes(PROP) || /墙外|穿进|裁掉/.test(p.msg))) return { cam, note: `机位绕产品转 ${Math.abs(deg)}°，避开挡镜头的道具` };
+  }
+  return null;
+}

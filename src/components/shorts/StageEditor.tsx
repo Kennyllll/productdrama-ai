@@ -11,7 +11,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { saveProductRigAction, saveSceneVersionAction, sceneConflictsAction } from "@/app/scene-actions";
 import { saveShortLayoutAction } from "@/app/short-actions";
-import { camProblems, checkCam, fitProduct } from "@/lib/brain-camera";
+import { camProblems, checkCam, fitProduct, dodgeProps } from "@/lib/brain-camera";
 import { awayFromCam, clearOfProduct } from "@/lib/auto-cast";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
@@ -1117,12 +1117,28 @@ export function StageEditor({
     if (brainBox.current) brainBox.current.open = true;
   };
   const autoFix = () => {
+    const d = dodgeProps({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
+    if (d) {
+      onBrainCam?.(d.cam);
+      setBrainMsg(`平台已自动修好机位（免费）：${d.note}。还没保存，不满意点「撤销」`);
+      return;
+    }
     const r = checkCam({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
     if (!r.cam) return setBrainMsg(`⚠ 平台自动修不了：${r.errors.join("；")}。可以自己拖机位，或点「让大脑修好」`);
     onBrainCam?.(r.cam);
     setBrainMsg(`平台已自动修好机位（免费）：${r.fixes.join("；") || "机位没问题"}。还没保存，不满意点「撤销」`);
     if (brainBox.current) brainBox.current.open = true;
   };
+  // 道具挡在镜头最前面：打开就自动把机位绕开（不保存，用户看一眼再点保存）
+  const propHit = problems.some((p) => p.msg.includes("挡在画面最前面"));
+  useEffect(() => {
+    if (!propHit || ro || locked) return;
+    const d = dodgeProps({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
+    if (!d) return;
+    onBrainCam?.(d.cam);
+    setNote((n) => [n, d.note].filter(Boolean).join("；"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [propHit, shotCode]);
   // 没保存过的镜头：产品太小先免费自动放大（不保存，用户看一眼再点保存）
   useEffect(() => {
     if (!fresh || ro || locked || noProduct) return;
@@ -1143,8 +1159,8 @@ export function StageEditor({
       <div className="space-y-1 rounded-xl border border-amber-400/40 bg-amber-400/5 p-2 text-xs">
         <p className="text-amber-200">平台发现这个画面有问题：</p>
         {problems.map((p) => (
-          <div key={p.msg} className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 text-neutral-200">{p.msg}</span>
+          <div key={p.msg} className="flex flex-wrap items-center gap-2">
+            <span className="basis-full text-neutral-200">{p.msg}</span>
             {p.small ? (
               <button type="button" onClick={autoFit} className="shrink-0 rounded bg-amber-400 px-2 py-0.5 font-medium text-black">
                 自动放大（免费）
