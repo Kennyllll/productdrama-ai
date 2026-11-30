@@ -1386,12 +1386,15 @@ export function StageEditor({
     );
     const props = (
       <div className="space-y-2 text-xs text-neutral-300">
+        <details open={selFig || selItem ? true : undefined} className="rounded-xl border border-white/10 px-2 py-1">
+          <summary className="cursor-pointer select-none text-neutral-400">手动调整：选中的人 / 车 / 家具</summary>
         <fieldset disabled={ro} className={`min-w-0 space-y-2 ${ro ? "opacity-60" : ""}`}>
           {vProduct}
           {vSel}
           {!vProduct && !selFig && !selItem ? <p className="rounded-xl border border-dashed border-white/10 p-3 text-neutral-500">在左边列表或画面里点人、车或家具，这里显示它的属性。</p> : null}
         </fieldset>
         {ro ? null : vRig}
+        </details>
         {msg ? <p className="text-neutral-300">{msg}</p> : null}
         {vProblems}
         {vBrain ? (

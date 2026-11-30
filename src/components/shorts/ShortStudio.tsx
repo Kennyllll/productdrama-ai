@@ -19,7 +19,6 @@ import { effectDef } from "@/lib/hook-effects";
 import { HookPanel } from "@/components/shorts/HookPanel";
 import type { HookDef } from "@/lib/hooks";
 import {
-  addHookAction,
   aiConceptsAction,
   aiShotsAction,
   issueScopeAction,
@@ -1156,7 +1155,7 @@ export function ShortStudio({
                     : null
               }
             />
-            {st.jobs.some((j) => j.status !== "failed") ? null : (
+            {st.jobs.some((j) => j.status !== "failed") || shots.length ? null : (
               <button
                 className={btn}
                 disabled={busy || !aiReady || !v.conceptId}
@@ -1166,6 +1165,7 @@ export function ShortStudio({
               </button>
             )}
             {!aiReady ? <NeedKey name="DeepSeek" anchor="deepseek" /> : null}
+            {focus ? null : (
             <button
               className={btn}
               disabled={busy}
@@ -1173,6 +1173,7 @@ export function ShortStudio({
             >
               + 镜头
             </button>
+            )}
             {addMenu ? (
               <span className="flex basis-full flex-wrap items-center gap-1 text-xs">
                 <span className="text-neutral-400">点一个，按家里人和产品填好（免费）：</span>
@@ -1186,6 +1187,7 @@ export function ShortStudio({
                 </button>
               </span>
             ) : null}
+            {dirty ? (
             <button
               className={primary}
               disabled={busy || !dirty}
@@ -1195,6 +1197,7 @@ export function ShortStudio({
             >
               保存分镜
             </button>
+            ) : null}
           </div>
         </div>
         {dirty ? (
@@ -1315,22 +1318,6 @@ export function ShortStudio({
                 i === 0 ? (
                   <li key="h-hook" className="col-span-full flex flex-wrap items-center justify-between gap-2 pt-1 text-xs font-medium text-neutral-400">
                     <span>开头 · 多个开头共用下面的正文，导出时勾选要哪几个</span>
-                    <span className="flex gap-2">
-                    <button
-                      className={btn}
-                      disabled={busy || dirty}
-                      title={dirty ? "先保存分镜" : ""}
-                      onClick={async () => {
-                        if (!(await askConfirm("再加一个开头？只是加一个镜头，现在不花钱；成片多一个版本，计划时长和预算会跟着增加。"))) return;
-                        act(() => addHookAction(v.id), "已新建开头：先改文字，再去 3D 保存构图");
-                      }}
-                    >
-                      {hooksOf(v).length ? "＋ 照抄第一个开头" : "＋ 用正文第 1 镜做一个开头"}
-                    </button>
-                    <button className={btn} disabled={busy || dirty || !hookLib.length} title={dirty ? "先保存分镜" : ""} onClick={() => setHookPanel({})}>
-                      ＋ 用 Hook 库加一个开头
-                    </button>
-                    </span>
                   </li>
                 ) : null,
                 i === 0 && hookPanel ? (
@@ -1369,10 +1356,6 @@ export function ShortStudio({
                   {s.hook?.libId ? (
                     <button className="mt-1 text-xs text-amber-300 underline" disabled={busy || dirty} onClick={() => setHookPanel({ shotId: s.id })}>
                       Hook 属性（{s.hook.libName}）
-                    </button>
-                  ) : s.hook && !s.hook.partOf ? (
-                    <button className="mt-1 text-xs text-amber-300 underline" disabled={busy || dirty} title={dirty ? "先保存分镜" : ""} onClick={() => setHookPanel({ targetId: s.id })}>
-                      换成 Hook 库的套路，AI 重写
                     </button>
                   ) : null}
                   {s.hook ? (
@@ -2355,18 +2338,6 @@ export function ShortStudio({
                 #{shots.indexOf(s) + 1}
               </button>
             ))}
-          </p>
-        ) : null}
-        {shots.some((s) => !s.hook && s.stage !== "accepted") ? (
-          <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-amber-300">
-            还没采用（不进成片）：
-            {shots
-              .filter((s) => !s.hook && s.stage !== "accepted")
-              .map((s) => (
-                <button key={s.id} className="underline hover:text-amber-100" onClick={() => setFocus(s.id)}>
-                  #{shots.indexOf(s) + 1}
-                </button>
-              ))}
           </p>
         ) : null}
         <ExportGate

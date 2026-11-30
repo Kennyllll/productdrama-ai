@@ -90,6 +90,7 @@ export function ShortSet({
   const [propsSlot, setPropsSlot] = useState<HTMLElement | null>(null);
   const [camSlot, setCamSlot] = useState<HTMLElement | null>(null);
   const [camSel, setCamSel] = useState(false);
+  const [manual, setManual] = useState(false);
   const [live, setLive] = useState<{ figures: FigureSpec[]; bike?: [number, number]; bikeYaw: number; bikeLift: number; bikePitch: number; bikeRoll: number; bikeGround: number; items: SceneItem[] } | null>(null);
   const [camLive, setCamLive] = useState<Pick<SetLayout, "camPos" | "lookAt" | "lens"> | null>(null);
   const [brainCam, setBrainCam] = useState<(Pick<SetLayout, "camPos" | "lookAt" | "lens"> & { n: number }) | null>(null);
@@ -318,8 +319,11 @@ export function ShortSet({
           <SceneEditor projectId={projectId} videoId={videoId} shot={b} scenes={scenes} onDraft={onDraft} dirty={stageDirty} />
         </details>
       ) : null}
-      <div className="grid gap-3 @xl/main:grid-cols-[minmax(0,1fr)_15rem] @4xl/main:grid-cols-[10.625rem_minmax(0,1fr)_18.75rem] @6xl/main:grid-cols-[12.5rem_minmax(0,1fr)_21.25rem]">
-        <aside ref={setListSlot} aria-label="场景列表" className={`self-start @xl/main:order-3 @xl/main:col-start-2 @4xl/main:order-none @4xl/main:col-start-auto rounded-xl border border-white/10 bg-neutral-900/60 p-2 @4xl/main:sticky ${lockedMsg ? "@4xl/main:top-40" : "@4xl/main:top-28"}`} />
+      <button type="button" onClick={() => setManual((m) => !m)} className="rounded border border-white/15 px-2 py-1 text-xs text-neutral-300 hover:bg-white/10">
+        {manual ? "收起手动工具" : "手动调整：场景列表、拖动工具"}
+      </button>
+      <div className={`grid gap-3 @xl/main:grid-cols-[minmax(0,1fr)_15rem] ${manual ? "@4xl/main:grid-cols-[10.625rem_minmax(0,1fr)_18.75rem] @6xl/main:grid-cols-[12.5rem_minmax(0,1fr)_21.25rem]" : "@4xl/main:grid-cols-[minmax(0,1fr)_18.75rem] @6xl/main:grid-cols-[minmax(0,1fr)_21.25rem]"}`}>
+        <aside ref={setListSlot} aria-label="场景列表" className={`${manual ? "" : "hidden"} self-start @xl/main:order-3 @xl/main:col-start-2 @4xl/main:order-none @4xl/main:col-start-auto rounded-xl border border-white/10 bg-neutral-900/60 p-2 @4xl/main:sticky ${lockedMsg ? "@4xl/main:top-40" : "@4xl/main:top-28"}`} />
         <section className="@container min-w-0 space-y-3 @xl/main:row-span-2 @4xl/main:row-span-1">
           {st ? (
             <StageEditor
