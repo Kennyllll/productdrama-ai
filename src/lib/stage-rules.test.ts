@@ -147,3 +147,11 @@ test("平衡车立着没人骑：平台自动让大人扶住车把，手碰到�
   const ride: StagePose = { bike: [0, 0], bikeYaw: 0, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, figures: [{ id: "k", kind: "child", pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0 }] };
   assert.ok(!needsHolder(ride, KB002_RIG));
 });
+
+test("换场地后人站进沙发里：自动挪到空地", () => {
+  const sofa = item({ id: "sofa", x: 1, y: 0, w: 1.2, d: 0.8, h: 0.8 });
+  const { doc: n, notes } = normalizeStage(doc([fig({ kind: "adult", dx: 1, dy: 0 })], { bikeRoll: 90 }), KB002_RIG, [sofa]);
+  assert.ok(notes.some((x) => x.includes("家具")), notes.join(" | "));
+  const f = n.figures[0];
+  assert.ok(Math.abs(f.dx - 1) > 0.6 + 0.25 || Math.abs(f.dy) > 0.4 + 0.25, `${f.dx},${f.dy}`);
+});

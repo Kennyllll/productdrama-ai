@@ -287,6 +287,20 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
       notes.push(`${c.figures.filter((f) => c.moved.includes(f.id)).map((f) => figName(c.figures, f, members)).join("、")}撞进产品里或和别人叠在一起，已自动挪开`);
     }
   }
+  // 换了场地以后人可能站进家具里：挪到车旁边的空地（扶车、拿车、坐着的人不动）
+  if (items.length) {
+    const b0 = out.bike ?? [0, 0];
+    const stuck = out.figures.filter((f) => !f.onProduct && !String(f.pose).includes("sit") && !isCarry(f.pose) && !holdsGrip(f, out, rig) && blocked([b0[0] + f.dx, b0[1] + f.dy], items));
+    if (stuck.length) {
+      let figs = out.figures;
+      for (const f of stuck) {
+        const spot = freeSpot({ ...out, figures: figs }, items, cam, f.id);
+        figs = figs.map((x) => (x.id === f.id ? { ...x, ...spot } : x));
+      }
+      out = { ...out, figures: figs };
+      notes.push(`${stuck.map((f) => figName(d.figures, f, members)).join("、")}站进了家具里，已挪到空地`);
+    }
+  }
   return { doc: out, notes };
 }
 
