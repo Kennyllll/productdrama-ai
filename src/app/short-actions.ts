@@ -770,11 +770,6 @@ export async function setVideoFamilyAction(videoId: string, slot: number, family
     const accepted = changed.filter((s) => s.stage === "accepted");
     if (accepted.length) throw new Error(`已采用的镜头 ${accepted.map(label).join("、")} 不会被自动改：要换家庭，先在这些镜头点“退回返工”`);
     const redo = changed.filter((s) => s.stage !== "draft" || s.frameJobId || s.videoJobId);
-    if (redo.length && !confirmed) {
-      const usd = redo.reduce((a, s) => a + frameModelOf(s).usd + (s.videoJobId ? Math.max(VIDEO_MIN_SEC, s.genSeconds) * videoUsdPerSec(s, v.resolution) : 0), 0);
-      const to = familyId ? getFamily(familyId)!.name : "不指定";
-      return { result: { confirm: `家庭位 ${k} 换成「${to}」以后，这些已经做过的镜头画面里还是原来的人，要退回构图重做：\n${redo.map(label).join("、")}\n\n重做大约 $${usd.toFixed(2)}（每次生成照样先审批）。已经生成的画面会留在历史里。` } };
-    }
     // 旧家庭的人名免费换成新家庭的（按角色、大人 / 小孩对应），3D 里绑的人也跟着换
     const was = v.families?.[k] ? getFamily(v.families[k]) : null;
     const now = familyId ? getFamily(familyId) : null;
@@ -782,9 +777,19 @@ export async function setVideoFamilyAction(videoId: string, slot: number, family
       ? mapCast(was.members.map((m) => ({ slot: 1, id: m.id, name: m.name, role: m.role, child: m.role === "son" || m.role === "daughter" || m.age < 14, family: was.name })), [{ slot: 1, name: now.name, members: now.members }])
       : null;
     const swaps: Swap[] = mc ? [...mc.swaps, { from: familyWord(was!.name), to: familyWord(now!.name) }] : [];
+    const missing = mc ? leftovers(changed.map((s) => ({ label: label(s), text: [s.description, ...(s.layout?.figures ?? []).map((f) => f.action ?? "")].join(" ") })), mc.unmatched) : [];
+    const lack = missing.length ? `\n\n新家庭里没有这些人，换完点「让 AI 改写」改这几镜（约 $0.01，会先问你）：\n${missing.join("\n")}` : "";
+    if ((redo.length || missing.length) && !confirmed) {
+      const usd = redo.reduce((a, s) => a + frameModelOf(s).usd + (s.videoJobId ? Math.max(VIDEO_MIN_SEC, s.genSeconds) * videoUsdPerSec(s, v.resolution) : 0), 0);
+      const to = familyId ? getFamily(familyId)!.name : "不指定";
+      return { result: { confirm: (redo.length ? `家庭位 ${k} 换成「${to}」以后，这些已经做过的镜头画面里还是原来的人，要退回构图重做：\n${redo.map(label).join("、")}\n\n重做大约 $${usd.toFixed(2)}（每次生成照样先审批）。已经生成的画面会留在历史里。` : `家庭位 ${k} 换成「${to}」。`) + lack } };
+    }
     for (const s of changed) {
       if (swaps.length) for (const f of ["caption", ...TEXT_FIELDS] as const) s[f] = swapText(s[f] ?? "", swaps).text;
-      if (s.layout?.figures) s.layout.figures = s.layout.figures.map(({ memberId: _m, h: _h, ...f }) => (mc?.ids.has(_m ?? "") ? { ...f, memberId: mc.ids.get(_m!) } : (void _h, f)));
+      if (s.layout?.figures) s.layout.figures = s.layout.figures.map(({ memberId: _m, h: _h, ...f0 }) => {
+        const f = swaps.length ? { ...f0, action: f0.action && swapText(f0.action, swaps).text, actionEn: f0.actionEn && swapText(f0.actionEn, swaps).text } : f0;
+        return mc?.ids.has(_m ?? "") ? { ...f, memberId: mc.ids.get(_m!) } : (void _h, f);
+      });
       if (redo.includes(s)) {
         s.compFile = null;
         s.stage = "draft";
