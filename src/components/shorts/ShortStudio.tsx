@@ -1,7 +1,7 @@
 "use client";
 
 import { BudgetEditor } from "@/components/admin/BudgetEditor";
-import { PRECISION_LABEL, type Precision } from "@/lib/model-precision";
+import { type Precision } from "@/lib/model-precision";
 import { ExportHistory } from "@/components/admin/ExportHistory";
 import { OverLimitApproval } from "@/components/admin/OverLimitApproval";
 import { replaceLoss, shotsSpend } from "@/lib/spend";
@@ -60,7 +60,6 @@ import {
   budgetOf,
   BUDGET_WARN_RATIO,
   defaultBudget,
-  DEFAULT_ATTEMPTS,
   finalSeconds,
   hookBudget,
   hookEffectOf,
@@ -139,7 +138,6 @@ export function ShortStudio({
   initialShot = null,
   kit,
   hasBase = false,
-  model = null,
   families = [],
   hookLib = [],
   cast = [],
@@ -1268,7 +1266,7 @@ export function ShortStudio({
                   : s.stage === "draft"
                     ? saved?.compFile || s.hook?.scene === "car"
                       ? "下一步：① 确认构图（免费）"
-                      : "下一步：点「打开 3D 摆位 + 机位」，摆好后点右上角「保存」"
+                      : "下一步：回「全部镜头」点「一键摆好全部镜头（免费）」"
                     : s.stage === "comp_ok"
                       ? hfReady ? "下一步：② 生成首帧（先弹审批框）" : "生成要先在左边「设置」填 Higgsfield Key"
                       : s.stage === "frame_ready"
@@ -1502,7 +1500,9 @@ export function ShortStudio({
                       本镜已花 {usd(shotSpent)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-neutral-400">
+                  <details className="text-xs text-neutral-400">
+                  <summary className="cursor-pointer select-none">时长 {s.useSeconds} 秒</summary>
+                  <div className="mt-1 flex items-center gap-2">
                     用
                     <input
                       type="number"
@@ -1551,8 +1551,11 @@ export function ShortStudio({
                     </button>
                     )}
                   </div>
+                  </details>
                 </div>
-                <div className="grid gap-2 md:grid-cols-2">
+                <details className="mt-2 rounded-md border border-white/10 p-2" open={dirty || undefined}>
+                  <summary className="cursor-pointer select-none text-xs text-neutral-400">手动调整：画面、机位、字幕、拍摄者（AI 已填好，一般不用改）</summary>
+                <div className="mt-2 grid gap-2 md:grid-cols-2">
                   <label className="text-xs text-neutral-400">
                     画面
                     <textarea
@@ -1607,9 +1610,7 @@ export function ShortStudio({
                       </p>
                     ) : (
                       <>
-                        拍摄者（先选姿态，露什么按机位自动算）
-                        {locked ? " · 改了要先“退回构图”" : ""}
-                        <span className="ml-1 text-[11px] text-neutral-500">· 和 3D 页右栏是同一个设置，改哪边都行</span>
+                        拍摄者{locked ? " · 改了要先“退回构图”" : ""}
                         <div className="mt-1">
                           <OperatorPicker
                             value={s.operator ?? ""}
@@ -1663,6 +1664,7 @@ export function ShortStudio({
 
                 <PromptPreview videoId={v.id} shotId={s.id} dirty={dirty} />
                 </details>
+                </details>
 
                 <div className="mt-3 flex flex-wrap items-start gap-3 border-t border-white/10 pt-3">
                   {saved?.compFile ? (
@@ -1687,18 +1689,6 @@ export function ShortStudio({
                         采用
                       </p>
                     ) : null}
-                    <p>
-                      {s.hook?.scene === "car" ? "" : "3D 构图（免费）："}
-                      {s.hook?.scene === "car" ? "" : saved?.compFile
-                        ? "已保存"
-                        : saved?.layout
-                          ? "机位已摆，还没保存构图"
-                          : "还没摆机位"}
-                      {saved?.layout?.move
-                        ? ` · 运镜 ${MOVES.find((m) => m.id === saved.layout?.move?.kind)?.label ?? saved.layout.move.kind}`
-                        : ""}
-                      {s.hook?.partOf && !(saved?.layout?.figures ?? []).length ? " · 照案例只拍产品，没有人" : ""}
-                    </p>
                     {s.hook?.scene === "car" ? (
                       <p className="text-sky-200">车里自拍：这一段不用 3D，三轮车不入镜</p>
                     ) : (
@@ -1706,13 +1696,8 @@ export function ShortStudio({
                       href={`/projects/${v.projectId}/shorts/${v.id}/set?shot=${s.id}`}
                       className={`${btn} inline-block`}
                     >
-                      打开 3D 摆位 + 机位
+                      手动调 3D
                     </a>
-                    )}
-                    {s.hook?.scene === "car" ? null : (
-                      <a href={`/projects/${v.projectId}/product`} title={model?.name} className={`ml-2 inline-block text-xs ${!model ? "text-rose-300" : model.precision === "approx" ? "text-amber-200" : "text-emerald-300"}`}>
-                        {!model ? "还没有产品模型：3D 里用方块占位" : `模型：${PRECISION_LABEL[model.precision]}`}
-                      </a>
                     )}
                     {(() => {
                       const sy = st.sync?.[s.id];
@@ -1720,9 +1705,9 @@ export function ShortStudio({
                         return null;
                       if (!sy.changes.length && !sy.issues.length && !sy.fix3d?.length)
                         return s.layout ? (
-                          <p className="text-emerald-300/80">文字和 3D 没有冲突</p>
+                          <p className="text-emerald-300/80">✓ AI 审核：文字和 3D 对得上</p>
                         ) : (
-                          <p className="text-neutral-400">还没摆 3D：摆好后才查文字里的人、位置、动作和 3D 对不对得上</p>
+                          null
                         );
                       return (
                         <SyncNotice
@@ -1730,6 +1715,7 @@ export function ShortStudio({
                           busy={busy}
                           working={busy && rw?.shotId === s.id}
                           canRewrite={s.stage === "draft" && !dirty}
+                          canFix={(s.stage === "draft" || s.stage === "comp_ok") && !dirty}
                           why={s.stage !== "draft" ? "构图已确认：要改先点“退回构图”" : dirty ? "先保存分镜再改写" : ""}
                           msg={rw?.shotId === s.id ? rw.text : ""}
                           onRewrite={() => rewrite(s.id)}
@@ -1839,8 +1825,7 @@ export function ShortStudio({
                 <div className={`mt-3 grid gap-3 border-t border-white/10 pt-3 md:grid-cols-2${s.endCard ? " hidden" : ""}`}>
                   <div className="space-y-2">
                     <p className="text-xs text-neutral-400">
-                      首帧 · {charged("frame")} 次（默认上限 {DEFAULT_ATTEMPTS}
-                      ）
+                      首帧 · {charged("frame")} 次
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {gate(
@@ -1857,7 +1842,7 @@ export function ShortStudio({
                       )}
                       {(s.stage === "comp_ok" || s.stage === "frame_ready") && checks[s.id]?.length ? (
                         <span className="flex basis-full flex-wrap items-center gap-2 text-xs">
-                          <span className="text-neutral-400">出首帧前自检（免费）：</span>
+                          <span className="text-neutral-400">生成前自检：</span>
                           {checks[s.id].map((c) => (
                             <span key={c.name} className={c.ok ? "text-emerald-300" : "text-rose-300"}>
                               {c.ok ? "✓" : "✗"} {c.name}
@@ -1881,7 +1866,7 @@ export function ShortStudio({
                       >
                         {SHORT_FRAME_MODELS.map((m) => (
                           <option key={m.id} value={m.id}>
-                            {m.label} · ${m.usd.toFixed(2)}/张 · {m.note}
+                            {m.label} · ${m.usd.toFixed(2)}/张
                           </option>
                         ))}
                       </select>
@@ -1982,12 +1967,12 @@ export function ShortStudio({
                   </div>
                   <div className="space-y-2">
                     <p className="text-xs text-neutral-400">
-                      视频 · {charged("video")} 次（默认上限 {DEFAULT_ATTEMPTS}
-                      ）
+                      视频 · {charged("video")} 次
                     </p>
                     {s.layout ? (
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400" title="和 3D 页的运镜是同一个设置，改哪边都行">
-                        运镜
+                      <details className="text-xs text-neutral-400">
+                      <summary className="cursor-pointer select-none">运镜：{MOVES.find((m) => m.id === (s.layout?.move?.kind ?? "static"))?.label ?? "固定"}</summary>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
                         <select
                           className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
                           value={s.layout.move?.kind ?? "static"}
@@ -2013,6 +1998,7 @@ export function ShortStudio({
                           </select>
                         ) : null}
                       </div>
+                      </details>
                     ) : null}
                     {s.hook?.selfie ? (
                       <>
@@ -2305,10 +2291,12 @@ export function ShortStudio({
       {(
       <section className="rounded-xl border border-white/10 bg-neutral-900/70 p-4">
         <h2 className="mb-2 text-sm font-semibold text-amber-300/90">
-          预览与导出（免费，本机合成）
+          导出成片
         </h2>
-        <p className="mb-2 text-xs text-neutral-500">
-          正式导出：每个勾选的开头各出一条「开头 + 正文」，裁成 1080×1920；预览只出一条（打开的那个开头，没打开就用勾选的第一个）。
+        <details className="mb-2 text-xs text-neutral-400">
+          <summary className="cursor-pointer select-none">手动调整：字幕、声音</summary>
+        <p className="my-1 text-neutral-500">
+          每个勾选的开头各出一条，1080×1920。
           {exp.length ? ` 现在勾选了：${hookList.filter((h) => exp.includes(h.id)).map((h) => h.hook?.name).join("、")}。` : ""}
         </p>
         <label className="mb-1 flex items-center gap-2 text-sm text-neutral-200">
@@ -2318,7 +2306,7 @@ export function ShortStudio({
             disabled={busy || dirty}
             onChange={(e) => act(() => saveShortVideoAction(v.id, { captions: e.target.checked }))}
           />
-          整条视频加字幕（开头按 Hook 效果，正文用同款样式）
+          加字幕
         </label>
         <label className="mb-1 flex items-center gap-2 text-sm text-neutral-200">
           <input
@@ -2327,8 +2315,9 @@ export function ShortStudio({
             disabled={busy || dirty}
             onChange={(e) => act(() => saveShortVideoAction(v.id, { exportSound: e.target.checked }))}
           />
-          成片带声音（关掉 = 整条静音；生成时没开声音的那几段本来就没声音）
+          成片带声音
         </label>
+        </details>
         {v.captions !== false && shots.some((s) => !s.hook && !s.caption.trim()) ? (
           <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-amber-300">
             这几镜的字幕还空着，导出时不显示：
@@ -2341,7 +2330,7 @@ export function ShortStudio({
         ) : null}
         {shots.some((s) => !s.hook && s.stage !== "accepted") ? (
           <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-amber-300">
-            正文还没采用的镜头不会进成片，这次导出的不是完整版：
+            还没采用（不进成片）：
             {shots
               .filter((s) => !s.hook && s.stage !== "accepted")
               .map((s) => (
@@ -2350,9 +2339,6 @@ export function ShortStudio({
                 </button>
               ))}
           </p>
-        ) : null}
-        {!v.shots.some((s) => s.stage === "accepted") ? (
-          <p className="mb-2 text-xs text-neutral-400">还没有采用的镜头：先在镜头里点「采用」，才能导出</p>
         ) : null}
         <ExportGate
           videoId={v.id}

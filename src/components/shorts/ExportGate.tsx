@@ -39,9 +39,14 @@ export function ExportGate({
   return (
     <div className="space-y-2">
       {report.gaps.length ? (
-        <p className="rounded-md bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-          正文还有 {report.gaps.length} 镜没好：{report.gaps.map((g) => `${g.beat ? `「${g.beat}」` : "这一镜"}${g.why}`).join("；")}。
-        </p>
+        <details className="rounded-md bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
+          <summary className="cursor-pointer select-none">还差 {report.gaps.length} 镜没做好</summary>
+          <ul className="mt-1 list-disc pl-4 text-xs">
+            {report.gaps.map((g, k) => (
+              <li key={k}>{`${g.beat ? `「${g.beat}」` : "这一镜"}${g.why}`}</li>
+            ))}
+          </ul>
+        </details>
       ) : null}
       {report.blocks.length ? (
         <div className="rounded-md bg-rose-400/10 px-3 py-2 text-sm text-rose-200">

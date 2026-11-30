@@ -63,6 +63,10 @@ test("自查：动作栏和 3D 手的位置对不上", () => {
   assert.ok(promptConflicts(shot(lay([fig({ custom: onGrips, action: "站在旁边看镜头" })])), KB002_RIG).some((c) => c.msg.includes("动作栏没写")));
   assert.deepEqual(promptConflicts(shot(lay([fig({ custom: onGrips, action: "站在车旁，不骑车，双手扶车把" })])), KB002_RIG), []);
   assert.ok(promptConflicts(shot(lay([fig({ action: "骑在车上" })])), KB002_RIG).some((c) => c.msg.includes("没在产品上")));
+
+  // 只提到车把、不是握车把：不要求手在握把上
+  assert.deepEqual(promptConflicts(shot(lay([fig({ action: "Daniel弯腰把蝴蝶结从车把上解下来，递给Kai" })])), KB002_RIG).filter((c) => c.msg.includes("手没碰到车把")), []);
+  assert.ok(promptConflicts(shot(lay([fig({ action: "双手抓住车把" })])), KB002_RIG).some((c) => c.msg.includes("手没碰到车把")));
 });
 
 test("骑车：三轮车写双脚踩脚踏、平衡车写踩地；人跟车头朝向", () => {

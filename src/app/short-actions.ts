@@ -1961,7 +1961,11 @@ async function translateActions(l: SetLayout, prev: SetLayout | null) {
 /** 人偶动作栏写了 3D 做不到的，程序换成做得到的（免费，不调 AI；动作不进 3D 构图图，构图不作废） */
 export async function fitShotActionsAction(videoId: string, shotId: string): Promise<Result<StudioState>> {
   try {
-    const { v, s } = draftShot(videoId, shotId);
+    // 只改动作文字，不动位置和构图图：构图已确认的镜头也能直接修
+    const v = load(videoId);
+    const s = v.shots.find((x) => x.id === shotId);
+    if (!s) throw new Error("镜头不存在");
+    if (s.stage !== "draft" && s.stage !== "comp_ok") throw new Error("首帧已出：要改动作先退回构图");
     if (!fitFigureActions(s.layout, rigOf(v)).length) throw new Error("没有要改的动作");
     saveShortVideo(v);
     refresh(v);
