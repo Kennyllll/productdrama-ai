@@ -96,8 +96,8 @@ export const THEME_WORDS: Record<string, RegExp> = {
   birthday: /birthday|生日/i,
   easter: /easter|复活节/i,
 };
-const INDOOR = /living room|bedroom|\brug\b|carpet|couch|sofa|客厅|卧室|地毯|沙发/i;
-const OUTDOOR = /driveway|garage|lawn|sidewalk|\bpark\b|backyard|车道|车库|草坪|公园|人行道|后院/i;
+const INDOOR = /living room|bedroom|kitchen|coffee table|\brug\b|carpet|couch|sofa|客厅|卧室|厨房|茶几|地毯|沙发/i;
+const OUTDOOR = /driveway|garage|lawn|sidewalk|\bpark\b|backyard|front yard|street|cul-de-sac|车道|车库|草坪|公园|人行道|后院|前院|街道|街上|马路|死胡同|小路/i;
 const DAD = /\b(dad|daddy|father)\b|爸爸/i;
 const ADULT = /\b(dad|daddy|father|mom|mommy|mother|parent|grandma|grandpa|adult|uncle|aunt|woman|man|lady|guy)\b|爸爸|妈妈|大人|爷爷|奶奶|家长|女人|男人/i;
 /** 「kid's bedroom」「儿童房」说的是房间，不是画面里有孩子 */
@@ -119,7 +119,10 @@ export function shotChecks(s: ShortShot, b: ShotBasis): string[] {
   const text = stripFilmer(stripNeg(all));
   // 节日对不上不用 3D 也能查：还没摆 3D 先查这个
   const cap = `\n${s.caption ?? ""}`;
-  if (!l) return themeIssues(all + cap, text + cap, b.theme);
+  // 换了场地、文字还是旧场地：不用 3D 也能查
+  const hit = b.scene && b.sceneName ? (b.outdoor ? text.match(INDOOR) : text.match(OUTDOOR)) : null;
+  const place = hit ? [`场地是「${b.sceneName}」（${b.outdoor ? "室外" : "室内"}），文字里还写着「${hit[0]}」`] : [];
+  if (!l) return [...themeIssues(all + cap, text + cap, b.theme), ...place];
   const cam = [s.camera, s.framePrompt.split(/[.。]/)[0] ?? ""].join("\n");
   const out: string[] = [];
   const figs = figuresOf(l);
@@ -130,10 +133,7 @@ export function shotChecks(s: ShortShot, b: ShotBasis): string[] {
   const named = figs.some((f) => f.kind === "adult" && !!f.memberId && /^[a-z][a-z-]{1,20}$/i.test(f.memberId) && new RegExp(`\\b${f.memberId}\\b`, "i").test(text));
   if (adults > 0 && !ADULT.test(text) && !named) out.push(`3D 里有 ${adults} 个大人人偶，文字里没写是谁、在做什么`);
   if (kids === 0 && mentionsKid(text)) out.push("文字里有孩子，3D 里没有小孩人偶");
-  if (b.scene) {
-    const m = b.outdoor ? text.match(INDOOR) : text.match(OUTDOOR);
-    if (m) out.push(`场地是「${b.sceneName}」（${b.outdoor ? "室外" : "室内"}），文字里还写着「${m[0]}」`);
-  }
+  out.push(...place);
   for (const m of cam.matchAll(/(\d{2,3})\s?mm/gi)) {
     if (Math.abs(Number(m[1]) - b.lens) > 8) {
       out.push(`文字写 ${m[1]}mm，3D 机位是 ${b.lens}mm`);

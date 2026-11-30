@@ -33,3 +33,15 @@ test("节日是生日、文字写圣诞：报写错，并按视频的节日查�
   assert.ok(got.some((x) => x.includes("写的却是圣诞：换成生日")), got.join(" | "));
   assert.ok(got.some((x) => x.includes("都没提到")), got.join(" | "));
 });
+
+test("换到客厅、文字还写街道 / 死胡同：报场地对不上", () => {
+  const s = shot("Leo骑着平衡车在死胡同街道上滑行", "none");
+  const got = shotChecks(s, basisOf(s, { name: "客厅", outdoor: false }));
+  assert.ok(got.some((x) => x.includes("室内") && x.includes("死胡同")), got.join(" | "));
+});
+
+test("换到公园、文字还写沙发：报场地对不上", () => {
+  const s = shot("Kai坐在沙发旁边拆礼物", "none");
+  const got = shotChecks(s, basisOf(s, { name: "公园小路", outdoor: true }));
+  assert.ok(got.some((x) => x.includes("室外") && x.includes("沙发")), got.join(" | "));
+});
