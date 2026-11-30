@@ -2,6 +2,7 @@
 
 import { BudgetEditor } from "@/components/admin/BudgetEditor";
 import { type Precision } from "@/lib/model-precision";
+import { figuresOf } from "@/lib/figures";
 import { ExportHistory } from "@/components/admin/ExportHistory";
 import { OverLimitApproval } from "@/components/admin/OverLimitApproval";
 import { replaceLoss, shotsSpend } from "@/lib/spend";
@@ -231,7 +232,7 @@ export function ShortStudio({
   };
 
   const themeSelect = (
-    <select value={vt.theme} disabled={busy} onChange={(e) => changeTheme(e.target.value)} className={`${input} w-auto py-1 text-xs`}>
+    <select value={vt.theme} disabled={busy} onChange={(e) => changeTheme(e.target.value)} className="w-auto rounded border border-white/10 bg-neutral-950 px-1 py-0.5 text-xs text-white">
       {THEMES.map((t) => (
         <option key={t.id} value={t.id}>
           节日：{t.label}
@@ -627,12 +628,27 @@ export function ShortStudio({
             }
             className="w-full min-w-0 bg-transparent text-2xl font-semibold text-white outline-none"
           />
-          <details className="text-xs text-neutral-400">
-            <summary className="cursor-pointer select-none">
-              视频设定 · 节日：{themeLabel} · 家庭：{famSlots.map(famName).join(" / ")} · {templates.find((t) => t.id === v.templateId)?.label ?? v.templateId} · {v.resolution} · 颜色：
-              {kit?.colors.find((c) => c.id === v.colorId)?.name ?? "原色"}
-            </summary>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-300">
+            <span className="font-medium text-amber-300">你来定</span>
+            <span>剧情</span>
+            <select
+              value={v.templateId}
+              disabled={busy || st.jobs.length > 0}
+              onChange={(e) =>
+                act(() =>
+                  saveShortVideoAction(v.id, { templateId: e.target.value }),
+                )
+              }
+              className="w-auto rounded border border-white/10 bg-neutral-950 px-1 py-0.5 text-xs text-white"
+            >
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}（{t.look === "cinematic" ? "电影感" : "UGC"}）
+                </option>
+              ))}
+            </select>
+            {themeSelect}
+          <div className="contents">
             {famSlots.map((k) => (
               <label key={k} className="flex items-center gap-1">
                 家庭{famSlots.length > 1 ? ` ${k}` : ""}：
@@ -661,9 +677,29 @@ export function ShortStudio({
               </label>
             ) : null}
             <a href="/families" className="text-amber-300 hover:underline">
-              去家庭库改成员 →
+              改成员
             </a>
           </div>
+            {shots.find((x) => !x.hook && !x.endCard) ? (
+              <a href={`/projects/${v.projectId}/shorts/${v.id}/set?shot=${shots.find((x) => !x.hook && !x.endCard)?.id}`} className={btn}>
+                场地
+              </a>
+            ) : null}
+            <span>开头：</span>
+            {hookList.map((h) => (
+              <button key={h.id} type="button" className={btn} onClick={() => setFocus(h.id)}>
+                {h.hook?.name ?? "开头"}
+              </button>
+            ))}
+            <button type="button" className={btn} disabled={busy || dirty || !hookLib.length} onClick={() => { setFocus(null); setHookPanel({}); }}>
+              ＋ 换 Hook
+            </button>
+          </div>
+          <details className="text-xs text-neutral-400">
+            <summary className="cursor-pointer select-none">
+              更多设置 · 节日：{themeLabel} · 家庭：{famSlots.map(famName).join(" / ")} · {templates.find((t) => t.id === v.templateId)?.label ?? v.templateId} · {v.resolution} · 颜色：
+              {kit?.colors.find((c) => c.id === v.colorId)?.name ?? "原色"}
+            </summary>
           {v.fromTemplate ? (
             <div className="mt-2 space-y-1 text-amber-200/80">
               <p>
@@ -799,23 +835,6 @@ export function ShortStudio({
             >
               存为模板
             </button>
-            {themeSelect}
-            <select
-              value={v.templateId}
-              disabled={busy || st.jobs.length > 0}
-              onChange={(e) =>
-                act(() =>
-                  saveShortVideoAction(v.id, { templateId: e.target.value }),
-                )
-              }
-              className={`${input} w-auto py-1 text-xs`}
-            >
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}（{t.look === "cinematic" ? "电影感" : "UGC"}）
-                </option>
-              ))}
-            </select>
             <select
               value={v.resolution}
               disabled={busy}
@@ -830,7 +849,7 @@ export function ShortStudio({
                   }),
                 )
               }
-              className={`${input} w-auto py-1 text-xs`}
+              className="w-auto rounded border border-white/10 bg-neutral-950 px-1 py-0.5 text-xs text-white"
             >
               {(Object.keys(VIDEO_USD_PER_SEC) as VideoResolution[]).map(
                 (r) => (
@@ -1553,6 +1572,46 @@ export function ShortStudio({
                   </div>
                   </details>
                 </div>
+                {saved?.layout ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-neutral-300">
+                    <span className="font-medium text-amber-300">你来定</span>
+                    <span>镜头：{/特写|近景|中景|全景|远景/.exec(s.camera)?.[0] ?? "中景"}</span>
+                    <span>运镜</span>
+                    {s.layout ? (
+<div className="contents">
+                        <select
+                          className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
+                          value={s.layout.move?.kind ?? "static"}
+                          disabled={busy}
+                          onChange={(e) => act(() => setShotMoveAction(v.id, s.id, e.target.value, s.layout?.move?.amount || 0.5), "运镜已保存")}
+                        >
+                          {MOVES.filter((m) => !s.hook?.selfie || m.id === "static" || m.id === "handheld").map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                        {s.layout.move && s.layout.move.kind !== "static" ? (
+                          <select
+                            className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
+                            value={s.layout.move.amount > 0.66 ? "0.85" : s.layout.move.amount > 0.33 ? "0.5" : "0.25"}
+                            disabled={busy}
+                            onChange={(e) => act(() => setShotMoveAction(v.id, s.id, s.layout?.move?.kind ?? "static", Number(e.target.value)), "运镜已保存")}
+                          >
+                            <option value="0.25">轻</option>
+                            <option value="0.5">中</option>
+                            <option value="0.85">强</option>
+                          </select>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {figuresOf(saved.layout).filter((f) => f.action).map((f) => (
+                      <a key={f.id} href={`/projects/${v.projectId}/shorts/${v.id}/set?shot=${s.id}&fig=${f.id}`} className={`${btn} max-w-56 truncate`} title={f.action}>
+                        动作：{f.action}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
                 <details className="mt-2 rounded-md border border-white/10 p-2" open={dirty || undefined}>
                   <summary className="cursor-pointer select-none text-xs text-neutral-400">手动调整：画面、机位、字幕、拍摄者（AI 已填好，一般不用改）</summary>
                 <div className="mt-2 grid gap-2 md:grid-cols-2">
@@ -1969,37 +2028,7 @@ export function ShortStudio({
                     <p className="text-xs text-neutral-400">
                       视频 · {charged("video")} 次
                     </p>
-                    {s.layout ? (
-                      <details className="text-xs text-neutral-400">
-                      <summary className="cursor-pointer select-none">运镜：{MOVES.find((m) => m.id === (s.layout?.move?.kind ?? "static"))?.label ?? "固定"}</summary>
-                      <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <select
-                          className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
-                          value={s.layout.move?.kind ?? "static"}
-                          disabled={busy}
-                          onChange={(e) => act(() => setShotMoveAction(v.id, s.id, e.target.value, s.layout?.move?.amount || 0.5), "运镜已保存")}
-                        >
-                          {MOVES.filter((m) => !s.hook?.selfie || m.id === "static" || m.id === "handheld").map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.label}
-                            </option>
-                          ))}
-                        </select>
-                        {s.layout.move && s.layout.move.kind !== "static" ? (
-                          <select
-                            className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
-                            value={s.layout.move.amount > 0.66 ? "0.85" : s.layout.move.amount > 0.33 ? "0.5" : "0.25"}
-                            disabled={busy}
-                            onChange={(e) => act(() => setShotMoveAction(v.id, s.id, s.layout?.move?.kind ?? "static", Number(e.target.value)), "运镜已保存")}
-                          >
-                            <option value="0.25">轻</option>
-                            <option value="0.5">中</option>
-                            <option value="0.85">强</option>
-                          </select>
-                        ) : null}
-                      </div>
-                      </details>
-                    ) : null}
+
                     {s.hook?.selfie ? (
                       <>
 <label className="flex items-center gap-2 text-xs text-neutral-400">
