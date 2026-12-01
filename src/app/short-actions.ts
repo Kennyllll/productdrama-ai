@@ -2132,6 +2132,23 @@ export async function applyShotTextAction(videoId: string, shotId: string, field
   }
 }
 
+/** 只改运动提示词：只影响视频，首帧和构图都不动（已采用的要先退回返工） */
+export async function setMotionPromptAction(videoId: string, shotId: string, text: string): Promise<Result<StudioState>> {
+  try {
+    const v = load(videoId);
+    const s = v.shots.find((x) => x.id === shotId);
+    if (!s) throw new Error("镜头不存在");
+    if (s.stage === "accepted") throw new Error("已采用的镜头请先退回返工");
+    if (!text.trim()) throw new Error("运动提示词是空的");
+    s.motionPrompt = text.trim().slice(0, 1000);
+    saveShortVideo(v);
+    refresh(v);
+    return { result: state(videoId) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 /** 拍摄者入镜（只影响提示词，不动 3D 构图） */
 export async function setShotOperatorAction(videoId: string, shotId: string, operator: string): Promise<{ error?: string; recapture?: boolean }> {
   try {

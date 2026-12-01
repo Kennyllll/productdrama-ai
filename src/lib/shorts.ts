@@ -426,6 +426,8 @@ export interface Conflict {
   msg: string;
   fix: "text" | "3d";
   fig?: string;
+  /** 只牵涉这一个文字栏（运动提示词只影响视频：改它不退回构图、不作废首帧） */
+  field?: "motionPrompt";
 }
 
 export interface Quote {

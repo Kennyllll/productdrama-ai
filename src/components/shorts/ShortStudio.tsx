@@ -41,6 +41,7 @@ import {
   setVideoFamilyAction,
   setVideoFilmerAction,
   deleteHookShotAction,
+  setMotionPromptAction,
   shotStageAction,
   saveShortLayoutAction,
   setShotOperatorAction,
@@ -183,6 +184,7 @@ export function ShortStudio({
     notes: string[];
     left: string[];
     needs3d: string[];
+    motionOnly?: boolean;
   } | null>(null);
   const v = st.video;
   const [focus, setFocusState] = useState<string | null>(initialShot);
@@ -550,7 +552,7 @@ export function ShortStudio({
   }, [pollOn]);
   const goShot = (id: string) => setFocus(id);
 
-  const rewrite = (shotId: string, feedback = "", draft?: Record<TextField, string>) =>
+  const rewrite = (shotId: string, feedback = "", draft?: Record<TextField, string>, motionOnly = false) =>
     start(async () => {
       setMsg(null);
       setRw({ shotId, text: "改写中…（几秒到半分钟）" });
@@ -558,7 +560,7 @@ export function ShortStudio({
       if (r.error) return setRw({ shotId, text: `⚠ ${r.error}` });
       setRw(null);
       if (r.result) {
-        setProposal({ shotId, ...r.result });
+        setProposal({ shotId, ...r.result, motionOnly });
         setTimeout(() => document.getElementById(`proposal-${shotId}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
       }
     });
@@ -567,7 +569,9 @@ export function ShortStudio({
   const fixConflict = (shotId: string, c: Conflict, ai: boolean) => {
     setPending(null);
     start(async () => {
-      if (shots.find((x) => x.id === shotId)?.stage !== "draft") {
+      // 只是视频的运动提示词：不退回构图，首帧保留
+      if (c.field === "motionPrompt" && ai) return rewrite(shotId, `生成前自查发现：${c.msg}。只改运动提示词：视频从首帧开始，首帧里已经做完的动作不要再演一遍；画面描述等其他文字一个字都不改。`, undefined, true);
+      if (shots.find((x) => x.id === shotId)?.stage !== "draft" && c.field !== "motionPrompt") {
         const r = await shotStageAction(v.id, shotId, "reopen_comp");
         apply(r);
         if (r.error) return;
@@ -1845,6 +1849,7 @@ export function ShortStudio({
                       onUse={() => {
                         const p = proposal;
                         setProposal(null);
+                        if (p.motionOnly) return act(() => setMotionPromptAction(v.id, p.shotId, p.fields.motionPrompt), "已改好运动提示词（首帧保留）");
                         act(
                           () =>
                             saveShortVideoAction(v.id, {
