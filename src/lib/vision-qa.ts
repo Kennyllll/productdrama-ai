@@ -11,6 +11,7 @@ const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const STATUS_MESSAGES: Record<number, string> = {
   400: "请求格式错误或 Key 无效",
   401: "Gemini Key 无效",
+  402: "Gemini 账户没钱了（要去 Google AI Studio 充值或开通付费）",
   403: "Gemini Key 无权限，请检查是否开通 Generative Language API",
   429: "Gemini 请求过于频繁或额度用完，请稍后再试",
   500: "Gemini 服务器错误，请稍后再试",
