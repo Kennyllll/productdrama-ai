@@ -261,7 +261,7 @@ export function sceneText(scene: Scene, ver: SceneVersion, sh: ShotScene, see?: 
   };
   const names = placed(items.filter((i) => !i.theme));
   const decor = placed(items.filter((i) => i.theme));
-  const gone = [...new Set(hidden.map(nameOf))];
+  const gone = [...new Set(hidden.map(nameOf))].filter((n) => !items.some((i) => nameOf(i) === n));
   const houseGone = scene.outdoor && hidden.some((i) => i.type === "house") && !items.some((i) => i.type === "house");
   const t = findTheme(sh.theme);
   // 节日装饰只写 3D 里实际摆了的东西，不再套固定的一句（户外不会凭空多出圣诞树和礼物）

@@ -1216,7 +1216,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
   const comp = s.compFile ? path.join(videoDir(v.projectId, v.id), s.compFile) : null;
   if (comp) {
     out.push({
-      text: "is a 3D blocking render of this exact shot: match its camera angle, lens, framing and the product's position, size and orientation exactly; furniture stays put. Turn the untextured shapes into the real place described; translucent mannequins or a capsule mark the people; fill empty sky or flat ground from the location text.",
+      text: "is a 3D blocking render of this exact shot: match its camera angle, lens, framing and the product's position, size and orientation exactly; furniture stays put. Turn the untextured shapes into the real place described; the simple shapes are only stand-ins (a green ball on a trunk is an ordinary leafy tree, a box is a house or furniture): draw them as natural real objects, never copy their geometric shapes; translucent mannequins or a capsule mark the people; fill empty sky or flat ground from the location text.",
       file: async () => (fs.existsSync(comp) ? comp : null),
     });
     // 照片模型也发同角度灰模：车头、车把、座椅朝哪边靠它；零件样子只照实物照
@@ -2287,6 +2287,11 @@ export async function runJobAction(
   }
 }
 
+const storyPlace = (v: ShortVideo, s: ShortShot) => {
+  const sc = shotScene(v, s)?.sc;
+  return sc ? `${sc.name}${sc.description.trim() ? ` — ${sc.description.trim()}` : ""}` : "";
+};
+
 /** 剧本对账要对照的东西：产品资料、绑定的家庭、节日、每一镜的文字 */
 function storyInput(v: ShortVideo, all = false) {
   const th = videoTheme(v);
@@ -2298,7 +2303,7 @@ function storyInput(v: ShortVideo, all = false) {
     productFacts: productText(v.projectId),
     families: fams.length ? fams : "no family bound: people are free, but must stay the same across all shots",
     theme: th.theme === "none" ? "none (no holiday or occasion at all)" : th.theme === "custom" ? th.themeText || "custom" : findTheme(th.theme).label,
-    shots: v.shots.map((s) => ({ shotId: s.id, label: storyLabel(v, s), editable: all || s.stage === "draft", selfie: !!s.hook?.selfie, beat: s.beat, ...Object.fromEntries(STORY_FIELDS.map((k) => [k, s[k] ?? ""])) })),
+    shots: v.shots.map((s) => ({ shotId: s.id, label: storyLabel(v, s), editable: all || s.stage === "draft", selfie: !!s.hook?.selfie, beat: s.beat, place: storyPlace(v, s), ...Object.fromEntries(STORY_FIELDS.map((k) => [k, s[k] ?? ""])) })),
   };
 }
 
@@ -2310,6 +2315,7 @@ const STORY_SYSTEM = [
   "3. holiday: the video's theme. Any other holiday or occasion (for example Father's Day in a Boxing Day video, or any holiday when theme is none) is a mismatch. Negated mentions such as 'no Christmas tree' are fine.",
   "4. people: when a family is bound, the people must be those members (by name, age, look, ethnicity, clothes). A generic 'father' or 'toddler' with a different look is a mismatch.",
   "5. continuity: openings (labels starting with 开头) and body shots must show the same people, the same place and the same time of day. A selfie opening (selfie=true) is filmed somewhere else on purpose (for example in a car): do not flag its place or light.",
+  "place is the real 3D set each shot is filmed in. For place problems, flag the shot whose text names a different place than its own place (that text is wrong), never a shot whose text matches its place.",
   "Flag only real problems from these 5 kinds, not style or wording taste. quote = the exact words from the shot. why = one short sentence in plain Simplified Chinese for a non-technical user.",
   "For every shot with editable=true that has a problem, also return a corrected version of all its fields that fixes every problem while keeping its beat, length, camera and role in the story. Use only features in productFacts. Keep the language of each field (caption in English, the others as they are).",
   "In each rewrite, changes lists every fix: quote = the exact old words, now = the new words that replace them.",

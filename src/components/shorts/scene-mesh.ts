@@ -108,8 +108,11 @@ export function shape(i: SceneItem): THREE.Group {
       ball(g, m, 0, i.type === "plant" ? h * 0.65 : h / 2, 0, Math.min(w, d) / 2, (i.type === "plant" ? h * 0.7 : h) / Math.min(w, d));
       break;
     case "tree":
-      cyl(g, mat([0.4, 0.28, 0.18]), 0, 0, 0, w * 0.08, w * 0.06, h * 0.45, 10);
-      ball(g, m, 0, h * 0.65, 0, w / 2, (h * 0.7) / w);
+      // 粗树干 + 几团圆树冠，像普通的树（细杆顶一个高椭圆会被出图 AI 画成棒棒糖树）
+      cyl(g, mat([0.4, 0.28, 0.18]), 0, 0, 0, w * 0.1, w * 0.08, h * 0.5, 10);
+      ball(g, m, 0, h * 0.7, 0, w * 0.55, 0.85);
+      ball(g, m, w * 0.28, h * 0.6, 0, w * 0.4, 0.85);
+      ball(g, m, -w * 0.25, h * 0.62, w * 0.12, w * 0.4, 0.85);
       break;
     case "xmas_tree": {
       cyl(g, mat([0.4, 0.28, 0.18]), 0, 0, 0, 0.06, 0.06, h * 0.15, 10);

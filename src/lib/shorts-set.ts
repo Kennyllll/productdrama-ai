@@ -313,7 +313,8 @@ export function autoLayout(shot: { camera: string; description: string; operator
     lookAt: [0, 0, 0.35],
     bike: [0, 0],
     // 表情镜头车头朝镜头（默认机位都在 -y 一侧，车头朝 +y 就只拍到后背）
-    bikeYaw: !has(c, BACK_CAM) && (has(t, FACE_RE) || has(c, /正面|迎面|front/)) ? 180 : 0,
+    // 拍车把、脚踏、前轮的近景特写：车头朝镜头斜着，手和脚才拍得清（从后面拍只看到后筐）
+    bikeYaw: !has(c, BACK_CAM) && (has(t, FACE_RE) || has(c, /正面|迎面|front/) || (dist <= 1.5 && has(shot.description, /车把|把手|脚踏|前轮|前篮|handlebar|pedal|front wheel|front basket/))) ? 180 : 0,
     figure: has(t, /孩子|女儿|儿子|宝宝|child|kid|toddler|boy|girl/),
     aspect: 9 / 16,
     source: "按分镜自动摆的起始机位",
