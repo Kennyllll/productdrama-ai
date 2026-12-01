@@ -122,3 +122,16 @@ test("运镜默认手持微晃：画面里推车、拉手不算推拉镜头", ()
   assert.equal(autoLayout({ camera: "中景，镜头慢慢推近", description: "" }, 1).move?.kind, "push");
   assert.equal(autoLayout({ camera: "固定机位", description: "" }, 1).move?.kind, "static");
 });
+
+test("按小句拆每个人的动作：句中提到别人不截断", () => {
+  const mem = [{ name: "Ryan" }, { name: "Emily" }, { name: "Leo" }];
+  const t5 = "换到 Miller 家车库门口，Emily 蹲在 Leo 旁边，指着三轮车的前篮，Leo 伸手去摸篮子，然后 Emily 轻轻推了他一下，Leo 笑着往前骑了一小段。";
+  assert.equal(actionFromText(t5, "Emily", mem), "Emily蹲在 Leo 旁边，指着三轮车的前篮，轻轻推了他一下");
+  assert.equal(actionFromText(t5, "Leo", mem), "Leo伸手去摸篮子，笑着往前骑了一小段");
+  const t6 = "Ryan 和 Emily 站在车库门口，看着 Leo 骑着三轮车朝他们过来，两人都笑着鼓掌。Leo 在车上开心大笑。";
+  assert.equal(actionFromText(t6, "Ryan", mem), "Ryan站在车库门口，看着 Leo 骑着三轮车朝他们过来，两人都笑着鼓掌");
+  assert.equal(actionFromText(t6, "Leo", mem), "Leo在车上开心大笑");
+  const t4 = "Ryan 在后方轻轻推三轮车，Leo 坐在座椅上自己蹬脚踏，三轮车在水泥地上慢慢向前移动。Leo 笑出声，回头看了一眼 Ryan。";
+  assert.equal(actionFromText(t4, "Leo", mem), "Leo坐在座椅上自己蹬脚踏，笑出声，回头看了一眼 Ryan");
+  assert.equal(actionFromText("特写：Leo 的小手抓住车把", "Leo", mem), "Leo的小手抓住车把");
+});

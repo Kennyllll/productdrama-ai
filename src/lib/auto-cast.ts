@@ -14,18 +14,48 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** len = 产品长度（米）：人站在车身外面，不和车、不和彼此重叠 */
 /** 分镜里这个人自己的那段话：从他的名字到下一个别人的名字（「Kai跑向车，双手抓住车把，妈妈Aiko…」→ Kai 抓车把） */
+const LEAD = /^(?:然后|接着|随后|于是|最后|这时|此时|同时|再|又|也|还)\s*/;
+const ROLE_HEAD = /^(?:爸爸|妈妈|奶奶|爷爷|外婆|外公|姥姥|姥爷|哥哥|姐姐|弟弟|妹妹|儿子|女儿|宝宝|孩子|小孩|dad|mom|grandma|grandpa)\s*/i;
+const GROUP = /^(?:一家三口|一家四口|两人|两个人|三人|三个人|他们|她们|大家|全家|一家人|俩)/;
+const THING = /^(?:三轮车|平衡车|自行车|滑板车|学步车|车子|车|产品|镜头|画面|背景|阳光|特写|近景|中景|全景)/;
+
+/** 分镜里这个人自己做的事：按逗号句号拆成小句，句首是谁就算谁的（没写主语的小句接着算上一个人） */
 export function ownText(text: string, name: string, members: { name: string }[]): string {
-  const low = text.toLowerCase();
   const me = name.trim().toLowerCase();
   if (!me) return "";
-  const others = members.map((o) => o.name.trim().toLowerCase()).filter((n) => n && n !== me);
-  let out = "";
-  for (let i = low.indexOf(me); i >= 0; i = low.indexOf(me, i + me.length)) {
-    const from = i + me.length;
-    const end = Math.min(low.length, ...others.map((n) => low.indexOf(n, from)).filter((j) => j >= 0));
-    out += text.slice(from, end) + "。";
+  const names = members.map((o) => o.name.trim().toLowerCase()).filter(Boolean).sort((a, b) => b.length - a.length);
+  let subj: string[] = [];
+  const out: string[] = [];
+  for (const raw of text.split(/[，,。；;：:！!？?\n]/)) {
+    const c = raw.trim();
+    if (!c) continue;
+    let k = (LEAD.exec(c)?.[0].length) ?? 0;
+    const lead: string[] = [];
+    let roleOnly = false;
+    for (;;) {
+      const r = ROLE_HEAD.exec(c.slice(k))?.[0].length ?? 0;
+      k += r;
+      const n = names.find((x) => c.toLowerCase().startsWith(x, k));
+      if (!n) {
+        roleOnly = r > 0 && !lead.length;
+        break;
+      }
+      lead.push(n);
+      k += n.length;
+      const sep = /^\s*(?:和|与|跟|、|还有|以及)?\s*/.exec(c.slice(k))?.[0] ?? "";
+      if (!sep.trim() && names.some((x) => c.toLowerCase().startsWith(x, k + sep.length))) break;
+      if (!sep.trim()) break;
+      k += sep.length;
+    }
+    if (lead.length) subj = lead;
+    else if (roleOnly || THING.test(c.slice(k))) {
+      // 只写「爸爸」没写名字、或者说的是车 / 镜头：认不出是谁，不算任何人的
+      subj = [];
+      continue;
+    } else if (GROUP.test(c.slice(k)) ? subj.length < 2 : !subj.length) continue;
+    if (subj.includes(me)) out.push((lead.length ? c.slice(k) : c).trim());
   }
-  return out;
+  return out.filter(Boolean).join("，");
 }
 
 export function castLayout(l: SetLayout, text: string, members: CastMember[], len = 0.8): SetLayout {
