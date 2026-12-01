@@ -83,7 +83,7 @@ export function castLayout(l: SetLayout, text: string, members: CastMember[], le
     if (m === rider) return { id, kind: m.kind, pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0, ...who };
     const near = (re: string) => new RegExp(re, "i").test(ownText(text, m.name, members));
     // 指着 → 指向；扶 / 推着 / 握 → 双手扶；蹲 / 写了谁的手 → 蹲下（手够得着低处）
-    const pose = near("指") ? "point" : near("扶|推|握|抓") ? "hold" : near("坐在(?!车|平衡车|座)|坐着") ? "sit" : near("蹲|的手|弯腰") ? "crouch" : "stand";
+    const pose = near("蹲") ? "crouch" : near("指") ? "point" : near("扶|推|握|抓") ? "hold" : near("坐在(?!车|平衡车|座)|坐着") ? "sit" : near("蹲|的手|弯腰") ? "crouch" : "stand";
     const t = (slots[k] * Math.PI) / 180;
     const w = [ux * Math.cos(t) - uy * Math.sin(t), ux * Math.sin(t) + uy * Math.cos(t)];
     const along = w[0] * head[0] + w[1] * head[1];

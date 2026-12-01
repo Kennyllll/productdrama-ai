@@ -143,3 +143,17 @@ test("孩子写了踩脚踏 / 蹬：放到车上骑；一键修复不把动作�
   assert.equal(l.figures!.find((f) => f.memberId === "leo")?.onProduct, true);
   assert.equal(autoLayout({ camera: "特写，低角度", description: "" }, 2).camPos[2], 0.5);
 });
+
+test("机位高低、车头只看机位栏；写了蹲优先蹲姿", () => {
+  const t5 = "Emily 蹲在 Leo 旁边，指着三轮车的前篮，Leo 笑着往前骑了一小段。";
+  const l = autoLayout({ camera: "中景，从正面稍侧拍，手持", description: t5 }, 4);
+  assert.equal(l.camPos[2] > 1, true);
+  assert.equal(l.bikeYaw, 180);
+  assert.equal(autoLayout({ camera: "中景，从侧后方拍，手持跟拍", description: "Leo 笑出声，回头看了一眼 Ryan" }, 3).bikeYaw, 0);
+  const fam = [
+    { id: "emily", name: "Emily", kind: "adult" as const },
+    { id: "leo", name: "Leo", kind: "child" as const },
+  ];
+  const c = castLayout(l, t5, fam as never, 0.8);
+  assert.equal(c.figures!.find((f) => f.memberId === "emily")?.pose, "crouch");
+});

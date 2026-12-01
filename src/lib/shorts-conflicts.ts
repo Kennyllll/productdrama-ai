@@ -3,7 +3,7 @@ import type { SetLayout } from "@/lib/production-repo";
 import { figuresOf, type ProductRig } from "@/lib/figures";
 import type { Conflict, ShortShot } from "@/lib/shorts";
 import { handContacts } from "@/lib/shorts-blocking";
-import { FACE_RE, productView } from "@/lib/shorts-set";
+import { BACK_CAM, FACE_RE, productView } from "@/lib/shorts-set";
 import { stripNeg } from "@/lib/shorts-sync";
 
 const RIDE_EN = /\b(?:rid(?:e|es|ing)\b|straddl\w*|astride|seated on|sit(?:s|ting)? on (?:the |its |a )?(?:bike|seat|saddle|product|balance))/i;
@@ -13,7 +13,7 @@ const HANDLE = /车把|把手|握把|handlebar/i;
 const GRIP = /(?:扶|握|抓|推|攥|把住|按)(?:住|着|紧)?[^，。；,.;从]{0,4}(?:车把|把手|握把)|\b(?:hold|grip|grab|push)\w*\b[^,.;]{0,20}handlebar/i;
 const neg = (t: string) => stripNeg(t).replace(/(?:不|别|没)(?:要|是|能|在|有)?(?:骑|跨|坐|蹲)[^，。；,.;]*/g, " ");
 
-export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "framePrompt" | "motionPrompt">, rig: ProductRig | null | undefined): Conflict[] {
+export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "framePrompt" | "motionPrompt"> & { camera?: string }, rig: ProductRig | null | undefined): Conflict[] {
   const l: SetLayout | null = s.layout;
   if (!l) return [];
   const figs = figuresOf(l);
@@ -33,16 +33,19 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     if (m) out.push({ msg: `「运动提示词」写了「${m[0]}」，可首帧里人已经坐在车上：视频开头会跳回没坐上的样子`, fix: "text", field: "motionPrompt" });
   }
   const view = l.bike ? productView(l)?.kind : undefined;
-  if (view === "rear" || view === "rear34") {
+  // 机位栏自己写了从后面拍（回头看、侧脸也算看得到）：不当问题
+  if ((view === "rear" || view === "rear34") && !BACK_CAM.test(s.camera ?? "")) {
     const k = figs.findIndex((f) => f.onProduct && FACE_RE.test(`${neg(f.action ?? "")} ${neg(s.description ?? "")}`));
     if (k >= 0) out.push({ msg: `人偶${k + 1}写了表情（${(`${figs[k].action ?? ""} ${s.description ?? ""}`.match(FACE_RE) ?? [""])[0]}），镜头却在车后面，只拍到后背：把车头转向镜头`, fix: "3d", fig: figs[k].id });
   }
   figs.forEach((f, k) => {
     const who = `人偶${k + 1}·${f.kind === "adult" ? "大人" : "小孩"}`;
     const a = neg(f.action ?? "");
+    // 「看着 Leo 骑着车过来」：骑的是别人
+    const own = a.replace(/(?:看着|望着|盯着|看)[^，,。；;]*/g, "");
     const ride = f.onProduct && !!l.bike;
     const fig = (msg: string) => out.push({ msg, fix: "3d", fig: f.id });
-    if (!ride && RIDE_ZH.test(a)) fig(`${who}的动作写「${f.action}」，3D 里没在产品上`);
+    if (!ride && RIDE_ZH.test(own)) fig(`${who}的动作写「${f.action}」，3D 里没在产品上`);
     if (ride && /站|蹲/.test(a)) fig(`${who}的动作写「${f.action}」，3D 里是坐在产品上`);
     if (!ride && /蹲/.test(a) && f.pose !== "crouch") fig(`${who}的动作写了蹲，3D 人偶不是蹲姿`);
     if (!ride && /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit") fig(`${who}的动作写了坐，3D 人偶不是坐姿`);

@@ -229,6 +229,8 @@ export function facingText(l: SetLayout): string {
 
 const has = (s: string, re: RegExp) => re.test(s.toLowerCase());
 /** 写了表情 / 反应的镜头：要拍到脸，车头（骑车人的脸）得朝着镜头 */
+/** 机位栏明确写了从后面拍 */
+export const BACK_CAM = /后方|背后|背面|侧后|车后|behind|from the back|rear/i;
 export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|开心|激动|眼睛一亮|grin|smil|laugh|cry|react|surpris|excit/i;
 
 /** 按分镜文字自动摆一个起始机位（之后用户在 3D 布景里拖） */
@@ -266,11 +268,12 @@ export function autoLayout(shot: { camera: string; description: string; operator
   // 没写高低机位就按拍摄者姿势的手机高度（站着 1.5 米、蹲着 0.75 米……），和机位检查一致
   const op = parseOp(shot.operator);
   const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 35] : has(t, /全景|远景|wide|establish/) ? [2.6, 24] : [1.6, 28];
-  const camH = has(t, /低机位|低角度|地面|low angle|floor|蹲/) ? 0.5 : has(t, /俯|top|high angle|overhead/) ? 2 : !op.custom ? poseOf(op.pose).camH : has(t, /pov|主观/) ? 1.4 : 1.1;
+  // 高低机位也只认机位栏（画面里「Emily 蹲在旁边」是人的动作，不是机位）
+  const c = shot.camera;
+  const camH = has(c, /低机位|低角度|地面|low angle|floor|蹲拍|蹲着拍/) ? 0.5 : has(c, /俯|top|high angle|overhead/) ? 2 : !op.custom ? poseOf(op.pose).camH : has(t, /pov|主观/) ? 1.4 : 1.1;
   // 相邻镜头换角度，避免直接切像跳帧（≥ 30°）
   const az = ([-35, 25, -65, 50, -10, 75, -45, 15][index % 8] * Math.PI) / 180;
   // 运镜默认手持微晃；只认机位栏里明确写的运镜（画面里「推车」「拉着手」不算推拉镜头）
-  const c = shot.camera;
   const move: SetMove = has(c, /推近|推进|推镜|镜头推|push[- ]?in|dolly[- ]?in/) ? { kind: "push", amount: 0.5 } : has(c, /拉远|拉镜|镜头拉|pull[- ]?(?:back|out)|dolly[- ]?out/) ? { kind: "pull", amount: 0.5 } : has(c, /环绕|orbit/) ? { kind: "orbitR", amount: 0.5 } : has(c, /固定机位|三脚架|tripod|locked[- ]?off/) && !has(c, /手持/) ? { kind: "static", amount: 0 } : { kind: "handheld", amount: 0.3 };
   return {
     lens,
@@ -278,7 +281,7 @@ export function autoLayout(shot: { camera: string; description: string; operator
     lookAt: [0, 0, 0.35],
     bike: [0, 0],
     // 表情镜头车头朝镜头（默认机位都在 -y 一侧，车头朝 +y 就只拍到后背）
-    bikeYaw: has(t, FACE_RE) ? 180 : 0,
+    bikeYaw: !has(c, BACK_CAM) && (has(t, FACE_RE) || has(c, /正面|迎面|front/)) ? 180 : 0,
     figure: has(t, /孩子|女儿|儿子|宝宝|child|kid|toddler|boy|girl/),
     aspect: 9 / 16,
     source: "按分镜自动摆的起始机位",
