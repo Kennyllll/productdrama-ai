@@ -477,6 +477,13 @@ export function ModelReview({ model, glbUrl, photos, stickers, backHref, kind, s
       if (r.error) setErr(r.error);
       else router.refresh();
     });
+  // 照片建的模型车头朝错：自动转正一次，不用用户点
+  const autoTurned = useRef(false);
+  useEffect(() => {
+    if (!editable || model.source !== "fal" || !orientBad || autoTurned.current || pending) return;
+    autoTurned.current = true;
+    turn(orient.yaw);
+  });
   const flipUp = () =>
     start(async () => {
       setErr("");

@@ -191,7 +191,7 @@ export function PhotoSlots({
 export function ModelBuilder({ kit, target, colorId = null, refAngles = [] }: { kit: KitData; target: Target; colorId?: string | null; refAngles?: string[] }) {
   const router = useRouter();
   const providers = PROVIDERS.filter((p) => p.target === target);
-  const [provider, setProvider] = useState(providers[0].id);
+  const [provider, setProvider] = useState((providers.find((p) => p.id === "rodin2") ?? providers[0]).id);
   const [refAngle, setRefAngle] = useState(refAngles.includes("左前 45°") ? "左前 45°" : (refAngles[0] ?? ""));
   const [quote, setQuote] = useState<ModelQuote | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);

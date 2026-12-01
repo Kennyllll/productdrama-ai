@@ -430,6 +430,7 @@ export function LocalProductWorkbench({
               <button type="button" className={`${choice} text-left ${path3 === "photo" ? "border-amber-400" : ""}`} onClick={() => setPath3("photo")}>
                 <span className="text-base font-semibold text-white">没有，用照片建</span>
                 <span className="mt-1 block text-xs text-neutral-400">用第 2 步的角度照，约 {shapePrice}，先看价格再付。是近似模型。</span>
+                {missingWhite.length ? <span className="mt-1 block text-xs text-amber-200">还缺 {missingWhite.join("、")} 的白底照：用手机补拍上传，模型更准。</span> : null}
               </button>
             </div>
             {askOrigin ? (

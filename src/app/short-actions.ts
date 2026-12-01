@@ -1223,9 +1223,9 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       text: "is a 3D blocking render of this exact shot: match its camera angle, lens, framing and the product's position, size and orientation exactly; furniture stays put. Turn the untextured shapes into the real place described; translucent mannequins or a capsule mark the people; fill empty sky or flat ground from the location text.",
       file: async () => (fs.existsSync(comp) ? comp : null),
     });
-    // 照片模型形状不准：不发灰模，3D 构图里车也是灰块，形状只照实物照
+    // 照片模型也发同角度灰模：车头、车把、座椅朝哪边靠它；零件样子只照实物照
     // 同角度产品图没存上：不拦出图，少发这一张（还有 3D 构图和实物照）
-    if (modelPrecision(modelFor(v.projectId, v.colorId)) === "exact" && fs.existsSync(angleRefPath(v, s) ?? ""))
+    if (modelPrecision(modelFor(v.projectId, v.colorId)) !== "none" && fs.existsSync(angleRefPath(v, s) ?? ""))
       out.push({
         text:
           modelFor(v.projectId, v.colorId)?.source === "fal"
@@ -1239,7 +1239,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       out.push({
         text: exact
           ? "is a real photo of the product from about this side: copy its colors, materials, logo and stickers; its shape matches the exact 3D render above"
-          : "is a real photo of the product from about this side: draw every part exactly like it. The light-gray box in Image 1 only marks the product's place, size and direction",
+          : "is a real photo of the product from about this side: draw every part exactly like it. The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes",
         file: async () => ph,
       });
     // 照片模型：再发两张细节实物照，盯住最容易画错的立管弯和靠背孔
@@ -1858,7 +1858,7 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
     const comp = s.compFile ? path.join(videoDir(v.projectId, v.id), s.compFile) : null;
     out.push({ name: "3D 构图图", ok: !!comp && fs.existsSync(comp), fix: "recap" });
     const ap = angleRefPath(v, s);
-    if (modelPrecision(modelFor(v.projectId, v.colorId)) === "exact" && ap) out.push({ name: "同角度产品图", ok: fs.existsSync(ap), fix: "recap" });
+    if (modelPrecision(modelFor(v.projectId, v.colorId)) !== "none" && ap) out.push({ name: "同角度产品图", ok: fs.existsSync(ap), fix: "recap" });
     out.push({ name: "产品照", ok: (await productRefFiles(v.projectId, v.colorId)).length > 0 });
     const len = framePromptOf(v, s).length;
     out.push({ name: `提示词 ${len} 字`, ok: len <= frameLimit(frameModelOf(s).id) });
@@ -1868,10 +1868,10 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
   }
 }
 
-/** 一键摆好收尾核对：构图存了、却没有同角度产品图的镜头（精确模型才要这张） */
+/** 一键摆好收尾核对：构图存了、却没有同角度产品图的镜头 */
 export async function angleGapsAction(videoId: string): Promise<string[]> {
   const v = getShortVideo(videoId);
-  if (!v || modelPrecision(modelFor(v.projectId, v.colorId)) !== "exact") return [];
+  if (!v || modelPrecision(modelFor(v.projectId, v.colorId)) === "none") return [];
   return v.shots.filter((s) => s.compFile && !s.hook?.selfie && angleRefPath(v, s) && !fs.existsSync(angleRefPath(v, s)!)).map((s) => s.id);
 }
 
