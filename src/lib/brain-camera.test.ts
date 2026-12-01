@@ -115,3 +115,10 @@ test("道具挡镜头：机位绕产品转开，转完不再挡", () => {
   assert.ok(r);
   assert.ok(!camProblems(r.cam, sc).some((p) => p.msg.includes("挡在画面最前面")));
 });
+
+test("特写只拍到产品的一部分（中心在画面里）：不报「产品被画面裁掉了」，远景照报", () => {
+  const c = { camPos: [-0.55, 0.55, 0.5] as [number, number, number], lookAt: [0, 0, 0.35] as [number, number, number], lens: 50 };
+  const out = camProblems(c, scene()).map((p) => p.msg);
+  assert.ok(out.includes("产品被画面裁掉了"));
+  assert.ok(!camProblems(c, scene({ close: true })).some((p) => p.msg === "产品被画面裁掉了"));
+});

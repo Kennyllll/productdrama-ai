@@ -117,7 +117,9 @@ export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; sm
   const dist = Math.hypot(c.camPos[0] - s.bike[0], c.camPos[1] - s.bike[1]);
   if (dist < 0.6) out.push({ msg: `机位离产品只有 ${r2(dist)} 米，太近`, ask: `机位离产品太近：往后拉到至少 0.6 米，拍全产品；${keep}` });
   const pts = productPts(s);
-  if (!inFrame(c, pts, 1)) out.push({ msg: "产品被画面裁掉了", ask: `产品被画面裁掉了：镜头拉远或换个角度，让整个产品完整入画；${keep}` });
+  // 特写本来就只拍产品的一部分：产品中心在画面里就不算裁掉
+  const mid: [number, number, number] = [0, 1, 2].map((k) => pts.reduce((a, p) => a + p[k], 0) / (pts.length || 1)) as [number, number, number];
+  if (!inFrame(c, pts, 1) && !(s.close && inFrame(c, [mid], 1))) out.push({ msg: "产品被画面裁掉了", ask: `产品被画面裁掉了：镜头拉远或换个角度，让整个产品完整入画；${keep}` });
   else if ((productSpan(c, s) ?? 1) < SMALL) out.push({ msg: "产品在画面里太小", ask: `产品在画面里太小：镜头拉近一点或换焦段，让产品更大，但要完整入画；${keep}`, small: true });
   else if (s.close && s.people.some((p) => inFrame(c, [[p.x, p.y, Math.max(0.3, p.h * 0.85)]], 1)) && (productSpan(c, s) ?? 1) < CLOSE)
     out.push({ msg: "特写拍到了整个人", ask: `这一镜是特写：镜头推近，只拍手和产品，人只露手或半边身子，产品完整入画；${keep}`, small: true });

@@ -77,6 +77,13 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
     if (!s.layout?.figures?.length) stage[s.id].layout = castLayout(stage[s.id].layout, `${s.camera} ${s.description}`, stage[s.id].members ?? [], stage[s.id].productLen);
     // 人偶「动作」栏空着就按分镜填好（没确认构图的镜头）
     if (s.stage === "draft") stage[s.id].layout = fillActions(stage[s.id].layout, s.description, stage[s.id].members ?? []);
+    // 3D 地图截构图用的是 shots 里的布局：和编辑器用同一份（按分镜摆好的人），不然自动截出来的构图里没有人
+    const cast = stage[s.id].layout;
+    if (!s.layout) shots[i].original = cast;
+    else if (!s.layout.figures?.length && cast.figures?.length) {
+      shots[i].edited = { ...s.layout, figures: cast.figures, figure: true, source: cast.source };
+      shots[i].needsCapture = true;
+    }
     return { code: s.id, label: labelOf(s, i), scene: sh, family: s.family ?? 1, special: s.special ?? "", locked: shots[i].locked };
   });
   const filmers = Object.fromEntries(
