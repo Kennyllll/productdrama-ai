@@ -2010,11 +2010,14 @@ function draftShot(videoId: string, shotId: string) {
 
 /** 保存机位 / 运镜；机位变了，之前截的 3D 构图作废 */
 /** 3D 机位高度和「拍摄者姿势」对不上时，自动换成高度对得上的姿势（站着 / 蹲着 / 坐着…），不留给用户手改 */
-function fitOp(x: ShortShot, camH: number) {
+function fitOp(x: ShortShot, camH: number, l?: SetLayout) {
   const op = parseOp(x.operator);
   const ok = (id: typeof op.pose) => camH >= poseOf(id).lo && camH <= poseOf(id).hi;
   const fit = OP_POSES.find((y) => ok(y.id));
-  if (!op.custom && fit && !ok(op.pose)) x.operator = opString({ ...op, pose: fit.id });
+  if (op.custom || ok(op.pose)) return;
+  if (fit) x.operator = opString({ ...op, pose: fit.id });
+  // 哪种姿势都拿不到这个高度（比如贴地 0.35 米）：机位挪到这个姿势够得着的高度
+  else if (l) l.camPos = [l.camPos[0], l.camPos[1], Math.min(poseOf(op.pose).hi, Math.max(poseOf(op.pose).lo, camH))];
 }
 
 export async function saveShortLayoutAction(videoId: string, shotId: string, layout: SetLayout | null): Promise<{ error?: string }> {
@@ -2026,7 +2029,7 @@ export async function saveShortLayoutAction(videoId: string, shotId: string, lay
     const l = l0 ? fillActions(l0, s.description, castOf(v.families, s.family ?? 1)?.members ?? []) : null;
     if (l) await translateActions(l, s.layout);
     s.layout = l;
-    if (l && !s.hook?.selfie) fitOp(s, l.camPos[2]);
+    if (l && !s.hook?.selfie) fitOp(s, l.camPos[2], l);
     s.compFile = null;
     saveShortVideo(v);
     refresh(v);
