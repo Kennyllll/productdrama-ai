@@ -90,7 +90,7 @@ import {
 } from "@/lib/shorts";
 import { THEMES } from "@/lib/shorts-scenes";
 import { MOVES } from "@/lib/shorts-set";
-import { type TextField } from "@/lib/shorts-sync";
+import { basisOf, shotChecks, type TextField } from "@/lib/shorts-sync";
 import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
 import type { Conflict } from "@/lib/shorts";
 import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
@@ -492,6 +492,13 @@ export function ShortStudio({
         continue;
       }
       if (!run.confirm) continue;
+      // 文字和 3D 对不上（AI 审核没过）就不自动确认，留给用户点「一键修复」
+      const sh = (fresh?.video.shots ?? shots).find((x) => x.id === id);
+      const why = sh ? shotChecks(sh, basisOf(sh, null)) : [];
+      if (why.length) {
+        bad.push(`${run.labels[id]}：AI 审核 ${why.length} 处没过（${why[0]}），没自动确认`);
+        continue;
+      }
       const r = await shotStageAction(v.id, id, "confirm_comp");
       if (!r.error) ok.push(run.labels[id]);
       else if (!r.error.startsWith("按顺序做")) bad.push(`${run.labels[id]}：${r.error}`);
