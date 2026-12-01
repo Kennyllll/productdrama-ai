@@ -45,3 +45,10 @@ test("换到公园、文字还写沙发：报场地对不上", () => {
   const got = shotChecks(s, basisOf(s, { name: "公园小路", outdoor: true }));
   assert.ok(got.some((x) => x.includes("室外") && x.includes("沙发")), got.join(" | "));
 });
+
+test("画面里的人蹲着不算蹲着拍；机位栏写蹲着拍才报", () => {
+  const s = { ...shot("Emily 蹲在 Leo 旁边", "none"), framePrompt: "Emily (mom) crouching next to Leo on a tricycle, natural light", layout: autoLayout({ camera: "中景", description: "" }, 0) } as ShortShot;
+  assert.equal(shotChecks(s, basisOf(s, null)).some((x) => x.includes("像站着拍")), false);
+  const t = { ...s, camera: "中景，蹲着拍" } as ShortShot;
+  assert.equal(shotChecks(t, basisOf(t, null)).some((x) => x.includes("像站着拍")), true);
+});

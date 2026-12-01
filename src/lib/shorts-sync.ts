@@ -147,7 +147,8 @@ export function shotChecks(s: ShortShot, b: ShotBasis): string[] {
       break;
     }
   }
-  if (b.camH >= 1.1 && /crouch|kneel|squat|low on the floor|floor level|蹲|跪/i.test(cam)) out.push(`文字写蹲着 / 贴地拍，3D 机位离地 ${b.camH} 米，像站着拍`);
+  // 只认说机位的写法（「蹲着拍」「from a crouch」）；「Emily 蹲在旁边」「Emily crouches」是人的动作
+  if (b.camH >= 1.1 && /(?:蹲|跪)(?:着|下)?(?:拍|拿手机)|蹲拍|from a (?:crouch|kneel)|(?:crouch|kneel|squat)\w*[- ](?:height|level|camera|pov|angle)|camera (?:at|from) (?:a )?(?:crouch|kneel)|low on the floor|floor level/i.test(cam)) out.push(`文字写蹲着 / 贴地拍，3D 机位离地 ${b.camH} 米，像站着拍`);
   if (b.camH < 0.8 && /\bstanding\b|站着|站在/i.test(cam)) out.push(`文字写站着拍，3D 机位只离地 ${b.camH} 米，像蹲着拍`);
   const pv = productView(l);
   if (pv) {
