@@ -108,3 +108,16 @@ test("出创意：已选的家庭和节日写进提示词，不让 AI 编出奶�
   assert.match(user, /不要写生日、圣诞/);
   assert.doesNotMatch(user, /不同受众 \/ 节日/);
 });
+
+test("首帧次数从这一版 3D 构图算起：换模型重存构图后，之前出的首帧不占默认次数", () => {
+  const at = Date.parse("2026-12-01T00:00:00Z");
+  const b1 = shot("b1", { stage: "comp_ok", compFile: `comp-b1-${at}.png` });
+  const old = (n: number): GenJob => ({ ...job("b1", 0.04), id: `old-${n}`, kind: "frame", paramsHash: `o${n}`, createdAt: new Date(at - n * 60_000).toISOString() });
+  const base = { kind: "frame" as const, shot: b1, video: video([b1]), paramsHash: "new", unitUsd: 0.04, seconds: 0, reason: "", overLimit: false };
+  const q = quoteJob({ ...base, jobs: [old(1), old(2)] });
+  assert.equal(q.attempt, 1);
+  assert.ok(!q.blocked.some((b) => b.includes("默认上限")), q.blocked.join("|"));
+  const after = quoteJob({ ...base, jobs: [old(1), { ...old(3), id: "new-1", createdAt: new Date(at + 60_000).toISOString() }, { ...old(4), id: "new-2", createdAt: new Date(at + 120_000).toISOString() }], reason: "画面还不够好" });
+  assert.equal(after.attempt, 3);
+  assert.ok(after.blocked.some((b) => b.includes("默认上限")));
+});

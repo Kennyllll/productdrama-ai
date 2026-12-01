@@ -22,7 +22,7 @@ import { promisify } from "node:util";
 import { createHook, getHook } from "@/lib/hooks-repo";
 import { cleanHookValues, fillCaption, HOOK_ENTRIES } from "@/lib/hooks";
 import { isHookEffect } from "@/lib/hook-effects";
-import { hookParts, hooksOf, isExtraHook, needsComposite, shotSound, type StoryFix, type StoryIssueKind } from "@/lib/shorts";
+import { compSavedAt, hookParts, hooksOf, isExtraHook, needsComposite, shotSound, type StoryFix, type StoryIssueKind } from "@/lib/shorts";
 import { trimAdvice } from "@/lib/video-trim";
 import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleText, renameText, VIEW_LABEL, type HookPerson, addNamedPeople } from "@/lib/hook-stage";
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
@@ -1857,6 +1857,7 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
     const out: { name: string; ok: boolean; fix?: "recap" }[] = [];
     const comp = s.compFile ? path.join(videoDir(v.projectId, v.id), s.compFile) : null;
     out.push({ name: "3D 构图图", ok: !!comp && fs.existsSync(comp), fix: "recap" });
+    if (compStale(v, s)) out.push({ name: "构图用的是现在的产品模型", ok: false, fix: "recap" });
     const ap = angleRefPath(v, s);
     if (modelPrecision(modelFor(v.projectId, v.colorId)) !== "none" && ap) out.push({ name: "同角度产品图", ok: fs.existsSync(ap), fix: "recap" });
     out.push({ name: "产品照", ok: (await productRefFiles(v.projectId, v.colorId)).length > 0 });
@@ -1868,11 +1869,19 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
   }
 }
 
-/** 一键摆好收尾核对：构图存了、却没有同角度产品图的镜头 */
+/** 构图里有车、却是在换产品模型之前存的：车的样子、座位点都过期了，要重存 */
+function compStale(v: ShortVideo, s: ShortShot): boolean {
+  if (!s.compFile || !s.layout?.bike || s.hook?.selfie) return false;
+  const m = modelFor(v.projectId, v.colorId);
+  const f = m ? modelPath(m) : "";
+  return !!f && fs.existsSync(f) && compSavedAt(s.compFile) < fs.statSync(f).mtimeMs;
+}
+
+/** 一键摆好收尾核对：构图存了、却没有同角度产品图（或换模型前存的）的镜头 */
 export async function angleGapsAction(videoId: string): Promise<string[]> {
   const v = getShortVideo(videoId);
   if (!v || modelPrecision(modelFor(v.projectId, v.colorId)) === "none") return [];
-  return v.shots.filter((s) => s.compFile && !s.hook?.selfie && angleRefPath(v, s) && !fs.existsSync(angleRefPath(v, s)!)).map((s) => s.id);
+  return v.shots.filter((s) => s.compFile && !s.hook?.selfie && angleRefPath(v, s) && (!fs.existsSync(angleRefPath(v, s)!) || compStale(v, s))).map((s) => s.id);
 }
 
 /** 保存同角度产品参考图（浏览器 3D 截图，PNG data URL），跟着当前 3D 构图走 */

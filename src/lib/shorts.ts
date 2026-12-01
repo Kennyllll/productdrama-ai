@@ -379,8 +379,11 @@ export type JobStatus = "submitting" | "submitted" | "completed" | "failed" | "u
 export const RULE1_REDO = "产品和实物不一致";
 export const RULE1_MAX = 3;
 /** 这一镜因为车不对已经重出几次：重新截过 3D 构图就从 0 算 */
+/** 3D 构图图文件名里的保存时间（毫秒）；没有构图是 0 */
+export const compSavedAt = (compFile: string | null | undefined) => Number(/-(\d{13})\.png$/.exec(compFile ?? "")?.[1] ?? 0);
+
 export function rule1Tries(jobs: GenJob[], compFile: string | null | undefined) {
-  const compAt = Number(/-(\d{13})\.png$/.exec(compFile ?? "")?.[1] ?? 0);
+  const compAt = compSavedAt(compFile);
   return jobs.filter((j) => j.kind === "frame" && j.status !== "failed" && j.reason.startsWith(RULE1_REDO) && Date.parse(j.createdAt) > compAt).length;
 }
 
@@ -455,7 +458,9 @@ export function quoteJob(q: QuoteInput): Quote {
   const { kind, shot, video, jobs } = q;
   const mine = jobs.filter((j) => !j.isTest && j.shotId === shot.id);
   const sameKind = mine.filter((j) => j.kind === kind);
-  const charged = sameKind.filter((j) => j.status !== "failed");
+  // 首帧次数从这一版 3D 构图算起：换了模型 / 重存构图，之前的首帧不占默认次数
+  const since = kind === "frame" ? compSavedAt(shot.compFile) : 0;
+  const charged = sameKind.filter((j) => j.status !== "failed" && Date.parse(j.createdAt) > since);
   const costUsd = r2(q.unitUsd * (kind === "video" ? q.seconds : 1));
   const extraHook = isExtraHook(video, shot);
   const extraIds = new Set(video.shots.filter((s) => isExtraHook(video, s)).map((s) => s.id));
