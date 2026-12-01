@@ -115,3 +115,10 @@ test("「放进座椅、一坐进去」算骑在车上；动作只按画面描�
   assert.ok(!f.figures!.some((x) => /上半身/.test(x.action ?? "")));
   assert.match(f.figures!.find((x) => x.memberId === "leo")!.action ?? "", /^Leo\s*一坐进去/);
 });
+
+test("运镜默认手持微晃：画面里推车、拉手不算推拉镜头", () => {
+  assert.equal(autoLayout({ camera: "中景，从侧后方拍，手持跟拍", description: "Ryan 推着三轮车，Emily 拉着 Leo 的手" }, 3).move?.kind, "handheld");
+  assert.equal(autoLayout({ camera: "中景", description: "" }, 1).move?.kind, "handheld");
+  assert.equal(autoLayout({ camera: "中景，镜头慢慢推近", description: "" }, 1).move?.kind, "push");
+  assert.equal(autoLayout({ camera: "固定机位", description: "" }, 1).move?.kind, "static");
+});
