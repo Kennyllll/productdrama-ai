@@ -2008,7 +2008,7 @@ export async function saveShortLayoutAction(videoId: string, shotId: string, lay
     const l0 = layout ? cleanLayout(layout) : null;
     if (layout && !l0) throw new Error("布景数据不完整");
     // 动作栏空着的人偶：按分镜自动填，提示词里的动作只看这一栏
-    const l = l0 ? fillActions(l0, `${s.camera} ${s.description}`, castOf(v.families, s.family ?? 1)?.members ?? []) : null;
+    const l = l0 ? fillActions(l0, s.description, castOf(v.families, s.family ?? 1)?.members ?? []) : null;
     if (l) await translateActions(l, s.layout);
     s.layout = l;
     if (l && !s.hook?.selfie) fitOp(s, l.camPos[2]);

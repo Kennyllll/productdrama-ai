@@ -9,7 +9,7 @@ export interface CastMember {
   h?: number;
 }
 
-const RIDE = /骑|滑行|坐在(车|座)|ride|riding|scoot/i;
+const RIDE = /骑|滑行|坐(在|进|上|到)(车|座|三轮|平衡|去|里)|一坐进去|放进.{0,10}座椅|ride|riding|scoot/i;
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** len = 产品长度（米）：人站在车身外面，不和车、不和彼此重叠 */

@@ -99,3 +99,18 @@ test("人偶「动作」栏按分镜自动填：取这个人自己那段话的�
   const f = fillActions({ ...l, figures: l.figures!.map((x, i) => (i ? { ...x, action: "自己写的" } : x)) }, text, fam);
   assert.deepEqual(f.figures!.map((x) => x.action), ["Daniel的手调整平衡车座椅高度，按下快拆杆，然后锁紧", "自己写的"]);
 });
+
+test("「放进座椅、一坐进去」算骑在车上；动作只按画面描述填，不拿机位里的「上半身」", () => {
+  const fam3 = [
+    { id: "ryan", name: "Ryan", kind: "adult" as const },
+    { id: "leo", name: "Leo", kind: "child" as const },
+  ];
+  const text = "Ryan 把 Leo 抱起来，轻轻放进三轮车的黑色座椅里。Leo 一坐进去就咧嘴大笑，双手马上抓住车把。Ryan 站在旁边笑着看他。";
+  const base = autoLayout({ camera: "中景", description: text }, 3);
+  const l = castLayout(base, `画面包含 Ryan 和 Leo 上半身以及三轮车。 ${text}`, fam3);
+  const leo = l.figures!.find((f) => f.memberId === "leo")!;
+  assert.equal(leo.pose, "ride");
+  assert.equal(leo.onProduct, true);
+  const f = fillActions({ ...l, figures: l.figures!.map((x) => ({ ...x, action: "" })) }, text, fam3);
+  assert.ok(!f.figures!.some((x) => /上半身/.test(x.action ?? "")));
+});
