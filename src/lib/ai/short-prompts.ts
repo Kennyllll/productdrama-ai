@@ -15,7 +15,13 @@ const packagingRule = (t: ShortTemplate) =>
     ? "- 包装：只按用户上传的真实包装照片描述包装（颜色、形状、开口方式），不编造包装设计；包装上的印刷写进 compositeNote。"
     : "- 不是开箱视频：整条视频里不出现纸箱、快递箱、包装盒、拆箱、撕包装纸。产品一出场就是组装好的成品（送礼时可以系蝴蝶结、从树后推出、掀开毯子）。";
 
-export function shortConceptPrompt(t: ShortTemplate, product: string, brief: string, existing: string[]) {
+/** 用户在「你来定」里已经选好的家庭和节日：创意只能在这里面变 */
+export interface ConceptFixed {
+  cast?: string;
+  holiday?: string;
+}
+
+export function shortConceptPrompt(t: ShortTemplate, product: string, brief: string, existing: string[], fixed: ConceptFixed = {}) {
   const system = `你是 TikTok 爆款短视频策划，专做儿童/家庭产品的投放素材。你只输出 json。\n${RULES}\n${packagingRule(t)}`;
   const user = `产品资料：
 ${product}
@@ -23,7 +29,7 @@ ${product}
 模板：${t.label} —— ${t.description}
 节奏：${t.beats.map((b) => `${b.label}（约 ${b.seconds} 秒）`).join(" → ")}
 ${brief.trim() ? `用户要求：${brief.trim()}\n` : ""}${existing.length ? `这个产品已经做过的视频（不要重复同样的钩子和场景）：${existing.join("；")}\n` : ""}
-给出 4 个明显不同的创意（不同受众 / 节日 / 钩子 / 场景），每个都能在 15–20 秒内讲完。
+${fixed.cast ? `家庭已选定：${fixed.cast}。出场人物只能是这几个人（不要写祖父母、叔叔、阿姨、邻居等这家没有的人），送礼人和收礼人也从里面选。\n` : ""}${fixed.holiday ? `节日已选定：${fixed.holiday}。${fixed.holiday === "无节日" ? "4 个创意都是平常日子，不要写生日、圣诞、复活节等任何节日。" : `4 个创意都按${fixed.holiday}来写，不要换成别的节日。`}\n` : ""}给出 4 个明显不同的创意（${fixed.holiday ? "不同受众 / 钩子 / 场景" : "不同受众 / 节日 / 钩子 / 场景"}），每个都能在 15–20 秒内讲完。
 输出 json：{"concepts":[{"title":"中文短标题","hookCaption":"POV: ...（英文字幕钩子）","ctaCaption":"英文 CTA","audience":"送礼人和收礼人，中文","setting":"具体场景，中文","people":"出场人物：只写是谁和关系（不写年龄、外貌、穿着，外貌由家庭库决定），中文","why":"为什么这个钩子会让人停下来，中文一句"}]}`;
   return { system, user };
 }

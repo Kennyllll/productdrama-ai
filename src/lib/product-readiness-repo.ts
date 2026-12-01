@@ -7,7 +7,8 @@ export function productGapsOf(projectId: string): ProductGap[] {
   const white = listAssets(projectId)
     .filter((a) => a.kind === "white_photo")
     .map((a) => a.angle);
-  return productGaps(getProduct(projectId), white, !!getProductModel(projectId));
+  const m = getProductModel(projectId);
+  return productGaps(getProduct(projectId), white, !!m, m?.lengthCm);
 }
 
 /** 服务端再拦一次：浏览器里按钮禁用了，也不能绕过 */

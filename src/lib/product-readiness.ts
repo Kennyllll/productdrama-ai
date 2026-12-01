@@ -21,7 +21,30 @@ export function guessAge(p: Pick<LocalProduct, "category" | "sellingPoints">): s
   return m ? `${m[1]}–${m[2]} ${m[3] === "岁" ? "岁" : "月"}` : "";
 }
 
-export function productGaps(p: LocalProduct | null, whiteAngles: string[], hasModel: boolean): ProductGap[] {
+const AGE_BY_KIND: [RegExp, string][] = [
+  [/三轮/, "1–3 岁"],
+  [/平衡车/, "2–5 岁"],
+  [/滑板车/, "3–8 岁"],
+  [/自行车|单车/, "3–8 岁"],
+];
+
+/** 资料里写过的主色（材质 / 外形描述里的「白色烤漆」之类）拿来当建议 */
+export function guessColor(p: Pick<LocalProduct, "bible">): string {
+  const of = (k: string) => p.bible.find((f) => f.key === k)?.value ?? "";
+  const C = "[白黑红蓝粉绿黄灰银橙紫棕]";
+  const m = `${of("material")} ${of("geometry")}`.match(new RegExp(`(${C})色(?:烤漆|车架|车身)`)) ?? of("material").match(new RegExp(`(${C})色`));
+  return m ? `${m[1]}色车身` : "";
+}
+
+/** 没人填过的细节，平台先猜好；老人看一眼对就点确认 */
+export function guessFact(key: string, p: LocalProduct, modelLenCm?: number | null): string {
+  if (key === "age") return guessAge(p) || AGE_BY_KIND.find(([re]) => re.test(`${p.category} ${p.name}`))?.[1] || "";
+  if (key === "size") return modelLenCm ? `长约 ${Math.round(modelLenCm)} cm（按 3D 模型量的）` : "";
+  if (key === "color-main") return guessColor(p);
+  return "";
+}
+
+export function productGaps(p: LocalProduct | null, whiteAngles: string[], hasModel: boolean, modelLenCm?: number | null): ProductGap[] {
   if (!p) return [{ step: 1, text: "产品资料还没建" }];
   const out: ProductGap[] = [];
   if (!p.name.trim()) out.push({ step: 1, text: "产品名称" });
@@ -32,7 +55,7 @@ export function productGaps(p: LocalProduct | null, whiteAngles: string[], hasMo
     out.push({
       step: 4,
       text: `确认${todo.map((f) => f.label).join("、")}`,
-      fields: todo.map((f) => ({ key: f.key, label: f.label, value: !placeholder(f.value) ? f.value : f.key === "age" ? guessAge(p) : "" })),
+      fields: todo.map((f) => ({ key: f.key, label: f.label, value: !placeholder(f.value) ? f.value : guessFact(f.key, p, modelLenCm) })),
     });
   return out;
 }

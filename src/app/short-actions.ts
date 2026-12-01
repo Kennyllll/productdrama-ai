@@ -955,7 +955,12 @@ export async function aiConceptsAction(videoId: string): Promise<Result<StudioSt
     const others = listShortVideos(v.projectId)
       .filter((x) => x.id !== v.id)
       .flatMap((x) => x.concepts.filter((c) => c.id === x.conceptId).map((c) => `${c.title}（${c.hookCaption}）`));
-    const { system, user } = shortConceptPrompt(t, productText(v.projectId), v.brief, others);
+    const fam = castOf(v.families, 1);
+    const th = videoTheme(v);
+    const { system, user } = shortConceptPrompt(t, productText(v.projectId), v.brief, others, {
+      cast: fam ? `${fam.name}：${fam.members.map((m) => `${m.name}（${m.role}）`).join("、")}` : undefined,
+      holiday: th.theme === "custom" ? th.themeText || "自定义节日" : findTheme(th.theme).label,
+    });
     const { data } = await chatJson({ system, user, maxTokens: 8000, thinking: false, timeoutMs: 180_000 });
     const list = (data as { concepts?: Partial<ShortConcept>[] })?.concepts;
     if (!Array.isArray(list) || !list.length) throw new AiError("AI 没有返回创意，请重试");

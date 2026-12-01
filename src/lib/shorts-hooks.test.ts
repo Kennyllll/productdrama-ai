@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { shortConceptPrompt } from "@/lib/ai/short-prompts";
+import { findTemplate } from "@/lib/shorts";
 import { finalSeconds, hookBudget, quoteJob, shotCuts, waitingFor, type GenJob, type ShortShot, type ShortVideoData } from "./shorts";
 
 const shot = (id: string, p: Partial<ShortShot> = {}): ShortShot => ({
@@ -97,4 +99,12 @@ test("每秒成本超上限：给管理员放行框，不让新手卡死", () =>
   assert.ok(q.blocked.some((b) => b.includes("每秒成本")), q.blocked.join("|"));
   assert.ok(q.needsOverLimit);
   assert.ok(!quoteJob({ ...base, overLimit: true }).blocked.some((b) => b.includes("每秒成本")));
+});
+
+test("出创意：已选的家庭和节日写进提示词，不让 AI 编出奶奶、叔叔或别的节日", () => {
+  const t = findTemplate("pov-gift");
+  const { user } = shortConceptPrompt(t, "TC003", "", [], { cast: "Miller 家：Ryan（爸爸）、Emily（妈妈）、Leo（儿子）", holiday: "无节日" });
+  assert.match(user, /出场人物只能是这几个人/);
+  assert.match(user, /不要写生日、圣诞/);
+  assert.doesNotMatch(user, /不同受众 \/ 节日/);
 });

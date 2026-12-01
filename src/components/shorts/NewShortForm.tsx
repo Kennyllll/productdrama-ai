@@ -202,7 +202,7 @@ export function NewShortForm({
       </label>
       {ask?.fields ? (
         <div className="space-y-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm">
-          <p className="text-amber-200">这个产品还差 {ask.fields.length} 项细节要你确认（照片看不出来，出图和写剧本要用）：</p>
+          <p className="text-amber-200">这个产品还有 {ask.fields.length} 项要你看一眼：平台已经按资料和 3D 模型先填好，对就点确认，不对改一下。</p>
           {ask.fields.map((f) => (
             <label key={f.key} className="block">
               <span className="text-neutral-300">{f.label}</span>

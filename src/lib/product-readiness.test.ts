@@ -34,3 +34,23 @@ test("旧产品缺年龄：从类目「2–5 岁」猜出建议，新建短视�
   const g = productGaps({ ...filled, category: "平衡车（2–5 岁）", bible }, [], true);
   assert.deepEqual(g[0].fields, [{ key: "age", label: "适用年龄", value: "2–5 岁" }]);
 });
+
+test("没填的主色、尺寸、年龄：平台先按资料和 3D 模型猜好", () => {
+  const p = {
+    name: "KRIDDO TC003 儿童三轮车",
+    category: "儿童三轮车",
+    sellingPoints: [],
+    bible: [
+      { key: "geometry", label: "关键几何", value: "T 形车把，黑色把手；白色车把立管", needsConfirmation: true },
+      { key: "material", label: "材质", value: "钢制车架（白色烤漆），PP 塑料座椅", needsConfirmation: false },
+      { key: "color-main", label: "主色", value: "", needsConfirmation: true },
+      { key: "size", label: "尺寸", value: "", needsConfirmation: true },
+      { key: "age", label: "适用年龄", value: "", needsConfirmation: true },
+    ],
+  } as unknown as LocalProduct;
+  const f = productGaps(p, [], true, 67.4).find((g) => g.step === 4)!.fields!;
+  const v = Object.fromEntries(f.map((x) => [x.key, x.value]));
+  assert.equal(v["color-main"], "白色车身");
+  assert.match(v.size, /67 cm/);
+  assert.equal(v.age, "1–3 岁");
+});
