@@ -113,4 +113,5 @@ test("「放进座椅、一坐进去」算骑在车上；动作只按画面描�
   assert.equal(leo.onProduct, true);
   const f = fillActions({ ...l, figures: l.figures!.map((x) => ({ ...x, action: "" })) }, text, fam3);
   assert.ok(!f.figures!.some((x) => /上半身/.test(x.action ?? "")));
+  assert.match(f.figures!.find((x) => x.memberId === "leo")!.action ?? "", /^Leo\s*一坐进去/);
 });

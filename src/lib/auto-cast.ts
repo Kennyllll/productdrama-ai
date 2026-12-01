@@ -144,7 +144,9 @@ export function awayFromCam(figs: FigureSpec[], cam: [number, number], ids: stri
 const ROLE_TAIL = /(?:\s|和|与|跟|还有|以及|爸爸|妈妈|奶奶|爷爷|外婆|外公|儿子|女儿|哥哥|姐姐|弟弟|妹妹|孩子|grandma|grandpa|mom|dad)+$/i;
 /** 这个人的动作（一句大白话）：分镜里他自己那段话的第一句，比如「Daniel的手调整平衡车座椅高度…」 */
 export function actionFromText(text: string, name: string, members: { name: string }[]): string {
-  const own = ownText(text, name, members)
+  // 「把 Leo 抱起来」里 Leo 是被抱的，不算他自己的动作
+  const esc = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const own = ownText(text.replace(new RegExp(`把\\s*${esc}`, "gi"), "把他"), name, members)
     .split("。")
     .map((x) => x.replace(ROLE_TAIL, "").replace(/^[，,、；;\s]+|[，,、；;\s]+$/g, ""))
     .find((x) => x.length >= 2);
