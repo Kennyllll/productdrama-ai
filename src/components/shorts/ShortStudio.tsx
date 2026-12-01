@@ -953,7 +953,7 @@ export function ShortStudio({
               ? ["点下面的「AI 出 4 个创意」", null]
               : ["还没填 DeepSeek Key：点下面「+ 镜头」，点一个剧情模板（免费）", null]
             : !v.conceptId
-              ? ["在下面 4 个创意里点选一个", null]
+              ? ["在下面 4 个创意里点一个，点了就自动出分镜", null]
               : ["点「按选中创意出分镜」", null]
           : todo
             ? [`${todo.hook ? "开头" : `#${shots.indexOf(todo) + 1}`}「${todo.beat}」：${DO[todo.stage] ?? ""}`, todo.id]
@@ -1112,9 +1112,16 @@ export function ShortStudio({
               <button
                 key={c.id}
                 disabled={busy}
-                onClick={() =>
-                  act(() => saveShortVideoAction(v.id, { conceptId: c.id }))
-                }
+                onClick={async () => {
+                  // 点一个创意就直接出分镜；已有分镜先问一次（会整份重写）
+                  if (!aiReady || st.jobs.some((j) => j.status !== "failed") || (v.conceptId === c.id && shots.length))
+                    return act(() => saveShortVideoAction(v.id, { conceptId: c.id }));
+                  if (shots.length && !(await askConfirm(`换成「${c.title}」会按这个创意重写全部分镜（约 $0.01），要换吗？`))) return;
+                  act(async () => {
+                    const r = await saveShortVideoAction(v.id, { conceptId: c.id });
+                    return r.error ? r : aiShotsAction(v.id);
+                  }, "已按这个创意出好分镜");
+                }}
                 className={`rounded-lg border p-3 text-left text-sm ${v.conceptId === c.id ? "border-amber-400 bg-amber-400/10" : "border-white/10 hover:border-white/30"}`}
               >
                 <p className="font-medium text-white">{c.title}</p>
