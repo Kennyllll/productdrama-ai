@@ -1803,6 +1803,12 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const extra = kind === "frame" ? [...new Set([...shotChecks(s, basisOf(s, placeOf(v, s))), ...castConflicts(v, s)])].filter((m) => !own.some((c) => c.msg === m)) : [];
     quote.conflicts = [...own, ...extra.map((msg) => ({ msg, fix: "text" as const }))];
   }
+  // 场地还没定场地照片：每镜背景会各画各的，先定一张（所有产品共用这个场地）
+  const place = kind === "frame" ? shotScene(v, s) : null;
+  if (place && !place.ver.refJobId) {
+    quote.sceneRef = place.sc.name;
+    quote.blocked.push(`「${place.sc.name}」还没定场地照片：不定的话每一镜的背景会画得不一样。先点下面的按钮定一张`);
+  }
   return { v, s, kind, seconds: secs, prompt, hash, unit, quote };
 }
 

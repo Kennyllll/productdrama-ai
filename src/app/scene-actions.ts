@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { AiError, chatJson } from "@/lib/ai/client";
-import { findLocalProject } from "@/lib/repo";
+import { findLocalProject, listLocalProjects } from "@/lib/repo";
 import { cleanItems, ITEM_TYPES, visibleChanges, type SceneItem } from "@/lib/shorts-scenes";
 import { addVersion, createScene, ensureScenes, getScene, latest, legacyShotScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { videoTheme } from "@/lib/shorts";
@@ -38,7 +38,7 @@ export async function setShotSceneAction(
     if (s.stage !== "draft") throw new Error("构图已确认，场地版本已锁定：要换先在工作台点“退回构图”");
     const cur = s.scene!;
     const sc = getScene(patch.sceneId ?? cur.id);
-    if (!sc || sc.projectId !== v.projectId) throw new Error("场地不存在");
+    if (!sc) throw new Error("场地不存在");
     const ver = patch.sceneId && patch.sceneId !== cur.id ? latest(sc).v : (patch.v ?? cur.v);
     const next = themedScene(sc, versionOf(sc, ver).v, cur.theme, cur.themeText);
     const geomChanged = next.id !== cur.id || next.v !== cur.v;
@@ -61,7 +61,8 @@ export async function sceneConflictsAction(sceneId: string, items: SceneItem[]):
     if (!sc) throw new Error("场地不存在");
     const clean = cleanItems(items);
     const out: string[] = [];
-    for (const v of listShortVideos(sc.projectId)) {
+    // 场地所有产品共用：别的产品里锁定的镜头也要提醒
+    for (const v of listLocalProjects().flatMap((p) => listShortVideos(p.id))) {
       v.shots.forEach((s, i) => {
         if (!s.scene || s.scene.id !== sc.id || s.stage === "draft" || !s.layout) return;
         out.push(...visibleChanges(versionOf(sc, s.scene.v).items, clean, [{ label: `${v.title} #${i + 1}`, theme: s.scene.theme, cam: s.layout.camPos, look: s.layout.lookAt, lens: s.layout.lens }]));
@@ -77,7 +78,7 @@ export async function sceneConflictsAction(sceneId: string, items: SceneItem[]):
 export async function saveSceneVersionAction(sceneId: string, items: SceneItem[], note: string, meta?: { name?: string; description?: string; special?: string }, moveShot?: { videoId: string; shotId: string }): Promise<Result<number>> {
   try {
     const sc = getScene(sceneId);
-    if (!sc || !findLocalProject(sc.projectId)) throw new Error("场地不存在");
+    if (!sc) throw new Error("场地不存在");
     if (meta?.name !== undefined) sc.name = meta.name.slice(0, 40) || sc.name;
     if (meta?.description !== undefined) sc.description = meta.description.slice(0, 400);
     if (meta?.special !== undefined) sc.special = meta.special.slice(0, 600);

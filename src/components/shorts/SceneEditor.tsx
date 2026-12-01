@@ -102,17 +102,34 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
       <div className="flex flex-wrap items-center gap-2">
         <b className="text-white">{shot.label} 的场地</b>
         <span className="text-[11px] text-neutral-500">（选完自动保存）</span>
-        <select className={inp} disabled={pending || Boolean(locked)} value={sc.id} onChange={async (e) => {
-          const id = e.target.value;
-          if (dirty && !await askConfirm("3D 里还有没保存的改动（人偶、产品位置）。换场地会重新载入，这些改动会丢。\n\n先点右上角「保存」再换更稳妥。仍然现在换？")) return;
-          bind({ sceneId: id }, "已换场地：看一眼 3D 里的人、车和机位，再点右上角「保存」");
-        }}>
-          {scenes.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+      </div>
+      {/* 共用场景库：看照片选场地（所有产品共用），没定场地照片的标出来 */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {scenes.map((x) => {
+          const ref = x.versions[x.versions.length - 1].refJobId;
+          return (
+            <button
+              key={x.id}
+              type="button"
+              disabled={pending || Boolean(locked) || x.id === sc.id}
+              onClick={async () => {
+                if (dirty && !await askConfirm("3D 里还有没保存的改动（人偶、产品位置）。换场地会重新载入，这些改动会丢。\n\n先点右上角「保存」再换更稳妥。仍然现在换？")) return;
+                bind({ sceneId: x.id }, "已换场地：看一眼 3D 里的人、车和机位，再点右上角「保存」");
+              }}
+              className={`w-24 shrink-0 overflow-hidden rounded-lg border text-left text-xs ${x.id === sc.id ? "border-amber-400 ring-1 ring-amber-400" : "border-white/10 hover:border-white/30"} disabled:cursor-default`}
+            >
+              {ref ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={`/api/shorts/${ref}`} alt={x.name} className="h-32 w-full object-cover" />
+              ) : (
+                <div className="flex h-32 items-center justify-center bg-neutral-800 px-1 text-center text-[11px] text-neutral-400">还没定场地照片</div>
+              )}
+              <div className="truncate px-1 py-0.5 text-neutral-200">{x.name}</div>
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <select className={inp} disabled={pending || Boolean(locked)} value={ver.v} onChange={(e) => bind({ v: Number(e.target.value) })}>
           {sc.versions.map((v) => (
             <option key={v.v} value={v.v}>

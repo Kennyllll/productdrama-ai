@@ -449,6 +449,8 @@ export interface Quote {
   /** 文字 / 动作栏和 3D 对不上（生成前自查）；非空时要用户确认看过才能批准 */
   conflicts: Conflict[];
   blocked: string[];
+  /** 这一镜的场地还没定场地照片：先出场地照片（审批框里给按钮） */
+  sceneRef?: string;
   needsReason: boolean;
   needsOverLimit: boolean;
 }

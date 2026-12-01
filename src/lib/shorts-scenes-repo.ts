@@ -1,10 +1,12 @@
-// 短视频场地库的本机存储：按产品项目保存，多条短视频共用；每次修改存成新版本。
+// 场地库的本机存储：所有产品共用（TC003、KB002 用同一个「前院」，背景一致）；每次修改存成新版本。
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
 import { boxItem, cleanItems, findTheme, newItem, presetScenes, sceneBounds, themeDecor, type Scene, type SceneItem, type SceneVersion, type ShotScene } from "@/lib/shorts-scenes";
 import { SET_ROOMS } from "@/lib/shorts-set";
 import type { ShortVideo } from "@/lib/shorts";
+import { listLocalProjects } from "@/lib/repo";
+import { listShortVideos } from "@/lib/shorts-repo";
 
 const now = () => new Date().toISOString();
 let ready = false;
@@ -19,8 +21,16 @@ function db() {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS short_scenes_project ON short_scenes(project_id, created_at);`);
+    CREATE INDEX IF NOT EXISTS short_scenes_project ON short_scenes(project_id, created_at);
+    CREATE TABLE IF NOT EXISTS scene_library (
+      id TEXT PRIMARY KEY,
+      project_id TEXT,
+      data TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );`);
     ready = true;
+    migrateShared(d);
   }
   return d;
 }
@@ -28,27 +38,79 @@ function db() {
 type Row = { id: string; project_id: string; data: string; updated_at: string };
 const toScene = (r: Row): Scene => ({ ...(JSON.parse(r.data) as Omit<Scene, "id" | "projectId" | "updatedAt">), id: r.id, projectId: r.project_id, updatedAt: r.updated_at });
 
-export function listScenes(projectId: string): Scene[] {
-  return (db().prepare("SELECT * FROM short_scenes WHERE project_id = ? ORDER BY created_at, rowid").all(projectId) as Row[]).map(toScene);
+/** 同名、没改过（只有 1 个版本、没定场地照片）、摆设一样的场地算同一个 */
+const dupKey = (data: string) => {
+  const d = JSON.parse(data) as { name: string; versions: SceneVersion[] };
+  return d.versions.length === 1 && !d.versions[0].refJobId ? `${d.name}\n${JSON.stringify(d.versions[0].items.map(({ id: _i, ...x }) => (void _i, x)))}` : null;
+};
+
+/** 旧数据按产品各存一套场地：搬进共用场地库，各产品一模一样没改过的预设合成一个，镜头改指向合并后的那个 */
+function migrateShared(d: ReturnType<typeof getDb>) {
+  if ((d.prepare("SELECT COUNT(*) AS n FROM scene_library").get() as { n: number }).n) return;
+  const rows = d.prepare("SELECT * FROM short_scenes ORDER BY created_at, rowid").all() as (Row & { created_at: string })[];
+  if (!rows.length) return;
+  const keep = new Map<string, string>();
+  const remap = new Map<string, string>();
+  const names = new Set<string>();
+  const ins = d.prepare("INSERT INTO scene_library (id, project_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)");
+  d.transaction(() => {
+    for (const r of rows) {
+      const k = dupKey(r.data);
+      const same = k ? keep.get(k) : undefined;
+      if (same) {
+        remap.set(r.id, same);
+        continue;
+      }
+      if (k) keep.set(k, r.id);
+      // 两个产品各改过的同名场地都留着：后来的加个编号，选场地时分得清
+      const data = JSON.parse(r.data) as { name: string };
+      for (let n = 2; names.has(data.name); n++) data.name = `${data.name.replace(/ \d+$/, "")} ${n}`;
+      names.add(data.name);
+      ins.run(r.id, r.project_id, JSON.stringify(data), r.created_at, r.updated_at);
+    }
+    if (!remap.size) return;
+    const upd = d.prepare("UPDATE short_videos SET data = ? WHERE id = ?");
+    for (const v of d.prepare("SELECT id, data FROM short_videos").all() as { id: string; data: string }[]) {
+      const data = JSON.parse(v.data) as { shots?: { scene?: { id: string; v: number } }[] };
+      let changed = false;
+      for (const s of data.shots ?? [])
+        if (s.scene && remap.has(s.scene.id)) {
+          s.scene = { ...s.scene, id: remap.get(s.scene.id)!, v: 1 };
+          changed = true;
+        }
+      if (changed) upd.run(JSON.stringify(data), v.id);
+    }
+  })();
+}
+
+/** 共用场地库里的全部场地（参数留着兼容旧调用，不再按产品筛） */
+export function listScenes(_projectId?: string): Scene[] {
+  void _projectId;
+  return (db().prepare("SELECT * FROM scene_library ORDER BY created_at, rowid").all() as Row[]).map(toScene);
 }
 
 export function getScene(id: string): Scene | null {
-  const r = db().prepare("SELECT * FROM short_scenes WHERE id = ?").get(id) as Row | undefined;
+  const r = db().prepare("SELECT * FROM scene_library WHERE id = ?").get(id) as Row | undefined;
   return r ? toScene(r) : null;
 }
 
 export function saveScene(s: Scene) {
   const { id, projectId, updatedAt: _u, ...data } = s;
   void _u;
-  db().prepare("UPDATE short_scenes SET data = ?, updated_at = ? WHERE id = ? AND project_id = ?").run(JSON.stringify(data), now(), id, projectId);
+  void projectId;
+  db().prepare("UPDATE scene_library SET data = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(data), now(), id);
 }
 
 export function createScene(projectId: string, init: { name: string; description: string; special?: string; outdoor: boolean; items: SceneItem[]; note?: string }, extra: SceneVersion[] = []): Scene {
+  // 库里已有同名、摆设一样的场地（比如同一个模板用到第二个产品上）：直接共用，不再复制一份
+  const k = dupKey(JSON.stringify({ name: init.name.slice(0, 40), versions: [{ items: cleanItems(init.items), refJobId: null }] }));
+  const same = !extra.length && k ? listScenes().find((x) => dupKey(JSON.stringify(x)) === k) : undefined;
+  if (same) return same;
   const id = randomUUID();
   const t = now();
   const versions: SceneVersion[] = [{ v: 1, items: cleanItems(init.items), refJobId: null, note: init.note ?? "新建", createdAt: t }, ...extra];
   const data = { name: init.name.slice(0, 40), description: init.description.slice(0, 400), special: (init.special ?? "").slice(0, 600), outdoor: init.outdoor, versions };
-  db().prepare("INSERT INTO short_scenes (id, project_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(id, projectId, JSON.stringify(data), t, t);
+  db().prepare("INSERT INTO scene_library (id, project_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(id, projectId, JSON.stringify(data), t, t);
   return getScene(id)!;
 }
 
@@ -87,8 +149,9 @@ export function ensureScenes(projectId: string, videos: ShortVideo[]): Scene[] {
     scenes = listScenes(projectId);
   }
   // 早期预设室内只有三面墙（南面空着）：机位朝南时会拍到房外。没被镜头用过的预设版本补上南墙
+  // 场地共用：别的产品的镜头用过的版本也不能动
   const used = new Set<string>();
-  for (const v of videos)
+  for (const v of [...videos, ...listLocalProjects().filter((p) => p.id !== projectId).flatMap((p) => listShortVideos(p.id))])
     for (const s of v.shots) {
       const sh = s.scene ?? legacyShotScene(scenes, v.room);
       used.add(`${sh.id}:${sh.v}`);

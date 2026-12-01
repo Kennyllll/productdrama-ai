@@ -117,6 +117,8 @@ const primary =
   "rounded-md bg-amber-400 px-3 py-1.5 text-sm font-medium text-black disabled:cursor-not-allowed disabled:opacity-40";
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
+const kindName = (k: JobKind) => (k === "video" ? "视频" : k === "scene" ? "场地照片" : "首帧");
+
 interface Pending {
   shotId: string;
   kind: JobKind;
@@ -2459,7 +2461,7 @@ export function ShortStudio({
             setPending(null);
             setMsg({
               tone: "ok",
-              text: `${p.kind === "video" ? "视频" : "首帧"}生成中…（${usd(p.quote.costUsd)}）关掉页面也不会重复扣费`,
+              text: `${kindName(p.kind)}生成中…（${usd(p.quote.costUsd)}）关掉页面也不会重复扣费`,
             });
             act(
               () =>
@@ -2472,7 +2474,7 @@ export function ShortStudio({
                   p.overLimit,
                   p.quote!.costUsd,
                 ),
-              `#${shots.findIndex((s) => s.id === p.shotId) + 1} ${p.kind === "video" ? "视频" : "首帧"}已开始生成，进度看这一镜和右下角`,
+              `#${shots.findIndex((s) => s.id === p.shotId) + 1} ${kindName(p.kind)}已开始生成，进度看这一镜和右下角`,
             );
           }}
         />
@@ -2584,11 +2586,11 @@ function Approval({
       <div className="w-full max-w-md space-y-3 rounded-xl border border-amber-400/40 bg-neutral-950 p-5 text-sm">
         <h3 className="text-base font-semibold text-white">
           花钱审批 · 镜头 #{shotIndex} ·{" "}
-          {pending.kind === "video" ? "视频" : "首帧"}
+          {kindName(pending.kind)}
         </h3>
         {loss > 0 ? (
           <p className="rounded-md bg-amber-500/10 px-3 py-2 text-amber-200">
-            新的{pending.kind === "video" ? "视频" : "首帧"}出来后替换现在这张（{usd(loss)}），旧的进回收站，可以恢复。
+            新的{kindName(pending.kind)}出来后替换现在这张（{usd(loss)}），旧的进回收站，可以恢复。
           </p>
         ) : null}
         {pending.kind === "video" ? (
@@ -2697,6 +2699,11 @@ function Approval({
             ✕ {b}
           </p>
         ))}
+        {q?.sceneRef ? (
+          <button className={primary} onClick={() => onChange({ kind: "scene", reason: "", overLimit: false })}>
+            先定「{q.sceneRef}」的场地照片（先看价格）
+          </button>
+        ) : null}
         <div className="flex justify-end gap-2">
           <button className={btn} onClick={onCancel}>
             取消
