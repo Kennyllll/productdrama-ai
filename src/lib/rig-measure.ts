@@ -46,9 +46,16 @@ export function measureRig(pts: ArrayLike<number>, kind: RideKind): { rig: Produ
     wide[b] = Math.max(wide[b], z);
     if (z < 0.08 * W) top[b] = Math.max(top[b], y);
   }
+  // 三轮车座面在靠背（中线上最高的一段）前面、离地 0.4H 以上；后筐底又宽又低，不能当座位
+  let back = bins;
+  if (kind === "tricycle") {
+    back = -1;
+    for (let b = 0; b < bins; b++) if (Number.isFinite(top[b]) && (back < 0 || top[b] > top[back])) back = b;
+  }
   let seat = -1;
-  for (let b = 0; b < bins; b++) {
+  for (let b = 0; b < back; b++) {
     if (wide[b] * 2 < 0.15 * W || !Number.isFinite(top[b])) continue;
+    if (kind === "tricycle" && top[b] < 0.4 * H) continue;
     if (seat < 0 || (kind === "tricycle" ? top[b] < top[seat] : top[b] > top[seat])) seat = b;
   }
   if (seat < 0) return { rig: guess, auto: false };
