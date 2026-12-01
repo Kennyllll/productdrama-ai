@@ -76,8 +76,21 @@ export function safeAction(f: ReturnType<typeof figuresOf>[number], l: SetLayout
 /** 人偶动作栏写了 3D 做不到的（AI 写的扶车把、骑车等），换成做得到的；返回改了什么，给人看 */
 export function fitFigureActions(l: SetLayout | null, rig: ProductRig | null | undefined): string[] {
   if (!l?.figures?.length) return [];
-  const bad = new Set(promptConflicts({ layout: l, description: "", framePrompt: "", motionPrompt: "" }, rig).flatMap((c) => (c.fix === "3d" && c.fig ? [c.fig] : [])));
+  const check = () => promptConflicts({ layout: l, description: "", framePrompt: "", motionPrompt: "" }, rig).filter((c) => c.fix === "3d" && c.fig);
   const notes: string[] = [];
+  // 先改 3D、不动文字：表情镜头拍到后背就转车头；写了蹲 / 坐就换姿势（动作文字是用户的创意，不改）
+  if (l.bike && check().some((c) => /只拍到后背/.test(c.msg))) {
+    l.bikeYaw = ((l.bikeYaw ?? 0) + 180) % 360;
+    notes.push("车头转向镜头，拍得到脸");
+  }
+  l.figures = l.figures.map((f, k) => {
+    const a = neg(f.action ?? "");
+    const pose = f.onProduct ? null : /蹲/.test(a) && f.pose !== "crouch" ? "crouch" : /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit" ? "sit" : null;
+    if (!pose) return f;
+    notes.push(`人偶${k + 1}改成${pose === "crouch" ? "蹲姿" : "坐姿"}，和动作文字一致`);
+    return { ...f, pose };
+  });
+  const bad = new Set(check().map((c) => c.fig));
   let rider = l.figures.some((f) => f.onProduct);
   l.figures = l.figures.map((f, k) => {
     if (!bad.has(f.id)) return f;

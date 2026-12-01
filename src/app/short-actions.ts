@@ -1985,10 +1985,11 @@ export async function fitShotActionsAction(videoId: string, shotId: string): Pro
     const s = v.shots.find((x) => x.id === shotId);
     if (!s) throw new Error("镜头不存在");
     if (s.stage !== "draft" && s.stage !== "comp_ok") throw new Error("首帧已出：要改动作先退回构图");
-    const riders = (s.layout?.figures ?? []).filter((f) => f.onProduct).length;
+    const shape = () => JSON.stringify([s.layout?.bikeYaw ?? 0, (s.layout?.figures ?? []).map((f) => [f.pose, !!f.onProduct])]);
+    const before = shape();
     if (!fitFigureActions(s.layout, rigOf(v)).length) throw new Error("没有要改的动作");
-    // 有人被放到车上：画面变了，构图要重存（一键摆好 / 自动补齐会重截）
-    if ((s.layout?.figures ?? []).filter((f) => f.onProduct).length !== riders) {
+    // 转了车头、换了姿势或有人放到车上：画面变了，构图要重存（一键摆好 / 自动补齐会重截）
+    if (shape() !== before) {
       s.compFile = null;
       s.stage = "draft";
     }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SetLayout } from "@/lib/production-repo";
-import { promptConflicts } from "@/lib/shorts-conflicts";
+import { fitFigureActions, promptConflicts } from "@/lib/shorts-conflicts";
 import { autoLayout, productView } from "@/lib/shorts-set";
 
 const rear = (action: string): SetLayout =>
@@ -27,4 +27,20 @@ test("首帧已坐好、运动提示词又写「放进座椅」：报出来，�
   assert.ok(c.some((x) => x.msg.includes("已经坐在车上")), JSON.stringify(c));
   const ok = promptConflicts({ layout: rear("Leo抓住车把"), description: "", framePrompt: "", motionPrompt: "Leo grabs the handlebars and laughs" }, null);
   assert.ok(!ok.some((x) => x.msg.includes("已经坐在车上")));
+});
+
+test("一键修复先改 3D：转车头、换蹲姿，动作文字不动；看着别人骑不算自己骑", () => {
+  const l = autoLayout({ camera: "中景", description: "" }, 0);
+  l.figures = [
+    { id: "a1", kind: "adult", pose: "hold", dx: 0.6, dy: 0, yaw: 0, action: "Emily蹲在 Leo 旁边，指着前篮" },
+    { id: "a2", kind: "child", pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0, action: "Leo笑着往前骑了一小段" },
+  ] as NonNullable<SetLayout["figures"]>;
+  fitFigureActions(l, null);
+  assert.equal(l.bikeYaw, 180);
+  assert.equal(l.figures![0].pose, "crouch");
+  assert.equal(l.figures![0].action, "Emily蹲在 Leo 旁边，指着前篮");
+  assert.equal(l.figures![1].action, "Leo笑着往前骑了一小段");
+  const w = autoLayout({ camera: "中景，正面", description: "" }, 0);
+  w.figures = [{ id: "a1", kind: "adult", pose: "stand", dx: 0.8, dy: 0, yaw: 0, action: "Ryan站在门口，看着 Leo 骑着三轮车过来" }] as never;
+  assert.equal(promptConflicts({ layout: w, description: "", framePrompt: "", motionPrompt: "" }, null).some((c) => /没在产品上/.test(c.msg)), false);
 });
