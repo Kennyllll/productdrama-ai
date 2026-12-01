@@ -2430,6 +2430,7 @@ export function ShortStudio({
 
       {pending ? (
         <Approval
+          loss={(() => { const cur = shots.find((x) => x.id === pending.shotId); return cur ? replaceLoss(st.jobs, cur, pending.kind) : 0; })()}
           videoId={v.id}
           pending={pending}
           shotIndex={shots.findIndex((s) => s.id === pending.shotId) + 1}
@@ -2443,9 +2444,6 @@ export function ShortStudio({
           onApprove={async () => {
             const p = pending;
             if (!p.quote) return;
-            const cur = shots.find((x) => x.id === p.shotId);
-            const loss = cur ? replaceLoss(st.jobs, cur, p.kind) : 0;
-            if (loss > 0 && !await askConfirm(`这一镜已经有${p.kind === "video" ? "视频" : "首帧"}，新的出来后会替换掉它：会丢掉 ${usd(loss)} 的结果。\n\n旧的进回收站，可以恢复。确定生成吗？`)) return;
             setPending(null);
             setMsg({
               tone: "ok",
@@ -2541,6 +2539,7 @@ function JobThumb({ job, current }: { job: GenJob; current: boolean }) {
 
 function Approval({
   videoId,
+  loss,
   pending,
   shotIndex,
   busy,
@@ -2550,6 +2549,8 @@ function Approval({
   onApprove,
 }: {
   videoId: string;
+  /** 这一镜已有结果的花费：新的出来会替换它（旧的进回收站） */
+  loss: number;
   pending: Pending;
   shotIndex: number;
   busy: boolean;
@@ -2573,6 +2574,11 @@ function Approval({
           花钱审批 · 镜头 #{shotIndex} ·{" "}
           {pending.kind === "video" ? "视频" : "首帧"}
         </h3>
+        {loss > 0 ? (
+          <p className="rounded-md bg-amber-500/10 px-3 py-2 text-amber-200">
+            新的{pending.kind === "video" ? "视频" : "首帧"}出来后替换现在这张（{usd(loss)}），旧的进回收站，可以恢复。
+          </p>
+        ) : null}
         {pending.kind === "video" ? (
           <label className="flex items-center justify-between text-neutral-400">
             生成时长（秒）

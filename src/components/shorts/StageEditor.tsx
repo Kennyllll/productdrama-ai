@@ -1,6 +1,7 @@
 "use client";
 
 import { askConfirm } from "@/components/ConfirmHost";
+import { FACE_RE, productView } from "@/lib/shorts-set";
 import type { CastOption } from "@/lib/families";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -1139,6 +1140,15 @@ export function StageEditor({
     setNote((n) => [n, d.note].filter(Boolean).join("；"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [propHit, shotCode]);
+  // 骑车的人写了表情、镜头却在车后面只拍到后背：打开就把车头转向镜头（不保存，用户看一眼再点保存）
+  useEffect(() => {
+    if (ro || locked || !doc.bike) return;
+    const v = productView({ ...layout, bike: doc.bike, bikeYaw: doc.bikeYaw, camPos: camNow.camPos, lookAt: camNow.lookAt });
+    if (!(v?.kind === "rear" || v?.kind === "rear34") || !doc.figures.some((f) => f.onProduct && FACE_RE.test(f.action ?? ""))) return;
+    commit((d) => ({ ...d, bikeYaw: Math.round(wrap(d.bikeYaw + 180)) }));
+    setNote((n) => [n, "骑车的人写了表情，镜头在车后面拍不到脸：车头已转向镜头"].filter(Boolean).join("；"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shotCode]);
   // 没保存过的镜头：产品太小先免费自动放大（不保存，用户看一眼再点保存）
   useEffect(() => {
     if (!fresh || ro || locked || noProduct) return;

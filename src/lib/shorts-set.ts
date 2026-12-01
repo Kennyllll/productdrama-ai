@@ -228,6 +228,8 @@ export function facingText(l: SetLayout): string {
 }
 
 const has = (s: string, re: RegExp) => re.test(s.toLowerCase());
+/** 写了表情 / 反应的镜头：要拍到脸，车头（骑车人的脸）得朝着镜头 */
+export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|开心|激动|眼睛一亮|grin|smil|laugh|cry|react|surpris|excit/i;
 
 /** 按分镜文字自动摆一个起始机位（之后用户在 3D 布景里拖） */
 const rd = (x: number) => Math.round(x * 100) / 100;
@@ -273,7 +275,8 @@ export function autoLayout(shot: { camera: string; description: string; operator
     camPos: [Math.round(dist * Math.sin(az) * 100) / 100, Math.round(-dist * Math.cos(az) * 100) / 100, camH],
     lookAt: [0, 0, 0.35],
     bike: [0, 0],
-    bikeYaw: 0,
+    // 表情镜头车头朝镜头（默认机位都在 -y 一侧，车头朝 +y 就只拍到后背）
+    bikeYaw: has(t, FACE_RE) ? 180 : 0,
     figure: has(t, /孩子|女儿|儿子|宝宝|child|kid|toddler|boy|girl/),
     aspect: 9 / 16,
     source: "按分镜自动摆的起始机位",

@@ -3,6 +3,7 @@ import type { SetLayout } from "@/lib/production-repo";
 import { figuresOf, type ProductRig } from "@/lib/figures";
 import type { Conflict, ShortShot } from "@/lib/shorts";
 import { handContacts } from "@/lib/shorts-blocking";
+import { FACE_RE, productView } from "@/lib/shorts-set";
 import { stripNeg } from "@/lib/shorts-sync";
 
 const RIDE_EN = /\b(?:rid(?:e|es|ing)\b|straddl\w*|astride|seated on|sit(?:s|ting)? on (?:the |its |a )?(?:bike|seat|saddle|product|balance))/i;
@@ -25,6 +26,11 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
       const m = x.match(RIDE_EN) ?? x.match(RIDE_ZH);
       if (m) text(`「${name}」里写了「${m[0]}」，3D 里没有人坐在产品上：模型可能画成骑车`);
     }
+  }
+  const view = l.bike ? productView(l)?.kind : undefined;
+  if (view === "rear" || view === "rear34") {
+    const k = figs.findIndex((f) => f.onProduct && FACE_RE.test(`${neg(f.action ?? "")} ${neg(s.description ?? "")}`));
+    if (k >= 0) out.push({ msg: `人偶${k + 1}写了表情（${(`${figs[k].action ?? ""} ${s.description ?? ""}`.match(FACE_RE) ?? [""])[0]}），镜头却在车后面，只拍到后背：把车头转向镜头`, fix: "3d", fig: figs[k].id });
   }
   figs.forEach((f, k) => {
     const who = `人偶${k + 1}·${f.kind === "adult" ? "大人" : "小孩"}`;
