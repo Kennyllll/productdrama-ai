@@ -1306,7 +1306,7 @@ export function ShortStudio({
                   : s.stage === "draft"
                     ? saved?.compFile || s.hook?.scene === "car"
                       ? "下一步：① 确认构图（免费）"
-                      : "下一步：回「全部镜头」点「一键摆好全部镜头（免费）」"
+                      : "下一步：点右边「自动摆好（免费）」"
                     : s.stage === "comp_ok"
                       ? hfReady ? "下一步：② 生成首帧（先弹审批框）" : "生成要先在左边「设置」填 Higgsfield Key"
                       : s.stage === "frame_ready"
@@ -1501,7 +1501,14 @@ export function ShortStudio({
                     </p>
                   </div>
                 ) : null}
-                <p className="mb-2 rounded bg-sky-500/10 px-2 py-1 text-xs text-sky-200">{next}</p>
+                <div className="mb-2 flex items-center gap-2 rounded bg-sky-500/10 px-2 py-1 text-xs text-sky-200">
+                  <span>{next}</span>
+                  {!runBusy && !wait && !dirty && needsComp(s) ? (
+                    <button className={`${primary} ml-auto`} disabled={busy || !!autoFrame} onClick={autoAll}>
+                      自动摆好（免费）
+                    </button>
+                  ) : null}
+                </div>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm">
                     <span className="font-semibold text-white">#{i + 1}</span>
