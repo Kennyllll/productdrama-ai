@@ -266,7 +266,7 @@ export function autoLayout(shot: { camera: string; description: string; operator
   // 没写高低机位就按拍摄者姿势的手机高度（站着 1.5 米、蹲着 0.75 米……），和机位检查一致
   const op = parseOp(shot.operator);
   const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 35] : has(t, /全景|远景|wide|establish/) ? [2.6, 24] : [1.6, 28];
-  const camH = has(t, /低机位|低角度|地面|low angle|floor|蹲/) ? 0.35 : has(t, /俯|top|high angle|overhead/) ? 2 : !op.custom ? poseOf(op.pose).camH : has(t, /pov|主观/) ? 1.4 : 1.1;
+  const camH = has(t, /低机位|低角度|地面|low angle|floor|蹲/) ? 0.5 : has(t, /俯|top|high angle|overhead/) ? 2 : !op.custom ? poseOf(op.pose).camH : has(t, /pov|主观/) ? 1.4 : 1.1;
   // 相邻镜头换角度，避免直接切像跳帧（≥ 30°）
   const az = ([-35, 25, -65, 50, -10, 75, -45, 15][index % 8] * Math.PI) / 180;
   // 运镜默认手持微晃；只认机位栏里明确写的运镜（画面里「推车」「拉着手」不算推拉镜头）

@@ -75,8 +75,15 @@ export function fitFigureActions(l: SetLayout | null, rig: ProductRig | null | u
   if (!l?.figures?.length) return [];
   const bad = new Set(promptConflicts({ layout: l, description: "", framePrompt: "", motionPrompt: "" }, rig).flatMap((c) => (c.fix === "3d" && c.fig ? [c.fig] : [])));
   const notes: string[] = [];
+  let rider = l.figures.some((f) => f.onProduct);
   l.figures = l.figures.map((f, k) => {
     if (!bad.has(f.id)) return f;
+    // 孩子写了踩脚踏 / 蹬 / 骑：把他放到车上，动作照原来的（不改成「站在车旁看着」）
+    if (l.bike && f.kind === "child" && !f.onProduct && !rider && (RIDE_ZH.test(f.action ?? "") || /脚踏|蹬/.test(f.action ?? ""))) {
+      rider = true;
+      notes.push(`人偶${k + 1}「${f.action}」要坐在车上才做得到，已放到车上`);
+      return { ...f, pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0 };
+    }
     const ok = safeAction(f, l, rig);
     notes.push(`人偶${k + 1}「${f.action || "（空）"}」3D 里做不到，改成「${ok.action}」`);
     return { ...f, ...ok };

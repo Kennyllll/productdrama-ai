@@ -135,3 +135,11 @@ test("按小句拆每个人的动作：句中提到别人不截断", () => {
   assert.equal(actionFromText(t4, "Leo", mem), "Leo坐在座椅上自己蹬脚踏，笑出声，回头看了一眼 Ryan");
   assert.equal(actionFromText("特写：Leo 的小手抓住车把", "Leo", mem), "Leo的小手抓住车把");
 });
+
+test("孩子写了踩脚踏 / 蹬：放到车上骑；一键修复不把动作改成站在车旁", () => {
+  const fam3 = [{ id: "ryan", name: "Ryan", kind: "adult" as const }, { id: "leo", name: "Leo", kind: "child" as const }];
+  const text = "特写：Leo 的小手抓住黑色车把把手，手指收紧，然后一只脚踩上脚踏，试着向前蹬。";
+  const l = castLayout(autoLayout({ camera: "特写，低角度", description: text }, 2), text, fam3 as never, 0.8);
+  assert.equal(l.figures!.find((f) => f.memberId === "leo")?.onProduct, true);
+  assert.equal(autoLayout({ camera: "特写，低角度", description: "" }, 2).camPos[2], 0.5);
+});

@@ -58,6 +58,8 @@ export function ownText(text: string, name: string, members: { name: string }[])
   return out.filter(Boolean).join("，");
 }
 
+const KID_ON = /脚踏|踩上|蹬/;
+
 export function castLayout(l: SetLayout, text: string, members: CastMember[], len = 0.8): SetLayout {
   if (l.figures?.length) return l;
   const low = text.toLowerCase();
@@ -70,7 +72,8 @@ export function castLayout(l: SetLayout, text: string, members: CastMember[], le
   const head = [-Math.sin(yr), Math.cos(yr)];
   const halfL = Math.max(0.2, len / 2);
   const halfW = Math.max(0.2, len * 0.28);
-  const rider = RIDE.test(text) ? named.find((m) => m.kind === "child") : undefined;
+  // 孩子自己的那段写了踩脚踏 / 蹬：是坐在车上做的（站在车旁够不着脚踏；只抓车把可以站着扶）
+  const rider = RIDE.test(text) ? named.find((m) => m.kind === "child") : named.find((m) => m.kind === "child" && KID_ON.test(ownText(text, m.name, members)));
   // 站位：摄影机方向转 ±100°、±140°（在车两侧、略靠后），不站在摄影机和车之间
   const slots = [100, -100, 140, -140];
   let k = 0;
