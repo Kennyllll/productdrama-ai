@@ -36,7 +36,7 @@ test("一键修复先改 3D：转车头、换蹲姿，动作文字不动；看�
     { id: "a2", kind: "child", pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0, action: "Leo笑着往前骑了一小段" },
   ] as NonNullable<SetLayout["figures"]>;
   fitFigureActions(l, null);
-  assert.equal(l.bikeYaw, 180);
+  assert.equal(productView(l)?.kind, "front34");
   assert.equal(l.figures![0].pose, "crouch");
   assert.equal(l.figures![0].action, "Emily蹲在 Leo 旁边，指着前篮");
   assert.equal(l.figures![1].action, "Leo笑着往前骑了一小段");

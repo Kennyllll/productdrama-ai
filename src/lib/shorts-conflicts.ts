@@ -80,7 +80,9 @@ export function fitFigureActions(l: SetLayout | null, rig: ProductRig | null | u
   const notes: string[] = [];
   // 先改 3D、不动文字：表情镜头拍到后背就转车头；写了蹲 / 坐就换姿势（动作文字是用户的创意，不改）
   if (l.bike && check().some((c) => /只拍到后背/.test(c.msg))) {
-    l.bikeYaw = ((l.bikeYaw ?? 0) + 180) % 360;
+    // 转到车头斜 35° 对镜头：脸和车身侧面（字标）都拍得到
+    const t = Math.atan2(l.camPos[1] - l.bike[1], l.camPos[0] - l.bike[0]) + (35 * Math.PI) / 180;
+    l.bikeYaw = Math.round((Math.atan2(-Math.cos(t), Math.sin(t)) * 180) / Math.PI);
     notes.push("车头转向镜头，拍得到脸");
   }
   l.figures = l.figures.map((f, k) => {
