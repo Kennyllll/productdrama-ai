@@ -1137,7 +1137,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
 }
 
 const FRAME_STYLE: Record<string, string> = {
-  ugc: "Vertical 9:16 smartphone photo, looks like a real parent filmed it with their phone: the natural light of the place (daylight outdoors, room light indoors), slight handheld angle, a candid mid-action moment, not posed, everyday clutter, everything in focus (no shallow depth of field), true-to-life skin and fabrics. Photorealistic, not staged, no cinematic grading.",
+  ugc: "Vertical 9:16 photo that looks like a real parent took it (the phone and the parent's hands are never in the picture): the natural light of the place (daylight outdoors, room light indoors), slight handheld angle, a candid mid-action moment, not posed, everyday clutter, everything in focus (no shallow depth of field), true-to-life skin and fabrics. Photorealistic, not staged, no cinematic grading.",
   cinematic: "Vertical 9:16 cinematic film still, shot on cinema camera, motivated lighting, shallow depth of field, fine film grain. Photorealistic.",
 };
 
@@ -1255,7 +1255,20 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
   const sceneId = (x: ShortShot) => (x.scene ?? (me ? legacyShotScene([me.sc], v.room) : null))?.id;
   const place = cands.find((x) => me && sceneId(x) === me.sc.id && (shotScene(v, x)?.sh.theme ?? "") === me.sh.theme);
   const people = cands.find((x) => famOf(x) === famOf(s));
+  // 定好的场地照片：前面没有同一场地的镜头，或者那一镜朝另一边拍（背景对不上），都发它管背景
+  const sceneRef = () => {
+    if (!me?.ver.refJobId) return;
+    out.push({
+      text: "is the approved reference photo of this location with nobody in it: the house, yard, room and furniture in this shot belong to this same place. Match its architecture, materials, colors and lighting; which parts show depends on the camera in Image 1.",
+      file: async () => {
+        const j = getJob(me.ver.refJobId!);
+        const f = j && jobFilePath(j);
+        return f && fs.existsSync(f) ? f : null;
+      },
+    });
+  };
   if (place && people && place === people) {
+    if (turned(place)) sceneRef();
     out.push({
       text: `is the last frame of ${place === done[done.length - 1] ? "the previous shot" : "an earlier shot"} in this video: keep only how its people look (faces, hair, wardrobe), ${turned(place) ? "decor style and light; this camera faces another way, so the background follows Image 1 and the location text" : "home, decor and light"}. Ignore its product (it may be drawn wrong): draw the product only from the real photos. Do not copy its framing: who is in frame, where they stand, the camera angle and distance, product size and the way the product faces all follow Image 1 and the shot text. Anyone in that frame who is not in Image 1 stays out of this picture. A new moment, not a copy.`,
       file: () => stillOf(v, place),
@@ -1266,15 +1279,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
         text: `is a frame from an earlier shot in this same location. Use it only for the place: same architecture, furniture, decor and lighting.${turned(place) ? " This shot's camera faces a different direction: ignore that frame's background and follow Image 1 and the location text for what is behind the people." : ""} ${famOf(place) !== famOf(s) ? "Ignore the people in it: this shot shows a different family with different people." : "Ignore the people's poses."}`,
         file: () => stillOf(v, place),
       });
-    else if (me?.ver.refJobId)
-      out.push({
-        text: "is a reference photo of this location with nobody in it. Match its architecture, furniture style, colors and lighting.",
-        file: async () => {
-          const j = getJob(me.ver.refJobId!);
-          const f = j && jobFilePath(j);
-          return f && fs.existsSync(f) ? f : null;
-        },
-      });
+    if (!place || turned(place)) sceneRef();
     if (people)
       out.push({
         text: "is a frame from an earlier shot with the same family in a different place. Use it only for the people: same faces, age, hair and wardrobe. Ignore the product in that frame (it may be drawn wrong): draw it only from the real product photos. Ignore its room and background: this shot is in a different location.",
