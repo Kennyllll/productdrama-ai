@@ -21,3 +21,10 @@ test("表情镜头一键摆好：车头朝镜头，不从背后拍", () => {
     assert.ok(v === "head" || v === "front34" || v === "side", `${i}: ${v}`);
   }
 });
+
+test("首帧已坐好、运动提示词又写「放进座椅」：报出来，免得视频开头跳回没坐上", () => {
+  const c = promptConflicts({ layout: rear("Leo抓住车把"), description: "", framePrompt: "", motionPrompt: "Ryan lowers Leo into the seat, Leo grabs the handlebars" }, null);
+  assert.ok(c.some((x) => x.msg.includes("已经坐在车上")), JSON.stringify(c));
+  const ok = promptConflicts({ layout: rear("Leo抓住车把"), description: "", framePrompt: "", motionPrompt: "Leo grabs the handlebars and laughs" }, null);
+  assert.ok(!ok.some((x) => x.msg.includes("已经坐在车上")));
+});

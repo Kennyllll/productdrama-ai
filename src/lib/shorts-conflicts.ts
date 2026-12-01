@@ -27,6 +27,11 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
       if (m) text(`「${name}」里写了「${m[0]}」，3D 里没有人坐在产品上：模型可能画成骑车`);
     }
   }
+  // 首帧里已经坐好：运动提示词再写「放进座椅 / 抱上车」，视频开头会跳回没坐上的样子
+  if (riding) {
+    const m = neg(s.motionPrompt ?? "").match(/\b(?:lower|lift|put|place|set)s?\b[^,.;]{0,30}\b(?:into|onto|on to|in) the (?:seat|saddle|product|tricycle|bike)|\bclimb\w*\s+(?:on|into|onto)\b|放进|抱上|坐进去|坐上去|爬上/i);
+    if (m) text(`「运动提示词」写了「${m[0]}」，可首帧里人已经坐在车上：视频开头会跳回没坐上的样子`);
+  }
   const view = l.bike ? productView(l)?.kind : undefined;
   if (view === "rear" || view === "rear34") {
     const k = figs.findIndex((f) => f.onProduct && FACE_RE.test(`${neg(f.action ?? "")} ${neg(s.description ?? "")}`));
