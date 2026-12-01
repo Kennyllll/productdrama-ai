@@ -1148,7 +1148,7 @@ export function StageEditor({
     commit((d) => ({ ...d, bikeYaw: Math.round(wrap(d.bikeYaw + 180)) }));
     setNote((n) => [n, "骑车的人写了表情，镜头在车后面拍不到脸：车头已转向镜头"].filter(Boolean).join("；"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shotCode]);
+  }, [shotCode, locked]);
   // 没保存过的镜头：产品太小先免费自动放大（不保存，用户看一眼再点保存）
   useEffect(() => {
     if (!fresh || ro || locked || noProduct) return;
