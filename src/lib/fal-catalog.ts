@@ -31,3 +31,6 @@ export const PROVIDERS: Provider[] = [
 ];
 
 export const findProvider = (id: string, target: Target) => PROVIDERS.find((p) => p.id === id && p.target === target) ?? null;
+
+/** 产品模型逐角度外形对照（看图 AI）的估价 */
+export const COMPARE_USD = 0.03;

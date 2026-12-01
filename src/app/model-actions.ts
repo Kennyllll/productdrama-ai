@@ -1,5 +1,9 @@
 "use server";
 
+import { addLedgerEntry } from "@/lib/shorts-repo";
+import { COMPARE_USD } from "@/lib/fal-catalog";
+import { VISION_MODELS } from "@/lib/vision-qa";
+
 // 产品白模 / 颜色款建模（fal）。花钱的一步：先 quote 出价格，用户在审批框点同意后 start 才提交；
 // 提交前先记任务，同一个目标有进行中或状态不明的任务就不许再提交，断线后只查原任务，不重复扣费。
 import { adminError, currentActor } from "@/lib/admin";
@@ -363,7 +367,9 @@ export async function compareModelAction(modelId: string, shots: { photoId: stri
       if (!b64) throw new Error("模型截图是空的，等模型加载完再点");
       return { label: s.label, render: Buffer.from(b64, "base64"), photo: fs.readFileSync(assetPath(a)) };
     });
-    return { result: await compareModelToPhotos({ productName: p?.name ?? "", structure, pairs }) };
+    const result = await compareModelToPhotos({ productName: p?.name ?? "", structure, pairs });
+    addLedgerEntry({ projectId: m.projectId, shotCode: "产品模型", kind: "check", model: VISION_MODELS[0], usd: COMPARE_USD, note: `产品模型 · 外形对照（${m.originalName}）` });
+    return { result };
   } catch (e) {
     return fail(e);
   }

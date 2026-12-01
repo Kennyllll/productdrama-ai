@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { COMPARE_USD } from "@/lib/fal-catalog";
 import { compareModelAction, flipStepUpAction, reviewModelAction, turnModelAction } from "@/app/model-actions";
 import { Tag } from "@/components/ui";
 import { RIG_KEYS, rigFrom, rigLocal, type ProductRig, type RideKind, type RigKey } from "@/lib/figures";
@@ -428,17 +429,20 @@ export function ModelReview({ model, glbUrl, photos, stickers, backHref, kind, s
   const lying = model.source === "step" && orient.state === "done" && orient.score < 0.35 && !orientOk;
   const orientReady = orient.state !== "wait" && !orientBad && !lying;
 
-  // 朝向没问题后自动逐角度对照（Gemini，几分钱）；结果按模型文件版本记在浏览器里，刷新不重复花钱
+  // 朝向没问题后逐角度对照（看图 AI 要花钱，先弹框问）；结果按模型文件版本记在浏览器里，刷新不重复花钱
   const cacheKey = `pd-cmp:${model.id}:${model.rev}`;
+  const cmpReady = editable && canCompare && orientReady && comparable.length > 0 && comparable.every((p) => caps[p.label]);
   useEffect(() => {
-    if (!editable || !canCompare || !orientReady || cmp || cmpErr || cmpRun || !comparable.every((p) => caps[p.label])) return;
-    if (!comparable.length) return;
+    if (!cmpReady || cmp) return;
     try {
       const hit = localStorage.getItem(cacheKey);
       if (hit) return void setCmp(JSON.parse(hit) as Cmp);
     } catch {
-      // 读不到缓存就重新对照
+      // 读不到缓存就等用户点
     }
+  }, [cmpReady, cmp, cacheKey]);
+  const runCompare = () => {
+    setCmpErr("");
     setCmpRun(true);
     void compareModelAction(model.id, comparable.map((p) => ({ photoId: p.id, label: p.label, dataUrl: caps[p.label] })))
       .then((r) => {
@@ -454,7 +458,7 @@ export function ModelReview({ model, glbUrl, photos, stickers, backHref, kind, s
       })
       .catch(() => setCmpErr("对照请求失败"))
       .finally(() => setCmpRun(false));
-  }, [editable, canCompare, orientReady, cmp, cmpErr, cmpRun, caps, comparable, cacheKey, model.id]);
+  };
 
   // 快捷键：Esc 取消选中的点
   useEffect(() => {
@@ -644,8 +648,15 @@ export function ModelReview({ model, glbUrl, photos, stickers, backHref, kind, s
                   <Finding tone="ok" title="自动对照：每个角度外形都对得上" />
                 )
               ) : (
-                <Finding tone={shapeStrict ? "warn" : "info"} title={cmpErr ? "自动对照没做成" : canCompare ? (editable ? "朝向确定后自动对照外形" : "外形对照") : "没填看图检查 Key，外形要自己看"}>
+                <Finding tone={shapeStrict ? "warn" : "info"} title={cmpErr ? "自动对照没做成" : canCompare ? (editable ? (cmpReady ? "外形还没对照" : "朝向确定后可以对照外形") : "外形对照") : "没填看图检查 Key，外形要自己看"}>
                   {cmpErr ? `${cmpErr}。` : ""}
+                  {cmpReady ? (
+                    <span className="mt-1 block">
+                      <button type="button" className="rounded-md bg-amber-400 px-3 py-1 text-xs font-semibold text-black" onClick={runCompare}>
+                        {cmpErr ? "再对照一次" : "让 AI 逐角度对照外形"}（约 ${COMPARE_USD.toFixed(2)}，要花钱）
+                      </button>
+                    </span>
+                  ) : null}
                   {editable ? (shapeStrict ? "下面每个角度看一眼，点「对得上」或「不对」。" : "下面每个角度看一眼，差得多就退回。") : null}
                 </Finding>
               )
