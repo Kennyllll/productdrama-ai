@@ -23,8 +23,10 @@ export interface Provider {
 
 export const PROVIDERS: Provider[] = [
   { id: "tripo", target: "shape", label: "Tripo v2.5 多视图（不上色）", endpoint: "tripo3d/tripo/v2.5/multiview-to-3d", usd: 0.2, note: "用正面、左侧、背面、右侧 4 张" },
-  { id: "rodin", target: "shape", label: "Rodin（Hyper3D）多图 · 不需要正面", endpoint: "fal-ai/hyper3d/rodin", usd: 0.4, note: "白底照任选 2–5 张，不分角度" },
+  { id: "rodin", target: "shape", label: "Rodin 第 1 代（旧）", endpoint: "fal-ai/hyper3d/rodin", usd: 0.4, note: "白底照任选 2–5 张，不分角度" },
   { id: "hunyuan", target: "shape", label: "混元 3D v2 多视图（白模）", endpoint: "fal-ai/hunyuan3d/v2/multi-view", usd: 0.16, note: "用正面、背面、左侧 3 张" },
+  { id: "rodin2", target: "shape", label: "Rodin 第 2 代 · 精细（推荐）", endpoint: "fal-ai/hyper3d/rodin/v2", usd: 0.4, note: "白底照任选 2–5 张，不分角度" },
+  { id: "meshy71", target: "shape", label: "Meshy 7.1 多图（不上色）", endpoint: "fal-ai/meshy/v7.1/multi-image-to-3d", usd: 0.8, note: "白底照任选 1–4 张，不分角度" },
   // 不再用 AI 贴色（Meshy / Trellis）：画上去的 Logo 会糊，误导首帧。颜色款只用实物照当参考
 ];
 

@@ -140,11 +140,13 @@ function plan(projectId: string, target: Target, colorId: string | null, provide
   const assets = listAssets(projectId);
   const files: Record<string, AssetRecord> = {};
   let colorName: string | null = null;
-  if (target === "shape" && p.id === "rodin") {
+  // 不分角度的建模：白底照任选几张
+  const anyAngle = { rodin: 5, rodin2: 5, meshy71: 4 }[p.id];
+  if (target === "shape" && anyAngle) {
     // 不分角度：优先用能看清整体的几面，最多 5 张
     const order = ["正面", "左前 45°", "右前 45°", "左侧", "右侧", "背面", "左后 45°", "右后 45°", "顶部", "底部"];
-    const mine = assets.filter((x) => x.kind === "white_photo").sort((a, b) => order.indexOf(a.angle) - order.indexOf(b.angle)).slice(0, 5);
-    if (mine.length < 2) throw new Error("Rodin 至少要 2 张白底照（哪一面都行）");
+    const mine = assets.filter((x) => x.kind === "white_photo").sort((a, b) => order.indexOf(a.angle) - order.indexOf(b.angle)).slice(0, anyAngle);
+    if (mine.length < 2) throw new Error(`${p.label}至少要 2 张白底照（哪一面都行）`);
     for (const a of mine) files[a.angle] = a;
   } else if (target === "shape") {
     const need = p.id === "hunyuan" ? ["正面", "背面", "左侧"] : WHITE_REQUIRED;

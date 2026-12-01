@@ -40,6 +40,10 @@ export function buildInput(p: Provider, images: Record<string, string>, meshUrl?
     case "rodin":
       // concat：同一个物体的多张照片，顺序不限
       return { input_image_urls: Object.values(images), condition_mode: "concat", geometry_file_format: "glb", material: "PBR", quality: "medium", tier: "Regular" };
+    case "rodin2":
+      return { input_image_urls: Object.values(images), geometry_file_format: "glb", material: "Shaded", quality_mesh_option: "150K Triangle" };
+    case "meshy71":
+      return { image_urls: Object.values(images), should_texture: false, symmetry_mode: "auto", topology: "triangle" };
     case "hunyuan":
       return { front_image_url: images["正面"], back_image_url: images["背面"], left_image_url: images["左侧"], textured_mesh: false };
     case "meshy":
