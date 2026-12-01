@@ -200,7 +200,7 @@ export function productAngle(l: SetLayout): { azimuth_deg: number; elevation_deg
 }
 
 /** 产品在画面里的朝向（按 3D 构图算；KB002 模型实测：朝向 0° 车头朝 +y） */
-export function productView(l: SetLayout): { kind: "head" | "front34" | "side" | "rear34" | "rear"; lr: "left" | "right" } | null {
+export function productView(l: SetLayout): { kind: "head" | "front34" | "side" | "rear34" | "rear"; lr: "left" | "right"; deg: number } | null {
   if (!l.bike) return null;
   const yaw = ((l.bikeYaw ?? 0) * Math.PI) / 180;
   const b = [-Math.sin(yaw), Math.cos(yaw)];
@@ -210,7 +210,39 @@ export function productView(l: SetLayout): { kind: "head" | "front34" | "side" |
   const along = (b[0] * fx + b[1] * fy) / n;
   const side = (b[0] * fy - b[1] * fx) / n;
   const a = Math.abs((Math.atan2(side, -along) * 180) / Math.PI);
-  return { kind: a < 22.5 ? "head" : a < 67.5 ? "front34" : a < 112.5 ? "side" : a < 157.5 ? "rear34" : "rear", lr: side > 0 ? "right" : "left" };
+  return { kind: a < 22.5 ? "head" : a < 67.5 ? "front34" : a < 112.5 ? "side" : a < 157.5 ? "rear34" : "rear", lr: side > 0 ? "right" : "left", deg: Math.round(a) };
+}
+
+/** 产品照标签 → 拍的角度（0 车头正面，180 正后方）；细节照返回 null */
+export function photoAngle(label: string): { deg: number; lr?: "left" | "right" } | null {
+  const t = label.toLowerCase();
+  if (/logo|seat|wheel|basket|detail|座|轮|筐|标|细节/.test(t)) return null;
+  const lr = /左|left/.test(t) ? "left" : /右|right/.test(t) ? "right" : undefined;
+  const deg = /(后|back|rear).*45|45.*(后|back|rear)/.test(t)
+    ? 135
+    : /背|后|back|rear/.test(t)
+      ? 180
+      : /侧|side/.test(t)
+        ? 90
+        : /45|斜|hero/.test(t)
+          ? 45
+          : /正|前|front/.test(t)
+            ? 0
+            : null;
+  return deg === null ? null : { deg, lr };
+}
+
+/** 挑和这一镜拍车角度最接近的产品照；左右写明且相反的往后排 */
+export function nearestPhoto<T extends { angle: string }>(pv: { deg: number; lr: "left" | "right" }, photos: T[]): T | null {
+  let best: T | null = null;
+  let score = Infinity;
+  for (const p of photos) {
+    const a = photoAngle(p.angle);
+    if (!a) continue;
+    const d = Math.abs(pv.deg - a.deg) + (a.deg % 180 === 0 ? 0 : a.lr === pv.lr ? 0 : a.lr ? 40 : 5);
+    if (d < score) [best, score] = [p, d];
+  }
+  return best;
 }
 
 export function facingText(l: SetLayout): string {

@@ -57,7 +57,7 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, layoutText, moveText, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
+import { cleanLayout, dropCameraMoves, guessRoom, layoutText, moveText, nearestPhoto, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
 import { findTheme, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -1186,13 +1186,9 @@ const stillOf = async (v: ShortVideo, shot: ShortShot) => {
 function sameSidePhoto(v: ShortVideo, s: ShortShot): string | null {
   const pv = s.layout?.bike ? productView(s.layout) : null;
   if (!pv) return null;
-  const keys = pv.kind === "side" ? ["side", "侧"] : pv.kind === "rear" || pv.kind === "rear34" ? ["back", "背"] : ["45", "前", "hero"];
   const photos = listAssets(v.projectId).filter((a) => (a.kind === "product_photo" || a.kind === "white_photo") && a.angle && fs.existsSync(assetPath(a)));
-  for (const k of keys) {
-    const a = photos.find((x) => x.angle.toLowerCase().includes(k));
-    if (a) return assetPath(a);
-  }
-  return null;
+  const a = nearestPhoto(pv, photos);
+  return a ? assetPath(a) : null;
 }
 
 function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
