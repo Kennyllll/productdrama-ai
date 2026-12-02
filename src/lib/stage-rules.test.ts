@@ -104,6 +104,16 @@ test("文字说明：连续动作只管第一帧，摆不出来的直接说", ()
   assert.deepEqual(stageTextNotes("孩子坐在车上笑"), []);
 });
 
+test("文字说明：推人不算推车（TC003 #5「Emily 轻轻推了他一下」）", () => {
+  const push = (t: string) => stageTextNotes(t).some((x) => x.key === "push");
+  assert.equal(push("Emily 轻轻推了他一下，Leo 笑着往前骑了一小段"), false);
+  assert.equal(push("Emily gives a gentle push, Leo rides forward a little"), false);
+  assert.equal(push("妈妈推着他往前走"), false);
+  assert.equal(push("Ryan在后方轻轻推三轮车"), true);
+  assert.equal(push("Dad pushes the trike along the path"), true);
+  assert.equal(push("爸爸握着推杆"), true);
+});
+
 test("文字里的人：家里没有 / 3D 里没有都要说", () => {
   const ms = [{ id: "m1", name: "Leo", role: "son" as const, kind: "child" as const }];
   assert.match(castTextIssues("小女孩坐在车上", ms, [fig()]).join(), /没有女孩.*Leo/);

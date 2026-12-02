@@ -171,20 +171,33 @@ const SMALL = 0.5;
 /** 特写时产品至少占这么大 */
 const CLOSE = 0.85;
 
-/** 产品太小：免费自动修。看向产品中心，机位朝产品推近（高度不变、不近于 0.6 米、不穿墙穿家具），还不够再换长焦；做不到返回 null */
+/** 产品太小：免费自动修。看向产品中心，机位朝产品推近（高度不变、不近于 0.6 米、不穿墙穿家具），还不够再换长焦；做不到返回 null。
+ * 不是特写时，原来画面里看得到的人（身子和头）放大后也不许裁出画面：对准产品裁人就改对准产品和人中间 */
 export function fitProduct(c0: Cam, s: CamScene, target = 0.6): { cam: Cam; note: string } | null {
   if (!s.bike) return null;
   if (s.close) target = Math.max(target, 0.9);
+  const kept: P3[] = s.close
+    ? []
+    : s.people.flatMap((p) => ([[p.x, p.y, p.h * 0.5], [p.x, p.y, p.h * 0.85]] as P3[]).filter((q) => inFrame(c0, [q], 1)));
+  const look: P3 = [s.bike[0], s.bike[1], r2(Math.min(s.h / 2, 0.5))];
+  const r = fitToward(c0, s, target, look, kept, "镜头对准产品中心");
+  if (r || !kept.length) return r;
+  const all = [look, ...kept];
+  const mid = [0, 1, 2].map((k) => r2(all.reduce((t, p) => t + p[k], 0) / all.length)) as P3;
+  return fitToward(c0, s, target, mid, kept, "镜头对准产品和人中间");
+}
+
+function fitToward(c0: Cam, s: CamScene, target: number, look: P3, kept: P3[], aim: string): { cam: Cam; note: string } | null {
+  const bike = s.bike!;
   const pts = productPts(s);
   const z = c0.camPos[2];
-  const look: P3 = [s.bike[0], s.bike[1], r2(Math.min(s.h / 2, 0.5))];
   let c: Cam = { ...c0, lookAt: look };
-  const ok = (x: Cam) => inFrame(x, pts) && !wallBetween([x.camPos[0], x.camPos[1]], z, s.items) && !itemAt([x.camPos[0], x.camPos[1]], z, s.items);
+  const ok = (x: Cam) => inFrame(x, pts) && inFrame(x, kept, 1) && !wallBetween([x.camPos[0], x.camPos[1]], z, s.items) && !itemAt([x.camPos[0], x.camPos[1]], z, s.items);
   const span = (x: Cam) => productSpan(x, s) ?? 0;
   let moved = 0;
   for (;;) {
-    const dx = s.bike[0] - c.camPos[0];
-    const dy = s.bike[1] - c.camPos[1];
+    const dx = bike[0] - c.camPos[0];
+    const dy = bike[1] - c.camPos[1];
     const d = Math.hypot(dx, dy);
     // 俯角不超过 30°：站着拿手机贴近产品会变成从头顶往下拍，剩下的放大交给焦段
     if (span(c) >= target || d - 0.05 < 0.6 || (z - look[2]) / (d - 0.05) > Math.tan(Math.PI / 6)) break;
@@ -201,7 +214,7 @@ export function fitProduct(c0: Cam, s: CamScene, target = 0.6): { cam: Cam; note
     c = n;
   }
   if (!ok(c) || span(c) < SMALL) return null;
-  const note = [moved > 0 && `机位往产品推近 ${r2(moved)} 米`, c.lens !== lens0 && `焦段换成 ${c.lens}mm`].filter(Boolean).join("，") || "镜头对准产品中心";
+  const note = [moved > 0 && `机位往产品推近 ${r2(moved)} 米`, c.lens !== lens0 && `焦段换成 ${c.lens}mm`].filter(Boolean).join("，") || aim;
   return { cam: c, note };
 }
 

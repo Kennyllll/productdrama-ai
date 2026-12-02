@@ -122,3 +122,20 @@ test("特写只拍到产品的一部分（中心在画面里）：不报「产�
   assert.ok(out.includes("产品被画面裁掉了"));
   assert.ok(!camProblems(c, scene({ close: true })).some((p) => p.msg === "产品被画面裁掉了"));
 });
+
+test("自动放大不把画面里的人裁出去（TC003 #5：Emily 蹲在车旁，放大后只剩手和腿）", () => {
+  const s: CamScene = { bike: [0, 0], bikeYaw: -154, len: 0.8, h: 0.6, items: [], people: [{ id: "e", name: "Emily", x: 0.76, y: 0, h: 1.66 }, { id: "l", name: "Leo", x: 0, y: 0, h: 0.95 }] };
+  const c = { camPos: [-0.18, -1.08, 1.5] as [number, number, number], lookAt: [0, 0, 0.26] as [number, number, number], lens: 28 };
+  const seen = (cam: typeof c, z: number) => {
+    const q = project(cam, [0.76, 0, z]);
+    return !!q && Math.abs(q[0]) <= 1 && Math.abs(q[1]) <= 1;
+  };
+  assert.ok(seen(c, 1.66 * 0.5));
+  const r = fitProduct(c, s);
+  if (r) {
+    assert.ok(seen(r.cam, 1.66 * 0.5));
+    assert.ok(inside(s, r.cam));
+  }
+  // 特写本来就只拍手和产品：照旧可以把人裁掉
+  assert.ok(fitProduct(c, { ...s, close: true }));
+});
