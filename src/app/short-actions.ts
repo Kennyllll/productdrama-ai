@@ -1185,6 +1185,7 @@ const stillOf = async (v: ShortVideo, shot: ShortShot) => {
  */
 /** 和本镜产品朝向最接近的真实产品照（按上传时标的角度），让出图照着实物画零件 */
 const MIRROR_TXT = "This photo is the product's other side flipped left-to-right (both sides are built the same): copy its shapes only; any lettering on it reads backwards, so write the logo normally as on the logo close-up.";
+const NO_EXTRA = "Add nothing to the product that is not in its real photos: no extra badges, emblems, reflectors, lights, stickers or text; surfaces that are plain in the photos stay plain.";
 const mirrorFile = (f: string) => path.join(path.dirname(f), `mirror-${path.basename(f)}`);
 
 /** 有角度的实物照；产品左右一样时，左/右面的照片再翻转一份当另一面 */
@@ -1262,8 +1263,8 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
     if (ph)
       out.push({
         text: exact
-          ? `is a real photo of the product: copy its colors, materials, logo and stickers; its shape matches the exact 3D render above. ${ph.note}`
-          : `is a real photo of the product: draw every part exactly like it. ${ph.note} The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes`,
+          ? `is a real photo of the product: copy its colors, materials, logo and stickers; its shape matches the exact 3D render above. ${NO_EXTRA} ${ph.note}`
+          : `is a real photo of the product: draw every part exactly like it. ${NO_EXTRA} ${ph.note} The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes`,
         file: async () => ph.file,
       });
     // 照片模型：再发两张细节实物照，盯住最容易画错的立管弯和靠背孔

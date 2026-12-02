@@ -120,3 +120,10 @@ test("左右一样的产品：左侧照翻转当右侧照，补上缺的那一�
   assert.equal(missingSidePhoto(at(0.8, 0.8), withMirror), null);
   assert.equal(nearestPhoto(at(1, -0.1), withMirror.map((angle) => ({ angle })))?.angle, "右侧");
 });
+
+test("产品照提示词写明不许加照片里没有的标志、贴纸、字（出图曾在前筐上编出一个徽标）", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync("src/app/short-actions.ts", "utf8");
+  assert.match(src, /no extra badges, emblems, reflectors, lights, stickers or text/);
+  assert.equal(src.match(/draw every part exactly like it\. \$\{NO_EXTRA\}|its shape matches the exact 3D render above\. \$\{NO_EXTRA\}/g)?.length, 2);
+});
