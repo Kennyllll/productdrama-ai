@@ -1206,11 +1206,11 @@ async function ensureMirrors(projectId: string) {
     if (!p.mirrored && mirrorAngle(p.angle) && !fs.existsSync(mirrorFile(p.file))) await sharp(p.file).flop().toFile(mirrorFile(p.file));
 }
 
-function sameSidePhoto(v: ShortVideo, s: ShortShot): { file: string; note: string } | null {
+function sameSidePhoto(v: ShortVideo, s: ShortShot): { file: string; note: string; mirrored?: boolean } | null {
   const pv = s.layout?.bike ? productView(s.layout) : null;
   if (!pv) return null;
   const a = nearestPhoto(pv, sidePhotos(v.projectId));
-  return a ? { file: a.file, note: `${photoFacingNote(pv, a.angle)}${a.mirrored ? ` ${MIRROR_TXT}` : ""}` } : null;
+  return a ? { file: a.file, mirrored: a.mirrored, note: `${photoFacingNote(pv, a.angle)}${a.mirrored ? ` ${MIRROR_TXT}` : ""}` } : null;
 }
 
 /** 画面里每个人都绑了家人、都有带衣服的定妆照 */
@@ -1273,7 +1273,8 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       const pv = s.layout?.bike ? productView(s.layout) : null;
       const side = sidePhotos(v.projectId).find((a) => /side|侧/i.test(a.angle) && (!pv || photoUsable(pv, a.angle)));
       const seat = photos.find((a) => /seat|座/i.test(a.angle));
-      if (side && side.file !== ph?.file) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), file: async () => side.file });
+      // 这一面已有真实照片：不再发翻转图（翻转图上的字是反的，出图会照抄成镜像字标）
+      if (side && side.file !== ph?.file && !(side.mirrored && ph && !ph.mirrored)) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), file: async () => side.file });
       if (seat) out.push({ text: "is a real seat close-up: copy the backrest and its hole", file: async () => assetPath(seat) });
     }
   }
