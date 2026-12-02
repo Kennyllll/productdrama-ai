@@ -287,14 +287,31 @@ export function photoFacingNote(pv: NonNullable<ReturnType<typeof productView>>,
 /** 镜头朝另一边拍、每个人都有带衣服的定妆照：不发上一镜画面（出图会照抄它的远近、眼神和车头朝向） */
 export const keepPrevFrame = (turned: boolean, castCovered: boolean) => !(turned && castCovered);
 
-/** 3D 页打开时要不要把车头转向镜头：骑车的人写了表情、镜头在车后面，且机位栏没写从后面拍 */
-export function turnToFace(view: ReturnType<typeof productView>, backCam: boolean, figs: { onProduct: boolean; action?: string }[]): boolean {
-  return !backCam && (view?.kind === "rear" || view?.kind === "rear34") && figs.some((f) => f.onProduct && FACE_RE.test(f.action ?? ""));
+/** 骑车的人写了表情 / 回头，镜头却在车后面拍不到脸（出图 AI 会自己把车转过来，车头就反了）。
+ * 机位栏没写从后面拍：把车头转向镜头（turn）；写了从后面拍：车不动，机位挪到车的侧面（side） */
+export function faceFix(view: ReturnType<typeof productView>, backCam: boolean, figs: { onProduct: boolean; action?: string }[]): "turn" | "side" | null {
+  if (!(view?.kind === "rear" || view?.kind === "rear34") || !figs.some((f) => f.onProduct && FACE_RE.test(f.action ?? ""))) return null;
+  return backCam ? "side" : "turn";
+}
+
+/** 机位绕车转到侧面稍偏后（离车头 100°，同一侧）：还是「从后面跟拍」的感觉，回头的脸拍得到。距离、高度不变 */
+export function sideCam(l: SetLayout, deg = 100): Pick<SetLayout, "camPos" | "lookAt"> {
+  const [bx, by] = l.bike ?? [0, 0];
+  const y = ((l.bikeYaw ?? 0) * Math.PI) / 180;
+  const h = [-Math.sin(y), Math.cos(y)];
+  const r = [h[1], -h[0]];
+  const ux = l.camPos[0] - bx;
+  const uy = l.camPos[1] - by;
+  const dist = Math.hypot(ux, uy) || 1.6;
+  const sd = ux * r[0] + uy * r[1] < 0 ? -1 : 1;
+  const a = (deg * Math.PI) / 180;
+  const u = [h[0] * Math.cos(a) + sd * r[0] * Math.sin(a), h[1] * Math.cos(a) + sd * r[1] * Math.sin(a)];
+  return { camPos: [rd(bx + u[0] * dist), rd(by + u[1] * dist), l.camPos[2]], lookAt: [bx, by, l.lookAt[2]] };
 }
 
 /** 机位栏明确写了从后面拍 */
 export const BACK_CAM = /后方|背后|背面|侧后|车后|behind|from the back|rear/i;
-export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|开心|激动|眼睛一亮|grin|smil|laugh|cry|react|surpris|excit/i;
+export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|开心|激动|眼睛一亮|回头|grin|smil|laugh|cry|react|surpris|excit|glanc|look(?:s|ing)? back/i;
 
 /** 按分镜文字自动摆一个起始机位（之后用户在 3D 布景里拖） */
 const rd = (x: number) => Math.round(x * 100) / 100;
@@ -335,7 +352,9 @@ export function autoLayout(shot: { camera: string; description: string; operator
   const c = shot.camera;
   const camH = has(c, /低机位|低角度|地面|low angle|floor|蹲拍|蹲着拍/) ? 0.5 : has(c, /俯|top|high angle|overhead/) ? 2 : !op.custom ? poseOf(op.pose).camH : has(t, /pov|主观/) ? 1.4 : 1.1;
   // 相邻镜头换角度，避免直接切像跳帧（≥ 30°）
-  const az = ([-35, 25, -65, 50, -10, 75, -45, 15][index % 8] * Math.PI) / 180;
+  const az0 = [-35, 25, -65, 50, -10, 75, -45, 15][index % 8];
+  // 机位栏写了从后面拍、画面又要看脸（笑、回头）：放到车的侧面稍偏后，不从正后方拍背影
+  const az = ((has(c, BACK_CAM) && has(t, FACE_RE) ? Math.sign(az0) * 80 : az0) * Math.PI) / 180;
   // 运镜默认手持微晃；只认机位栏里明确写的运镜（画面里「推车」「拉着手」不算推拉镜头）
   const move: SetMove = has(c, /推近|推进|推镜|镜头推|push[- ]?in|dolly[- ]?in/) ? { kind: "push", amount: 0.5 } : has(c, /拉远|拉镜|镜头拉|pull[- ]?(?:back|out)|dolly[- ]?out/) ? { kind: "pull", amount: 0.5 } : has(c, /环绕|orbit/) ? { kind: "orbitR", amount: 0.5 } : has(c, /固定机位|三脚架|tripod|locked[- ]?off/) && !has(c, /手持/) ? { kind: "static", amount: 0 } : { kind: "handheld", amount: 0.3 };
   return {

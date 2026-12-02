@@ -80,3 +80,9 @@ test("Hook 摆位：蹲在车旁的大人离车中心至少 0.9 米，不和车�
   const f = l.figures!.find((x) => x.pose === "crouch")!;
   assert.ok(Math.hypot(f.dx, f.dy) >= 0.9 - 1e-6);
 });
+
+test("出图前自检：机位栏写了侧后方拍、骑车的人要露脸，照样拦下（出图会把车画反）", () => {
+  const layout = { lens: 50, camPos: [1.23, -1.03, 1.5], lookAt: [0, 0, 0.27], bike: [0, 0], bikeYaw: 0, figures: [{ id: "a2", kind: "child", pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0, h: 0.95, action: "Leo坐在座椅上自己蹬脚踏，笑出声，回头看了一眼 Ryan" }] } as never;
+  const c = promptConflicts({ layout, description: "", framePrompt: "", motionPrompt: "", camera: "中景，从侧后方拍，手持跟拍" }, KB002_RIG);
+  assert.ok(c.some((x) => x.fix === "3d" && /从后面拍不到脸/.test(x.msg)), JSON.stringify(c));
+});

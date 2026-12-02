@@ -1,7 +1,7 @@
 "use client";
 
 import { askConfirm } from "@/components/ConfirmHost";
-import { productView, turnToFace } from "@/lib/shorts-set";
+import { faceFix, productView, sideCam } from "@/lib/shorts-set";
 import type { CastOption } from "@/lib/families";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -1146,7 +1146,14 @@ export function StageEditor({
   // 骑车的人写了表情、镜头却在车后面只拍到后背：打开就把车头转向镜头（不保存，用户看一眼再点保存）
   useEffect(() => {
     if (ro || locked || !doc.bike) return;
-    if (!turnToFace(productView({ ...layout, bike: doc.bike, bikeYaw: doc.bikeYaw, camPos: camNow.camPos, lookAt: camNow.lookAt }), backCam, doc.figures)) return;
+    const at = { ...layout, bike: doc.bike, bikeYaw: doc.bikeYaw, camPos: camNow.camPos, lookAt: camNow.lookAt };
+    const fx = faceFix(productView(at), backCam, doc.figures);
+    if (fx === "side") {
+      onBrainCam?.({ ...sideCam(at), lens: camNow.lens });
+      setNote((n) => [n, "机位栏写了从后面拍，骑车的人却要露脸（笑、回头）：从后面拍不到脸，出图会把车画反。机位已挪到车的侧面稍偏后"].filter(Boolean).join("；"));
+      return;
+    }
+    if (fx !== "turn") return;
     commit((d) => ({ ...d, bikeYaw: Math.round(wrap(d.bikeYaw + 180)) }));
     setNote((n) => [n, "骑车的人写了表情，镜头在车后面拍不到脸：车头已转向镜头"].filter(Boolean).join("；"));
     // eslint-disable-next-line react-hooks/exhaustive-deps

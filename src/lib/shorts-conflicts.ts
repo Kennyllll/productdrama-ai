@@ -33,10 +33,18 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     if (m) out.push({ msg: `「运动提示词」写了「${m[0]}」，可首帧里人已经坐在车上：视频开头会跳回没坐上的样子`, fix: "text", field: "motionPrompt" });
   }
   const view = l.bike ? productView(l)?.kind : undefined;
-  // 机位栏自己写了从后面拍（回头看、侧脸也算看得到）：不当问题
-  if ((view === "rear" || view === "rear34") && !BACK_CAM.test(s.camera ?? "")) {
+  // 从后面拍不到脸：出图 AI 会自己把车转过来让脸朝镜头，车头就和 3D 反了。机位栏写了从后面拍也一样拦
+  if (view === "rear" || view === "rear34") {
     const k = figs.findIndex((f) => f.onProduct && FACE_RE.test(`${neg(f.action ?? "")} ${neg(s.description ?? "")}`));
-    if (k >= 0) out.push({ msg: `人偶${k + 1}写了表情（${(`${figs[k].action ?? ""} ${s.description ?? ""}`.match(FACE_RE) ?? [""])[0]}），镜头却在车后面，只拍到后背：把车头转向镜头`, fix: "3d", fig: figs[k].id });
+    const w = (`${figs[k]?.action ?? ""} ${s.description ?? ""}`.match(FACE_RE) ?? [""])[0];
+    if (k >= 0)
+      out.push({
+        msg: BACK_CAM.test(s.camera ?? "")
+          ? `机位栏写了从后面拍，人偶${k + 1}却写了「${w}」：从后面拍不到脸，出图会把车转过来、车头画反。打开 3D 页会把机位挪到车的侧面`
+          : `人偶${k + 1}写了表情（${w}），镜头却在车后面，只拍到后背：把车头转向镜头`,
+        fix: "3d",
+        fig: figs[k].id,
+      });
   }
   figs.forEach((f, k) => {
     const who = `人偶${k + 1}·${f.kind === "adult" ? "大人" : "小孩"}`;

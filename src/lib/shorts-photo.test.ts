@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoLayout, keepPrevFrame, nearestPhoto, photoFacingNote, productView, sideUnknown, turnToFace } from "./shorts-set";
+import { autoLayout, faceFix, keepPrevFrame, nearestPhoto, photoFacingNote, productView, sideCam, sideUnknown } from "./shorts-set";
 import type { SetLayout } from "./production-repo";
 
 const photos = ["00-hero", "01-45deg", "02-side", "03-back", "04-seat", "07-rear-basket", "左侧", "背面", "左前 45°"].map((angle) => ({ angle }));
@@ -50,12 +50,26 @@ test("镜头朝另一边、每个人都有定妆照：不发上一镜画面", ()
   assert.equal(keepPrevFrame(false, true), true);
 });
 
-test("机位栏写了侧后方拍：骑车的人写了表情也不自动把车头转向镜头", () => {
+test("从后面拍不到脸：机位栏写了从后面拍就把机位挪到侧面，没写就转车头", () => {
   const pv = productView(shot4);
   const figs = [{ onProduct: true, action: "Leo坐在座椅上自己蹬脚踏，笑出声，回头看了一眼 Ryan" }];
-  assert.equal(turnToFace(pv, true, figs), false);
-  assert.equal(turnToFace(pv, false, figs), true);
-  assert.equal(turnToFace(pv, false, [{ onProduct: true, action: "Leo坐在座椅上蹬脚踏" }]), false);
+  assert.equal(faceFix(pv, true, figs), "side");
+  assert.equal(faceFix(pv, false, figs), "turn");
+  assert.equal(faceFix(pv, true, [{ onProduct: true, action: "Leo回头看了一眼 Ryan" }]), "side");
+  assert.equal(faceFix(pv, true, [{ onProduct: true, action: "Leo坐在座椅上蹬脚踏" }]), null);
+  const moved = productView({ ...shot4, ...sideCam(shot4) })!;
+  assert.equal(moved.kind, "side");
+  assert.equal(moved.lr, "right");
+  assert.equal(faceFix(moved, true, figs), null);
+  assert.ok(Math.abs(Math.hypot(...sideCam(shot4).camPos.slice(0, 2) as [number, number]) - Math.hypot(1.23, 1.03)) < 0.02);
+});
+
+test("一键摆好：机位栏写侧后方、画面要看脸，机位放在车的侧面", () => {
+  for (const i of [0, 1, 2, 3]) {
+    const l = autoLayout({ camera: "中景，从侧后方拍，手持跟拍", description: "Leo 坐在座椅上蹬脚踏，笑出声，回头看了一眼 Ryan" }, i);
+    assert.equal(productView(l)?.kind, "side");
+  }
+  assert.equal(productView(autoLayout({ camera: "中景，从侧后方拍", description: "Leo 骑车往前走" }, 0))?.kind, "rear34");
 });
 
 test("默认运镜是手持微晃；「推三轮车」不算推镜头", () => {
