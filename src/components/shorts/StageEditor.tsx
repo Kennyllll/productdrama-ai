@@ -112,11 +112,14 @@ export function StageEditor({
   noProduct = false,
   fresh = false,
   closeUp = false,
+  backCam = false,
 }: {
   /** 分镜写了「无产品」（比如结尾 Logo）：不查产品大小 */
   noProduct?: boolean;
   fresh?: boolean;
   closeUp?: boolean;
+  /** 机位栏写了从后面 / 侧后方拍：不自动把车头转向镜头 */
+  backCam?: boolean;
   /** 产品长（米）：3D 页检查产品有没有完整入画 */
   productLen?: number;
   /** 三栏 3D 页：场景列表、属性栏渲染到页面左右两栏 */
@@ -1142,7 +1145,7 @@ export function StageEditor({
   }, [propHit, shotCode]);
   // 骑车的人写了表情、镜头却在车后面只拍到后背：打开就把车头转向镜头（不保存，用户看一眼再点保存）
   useEffect(() => {
-    if (ro || locked || !doc.bike) return;
+    if (ro || locked || !doc.bike || backCam) return;
     const v = productView({ ...layout, bike: doc.bike, bikeYaw: doc.bikeYaw, camPos: camNow.camPos, lookAt: camNow.lookAt });
     if (!(v?.kind === "rear" || v?.kind === "rear34") || !doc.figures.some((f) => f.onProduct && FACE_RE.test(f.action ?? ""))) return;
     commit((d) => ({ ...d, bikeYaw: Math.round(wrap(d.bikeYaw + 180)) }));

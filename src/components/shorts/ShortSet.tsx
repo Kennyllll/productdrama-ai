@@ -32,6 +32,8 @@ export interface StageProps {
   fresh?: boolean;
   /** 分镜写的是特写 / 近景 */
   closeUp?: boolean;
+  /** 机位栏写了从后面 / 侧后方拍 */
+  backCam?: boolean;
   /** 场地和文字对不上（服务端算好） */
   sceneWarn?: string;
 }
@@ -344,6 +346,7 @@ export function ShortSet({
               noProduct={st.noProduct}
               fresh={st.fresh}
               closeUp={st.closeUp}
+              backCam={st.backCam}
               glbUrl={glbUrl}
               modelId={modelId}
               rig={rig}
