@@ -641,8 +641,8 @@ export function ShortStudio({
             }
             className="w-full min-w-0 bg-transparent text-2xl font-semibold text-white outline-none"
           />
-          <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-300">
-            <span className="font-medium text-amber-300">你来定</span>
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-neutral-100">
+            <span className="font-semibold text-amber-300">你来定</span>
             <span>剧情</span>
             <select
               value={v.templateId}
@@ -1584,14 +1584,15 @@ export function ShortStudio({
                   </details>
                 </div>
                 {saved?.layout ? (
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-neutral-300">
-                    <span className="font-medium text-amber-300">你来定</span>
+                  <div className="mt-3 space-y-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-neutral-100">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="font-semibold text-amber-300">你来定</span>
                     <span>镜头：{/特写|近景|中景|全景|远景/.exec(s.camera)?.[0] ?? "中景"}</span>
                     <span>运镜</span>
                     {s.layout ? (
 <div className="contents">
                         <select
-                          className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
+                          className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm text-neutral-100"
                           value={s.layout.move?.kind ?? "static"}
                           disabled={busy}
                           onChange={(e) => act(() => setShotMoveAction(v.id, s.id, e.target.value, s.layout?.move?.amount || 0.5), "运镜已保存")}
@@ -1604,7 +1605,7 @@ export function ShortStudio({
                         </select>
                         {s.layout.move && s.layout.move.kind !== "static" ? (
                           <select
-                            className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
+                            className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm text-neutral-100"
                             value={s.layout.move.amount > 0.66 ? "0.85" : s.layout.move.amount > 0.33 ? "0.5" : "0.25"}
                             disabled={busy}
                             onChange={(e) => act(() => setShotMoveAction(v.id, s.id, s.layout?.move?.kind ?? "static", Number(e.target.value)), "运镜已保存")}
@@ -1616,11 +1617,29 @@ export function ShortStudio({
                         ) : null}
                       </div>
                     ) : null}
-                    {figuresOf(saved.layout).filter((f) => f.action).map((f) => (
-                      <a key={f.id} href={`/projects/${v.projectId}/shorts/${v.id}/set?shot=${s.id}&fig=${f.id}`} className={`${btn} max-w-56 truncate`} title={f.action}>
-                        动作：{f.action}
-                      </a>
-                    ))}
+                    <span>时长：{s.useSeconds} 秒</span>
+                  </div>
+                  {s.description ? (
+                    <p className="whitespace-pre-wrap break-words leading-relaxed">
+                      <span className="text-neutral-400">画面：</span>
+                      {s.description}
+                    </p>
+                  ) : null}
+                  {figuresOf(saved.layout).filter((f) => f.action).length ? (
+                    <ul className="space-y-1">
+                      {figuresOf(saved.layout).filter((f) => f.action).map((f) => (
+                        <li key={f.id} className="flex items-start gap-2 leading-relaxed">
+                          <span className="shrink-0 font-medium text-amber-200">
+                            {cast.find((m) => m.id === f.memberId)?.name ?? (f.kind === "adult" ? "大人" : "小孩")}：
+                          </span>
+                          <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{f.action}</span>
+                          <a href={`/projects/${v.projectId}/shorts/${v.id}/set?shot=${s.id}&fig=${f.id}`} className="shrink-0 text-xs text-amber-300 hover:underline">
+                            改
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                   </div>
                 ) : null}
                 <details className="mt-2 rounded-md border border-white/10 p-2" open={dirty || undefined}>
