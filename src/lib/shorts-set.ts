@@ -232,35 +232,66 @@ export function photoAngle(label: string): { deg: number; lr?: "left" | "right" 
   return deg === null ? null : { deg, lr };
 }
 
-/** 挑和这一镜拍车角度最接近的产品照；左右写明且相反的往后排 */
+/** 侧面 / 45° 照没写拍的是左边还是右边 */
+export function sideUnknown(label: string): boolean {
+  const a = photoAngle(label);
+  return !!a && a.deg % 180 !== 0 && !a.lr;
+}
+
+/** 挑和这一镜拍车角度最接近的产品照；左右写明且相反的往后排。
+ * 看得到车侧面的镜头不用没写左右的侧面 / 45° 照：它可能拍的是另一边，出图会照着把车头画反 */
 export function nearestPhoto<T extends { angle: string }>(pv: { deg: number; lr: "left" | "right" }, photos: T[]): T | null {
   let best: T | null = null;
   let score = Infinity;
+  const sidedView = pv.deg > 22.5 && pv.deg < 157.5;
   for (const p of photos) {
     const a = photoAngle(p.angle);
     if (!a) continue;
+    if (sidedView && sideUnknown(p.angle)) continue;
     const d = Math.abs(pv.deg - a.deg) + (a.deg % 180 === 0 ? 0 : a.lr === pv.lr ? 0 : a.lr ? 40 : 5);
     if (d < score) [best, score] = [p, d];
   }
   return best;
 }
 
-export function facingText(l: SetLayout): string {
-  const pv = productView(l);
-  if (!pv) return "";
+function viewPhrase(pv: NonNullable<ReturnType<typeof productView>>): string {
   const lr = pv.lr;
-  const view = {
+  return {
     head: "head-on, its front end facing the camera",
     front34: `front three-quarter view, its front end pointing toward the camera and to frame ${lr}`,
     side: `pure side profile, its front end pointing to frame ${lr}, showing its ${lr} side`,
     rear34: `rear three-quarter view, its front end pointing away from the camera and to frame ${lr}`,
     rear: "seen from behind, its front end pointing away from the camera",
   }[pv.kind];
+}
+
+export function facingText(l: SetLayout): string {
+  const pv = productView(l);
+  if (!pv) return "";
+  const view = viewPhrase(pv);
   return `Product orientation (exactly as in the 3D blocking, never mirrored or turned): ${view}.`;
 }
 
 const has = (s: string, re: RegExp) => re.test(s.toLowerCase());
 /** 写了表情 / 反应的镜头：要拍到脸，车头（骑车人的脸）得朝着镜头 */
+/** 发实物照时写明它拍的是哪一面、这一镜车头朝哪：只照零件，不照朝向 */
+export function photoFacingNote(pv: NonNullable<ReturnType<typeof productView>>, label: string): string {
+  const a = photoAngle(label);
+  if (!a) return "";
+  const s = a.lr ? `${a.lr} ` : "";
+  const what = a.deg === 0 ? "front" : a.deg === 180 ? "back" : a.deg === 90 ? `${s}side` : a.deg === 45 ? `front ${s}three-quarter view` : `rear ${s}three-quarter view`;
+  const other = a.deg % 180 !== 0 && a.lr && a.lr !== pv.lr && pv.deg > 22.5 && pv.deg < 157.5;
+  return `This photo shows the product's ${what}${other ? ", the opposite side from this shot" : ""}: copy only its parts, colors and logo, never which way it faces. In this shot the product is ${viewPhrase(pv)}.`;
+}
+
+/** 镜头朝另一边拍、每个人都有带衣服的定妆照：不发上一镜画面（出图会照抄它的远近、眼神和车头朝向） */
+export const keepPrevFrame = (turned: boolean, castCovered: boolean) => !(turned && castCovered);
+
+/** 3D 页打开时要不要把车头转向镜头：骑车的人写了表情、镜头在车后面，且机位栏没写从后面拍 */
+export function turnToFace(view: ReturnType<typeof productView>, backCam: boolean, figs: { onProduct: boolean; action?: string }[]): boolean {
+  return !backCam && (view?.kind === "rear" || view?.kind === "rear34") && figs.some((f) => f.onProduct && FACE_RE.test(f.action ?? ""));
+}
+
 /** 机位栏明确写了从后面拍 */
 export const BACK_CAM = /后方|背后|背面|侧后|车后|behind|from the back|rear/i;
 export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|开心|激动|眼睛一亮|grin|smil|laugh|cry|react|surpris|excit/i;

@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KB002_RIG, type FigureSpec } from "@/lib/figures";
+import { estimateRig, KB002_RIG, type FigureSpec } from "@/lib/figures";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { handContacts } from "@/lib/shorts-blocking";
-import { attachCarried, carryBlock, carryHand, castTextIssues, freeSpot, isStructure, isUpright, itemAt, itemLabel, needsHolder, normalizeStage, relSpot, rideBlock, roomBox, stageRuleIssues, stageTextNotes, wallBetween, type StagePose } from "@/lib/stage-rules";
+import { attachCarried, carryBlock, carryHand, castTextIssues, freeSpot, isStructure, isUpright, itemAt, itemLabel, needsHolder, needsPusher, normalizeStage, relSpot, rideBlock, roomBox, stageRuleIssues, stageTextNotes, wallBetween, type StagePose } from "@/lib/stage-rules";
 
 const fig = (o: Partial<FigureSpec> = {}): FigureSpec => ({ id: "f1", kind: "child", pose: "stand", onProduct: false, dx: 1, dy: 0, yaw: 0, ...o });
 const doc = (figures: FigureSpec[], o: Partial<StagePose> = {}): StagePose => ({ figures, bike: [0, 0], bikeYaw: 0, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, ...o });
@@ -154,4 +154,19 @@ test("换场地后人站进沙发里：自动挪到空地", () => {
   assert.ok(notes.some((x) => x.includes("家具")), notes.join(" | "));
   const f = n.figures[0];
   assert.ok(Math.abs(f.dx - 1) > 0.6 + 0.25 || Math.abs(f.dy) > 0.4 + 0.25, `${f.dx},${f.dy}`);
+});
+
+test("动作写了从后面推三轮车：人站到车后面、双手扶靠背；推人不算", () => {
+  const rig = estimateRig(0.8, 0.5, 0.6, "tricycle");
+  const d = doc([fig({ id: "r", kind: "adult", pose: "hold", dx: 0.29, dy: 0.5, yaw: -150, h: 1.83, action: "Ryan在后方轻轻推三轮车" }), fig({ id: "l", onProduct: true, pose: "ride", action: "Leo坐在座椅上蹬脚踏" })]);
+  const { doc: n, notes } = normalizeStage(d, rig);
+  const r = n.figures[0];
+  assert.ok(r.dy < -0.4 && Math.abs(r.dx) < 0.05, JSON.stringify(r));
+  assert.equal(r.yaw, 0);
+  assert.ok(r.custom?.handL && r.custom.handR);
+  assert.ok(Math.abs(r.custom!.handL![1] - (rig.seatY + 0.15)) < 0.01);
+  assert.ok(r.custom!.handL![2] > 0.3 && r.custom!.handL![2] < 0.7, JSON.stringify(r.custom));
+  assert.match(notes.join(), /推车：已站到车后面/);
+  assert.deepEqual(normalizeStage(n, rig).notes, []);
+  assert.equal(needsPusher(doc([fig({ kind: "adult", action: "Emily 蹲在 Leo 旁边，轻轻推了他一下" })])).length, 0);
 });

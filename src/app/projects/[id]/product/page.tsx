@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { sideUnknown } from "@/lib/shorts-set";
 import { ProductBibleEditor } from "@/components/workbench/ProductBibleEditor";
 import { LocalProductWorkbench, type TodoItem } from "@/components/workbench/LocalProductWorkbench";
 import { loadKit } from "@/lib/product-kit";
@@ -26,6 +27,8 @@ async function LocalProductPage({ id }: { id: string }) {
   const reviewing = kit.models.filter((m) => m.colorId === null && m.status === "review").length;
   const pending = product.bible.filter((f) => f.needsConfirmation).length;
   const photoWarnings = await photoWarningsFor(assets.filter((a) => a.kind === "white_photo" || a.kind === "product_photo" || a.kind === "color_photo").map((a) => ({ id: a.id, file: assetPath(a) })));
+  // 侧面 / 45° 的细节照没写左右：出图时不当同角度照用（可能是另一边，车头会画反）
+  for (const x of assets) if (x.kind === "product_photo" && sideUnknown(x.angle)) photoWarnings[x.id] = [...(photoWarnings[x.id] ?? []), "没写拍的是左边还是右边：出图时只看零件，不当同角度照用。要当同角度照，请放进上面的角度照格子"];
   const todo: TodoItem[] = [];
   if (!product.name.trim()) todo.push({ step: 1, text: "产品名称" });
   if (!product.sellingPoints.length) todo.push({ step: 1, text: "卖点" });

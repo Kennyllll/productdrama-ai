@@ -249,6 +249,36 @@ export function holdUpright(d: StagePose, rig: ProductRig, members: Pick<CastOpt
   return { doc: { ...d, figures: d.figures.map((f) => (f.id === who.id ? holder : f)) }, note: `平衡车立着没人骑会倒：已让${figName(d.figures, who, members)}扶住车把` };
 }
 
+/** 动作写了推车（不是推人）：人站到车后面、双手扶靠背推 */
+export const PUSH_RE = /推(?:着|动)?(?:三轮车|自行车|平衡车|小车|车|产品|座椅|靠背)|(?:后方|后面|背后)(?:轻轻|慢慢)?地?推/;
+/** 写了推车、手还没放到车上的人（拖过手的不动） */
+export const needsPusher = (d: Pick<StagePose, "figures" | "bike">) => (d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && !f.custom?.handL && PUSH_RE.test(f.action ?? "")) : []);
+
+export function pushFromBehind(d: StagePose, f: FigureSpec, rig: ProductRig): FigureSpec {
+  const y = rad(d.bikeYaw);
+  const head = [-Math.sin(y), Math.cos(y)];
+  const lat = [head[1], -head[0]];
+  const [bx, by] = d.bike ?? [0, 0];
+  const back = rig.seatBack + 0.08;
+  const dist = back + (f.kind === "adult" ? 0.5 : 0.35);
+  const P = [bx - head[0] * dist, by - head[1] * dist];
+  const yaw = r3(wrap(-d.bikeYaw));
+  const th = Math.PI - rad(yaw);
+  const hy = rig.seatY + 0.15;
+  const local = (sx: number): P3 => {
+    const hx = bx - head[0] * back + lat[0] * sx;
+    const hm = by - head[1] * back + lat[1] * sx;
+    const ox = hx - P[0];
+    const oz = -hm + P[1];
+    return [r3(ox * Math.cos(th) - oz * Math.sin(th)), r3(hy), r3(ox * Math.sin(th) + oz * Math.cos(th))];
+  };
+  const a = local(0.1);
+  const b = local(-0.1);
+  const base = presetPose(f.kind, f.kind === "adult" && hy < 0.8 ? "crouch" : "hold", rideOf(rig), f.h);
+  const [L, R] = a[0] >= b[0] ? [a, b] : [b, a];
+  return { ...f, pose: "hold", dx: r3(P[0] - bx), dy: r3(P[1] - by), yaw, custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, handL: L, handR: R } };
+}
+
 /**
  * 每次改完摆位都过一遍：有人拿车 → 车挂到手上；车不是立着的 → 骑车的人自动下车（站到车旁）；
  * 多人骑 → 只留第一个。返回新的摆位和要告诉用户的话（显示在刚点的按钮旁边）。
@@ -274,6 +304,11 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
     }
     out = { ...out, figures: figs };
     notes.push(`${why}：${extra.map((f) => figName(d.figures, f, members)).join("、")}已下车，站到车旁边`);
+  }
+  const pushers = needsPusher(out);
+  if (pushers.length) {
+    out = { ...out, figures: out.figures.map((f) => (pushers.includes(f) ? pushFromBehind(out, f, rig) : f)) };
+    notes.push(`${pushers.map((f) => figName(d.figures, f, members)).join("、")}写了推车：已站到车后面，双手扶住靠背`);
   }
   if (needsHolder(out, rig)) {
     const h = holdUpright(out, rig, members);

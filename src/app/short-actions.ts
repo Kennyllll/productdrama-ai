@@ -57,7 +57,7 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, layoutText, moveText, nearestPhoto, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
+import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, moveText, nearestPhoto, photoFacingNote, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
 import { findTheme, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -1183,12 +1183,19 @@ const stillOf = async (v: ShortVideo, shot: ShortShot) => {
  * 同一家人换场地：该家庭最后一个已采用镜头（只看人）；新场地有空场景参考图就用它；另一个家庭不带旧演员。
  */
 /** 和本镜产品朝向最接近的真实产品照（按上传时标的角度），让出图照着实物画零件 */
-function sameSidePhoto(v: ShortVideo, s: ShortShot): string | null {
+function sameSidePhoto(v: ShortVideo, s: ShortShot): { file: string; note: string } | null {
   const pv = s.layout?.bike ? productView(s.layout) : null;
   if (!pv) return null;
   const photos = listAssets(v.projectId).filter((a) => (a.kind === "product_photo" || a.kind === "white_photo") && a.angle && fs.existsSync(assetPath(a)));
   const a = nearestPhoto(pv, photos);
-  return a ? assetPath(a) : null;
+  return a ? { file: assetPath(a), note: photoFacingNote(pv, a.angle) } : null;
+}
+
+/** 画面里每个人都绑了家人、都有带衣服的定妆照 */
+function castCovered(v: ShortVideo, s: ShortShot): boolean {
+  const figs = s.layout ? figuresOf(s.layout) : [];
+  const ps = castPortraits(v, s);
+  return figs.length > 0 && figs.length <= 4 && figs.every((f) => f.memberId) && ps.length === figs.length && ps.every((p) => p.text.includes("Same clothes too"));
 }
 
 function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
@@ -1234,16 +1241,16 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
     if (ph)
       out.push({
         text: exact
-          ? "is a real photo of the product from about this side: copy its colors, materials, logo and stickers; its shape matches the exact 3D render above"
-          : "is a real photo of the product from about this side: draw every part exactly like it. The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes",
-        file: async () => ph,
+          ? `is a real photo of the product: copy its colors, materials, logo and stickers; its shape matches the exact 3D render above. ${ph.note}`
+          : `is a real photo of the product: draw every part exactly like it. ${ph.note} The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes`,
+        file: async () => ph.file,
       });
     // 照片模型：再发两张细节实物照，盯住最容易画错的立管弯和靠背孔
     if (!exact) {
       const photos = listAssets(v.projectId).filter((a) => a.kind === "product_photo" && fs.existsSync(assetPath(a)));
       const side = photos.find((a) => /side|侧/i.test(a.angle));
       const seat = photos.find((a) => /seat|座/i.test(a.angle));
-      if (side && assetPath(side) !== ph) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post", file: async () => assetPath(side) });
+      if (side && assetPath(side) !== ph?.file) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1", file: async () => assetPath(side) });
       if (seat) out.push({ text: "is a real seat close-up: copy the backrest and its hole", file: async () => assetPath(seat) });
     }
   }
@@ -1267,7 +1274,10 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       },
     });
   };
-  if (place && people && place === people) {
+  // 镜头朝另一边拍、每个人都有带衣服的定妆照：上一镜画面不发（出图会照抄它的远近、眼神和车头朝向）
+  const covered = castCovered(v, s);
+  if (place && people && place === people && !keepPrevFrame(turned(place), covered)) sceneRef();
+  else if (place && people && place === people) {
     if (turned(place)) sceneRef();
     out.push({
       text: `is the last frame of ${place === done[done.length - 1] ? "the previous shot" : "an earlier shot"} in this video: keep only how its people look (faces, hair, wardrobe), ${turned(place) ? "decor style and light; this camera faces another way, so the background follows Image 1 and the location text" : "home, decor and light"}. Ignore its product (it may be drawn wrong): draw the product only from the real photos. Do not copy its framing: who is in frame, where they stand, the camera angle and distance, product size and the way the product faces all follow Image 1 and the shot text. Anyone in that frame who is not in Image 1 stays out of this picture. A new moment, not a copy.`,
@@ -1280,7 +1290,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
         file: () => stillOf(v, place),
       });
     if (!place || turned(place)) sceneRef();
-    if (people)
+    if (people && keepPrevFrame(true, covered))
       out.push({
         text: "is a frame from an earlier shot with the same family in a different place. Use it only for the people: same faces, age, hair and wardrobe. Ignore the product in that frame (it may be drawn wrong): draw it only from the real product photos. Ignore its room and background: this shot is in a different location.",
         file: () => stillOf(v, people),
@@ -1333,7 +1343,7 @@ async function checkRefs(v: ShortVideo, s: ShortShot): Promise<{ productRefs: Bu
   const pick = (re: RegExp) => photos.find((a) => re.test(a.angle));
   const same = sameSidePhoto(v, s);
   const named: [string | null | undefined, string][] = [
-    [same, "same side as the still"],
+    [same?.file, "closest view to the still (check parts, not which way it faces)"],
     [pick(/45|hero|前/i) && assetPath(pick(/45|hero|前/i)!), "front three-quarter view"],
     [pick(/side|侧/i) && assetPath(pick(/side|侧/i)!), "side view"],
     [pick(/seat|座/i) && assetPath(pick(/seat|座/i)!), "seat close-up"],
@@ -1645,7 +1655,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), true),
     s.hook?.selfie ? "" : "Nobody looks into the lens: each person's eyes are on the product, their hands or another person.",
     s.productNote.trim()
-      ? `Product: ${p?.name || "the product"} — use the product reference photos: keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "structure")?.value.trim() || p?.bible.find((f) => f.key === "geometry")?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
+      ? `Product: ${p?.name || "the product"} — use the product reference photos for its parts (which way it faces comes only from the 3D blocking): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "structure")?.value.trim() || p?.bible.find((f) => f.key === "geometry")?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
       : "",
     colorText(v),
     needsComposite(s.compositeNote) ? "Any screen, projection or printed graphic on the product is left plain/blank; it will be composited later." : "",

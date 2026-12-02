@@ -1,7 +1,7 @@
 "use client";
 
 import { askConfirm } from "@/components/ConfirmHost";
-import { FACE_RE, productView } from "@/lib/shorts-set";
+import { productView, turnToFace } from "@/lib/shorts-set";
 import type { CastOption } from "@/lib/families";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -16,7 +16,7 @@ import { camProblems, checkCam, fitProduct, dodgeProps } from "@/lib/brain-camer
 import { awayFromCam, clearOfProduct } from "@/lib/auto-cast";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
-import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, needsHolder, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
+import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, needsHolder, needsPusher, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
 import { estimateRig, figuresOf, FIGURE_POSES, isCarry, JOINTS, KB002_RIG, RIG_KEYS, rideOf, rigFrom, rigLocal, type FigureKind, type FigureSpec, type JointId, type P3, type ProductRig, type RigKey } from "@/lib/figures";
 import type { SetLayout } from "@/lib/production-repo";
 import { activeItems, ITEM_TYPES, newItem, type SceneItem } from "@/lib/shorts-scenes";
@@ -1091,7 +1091,7 @@ export function StageEditor({
   // 打开就查：旧摆位里人撞进产品 / 叠在一起，自动挪开（不保存，用户看一眼再点保存）；后台自动存构图时不动
   useEffect(() => {
     if (ro || locked || noProduct || !docRef.current.bike) return;
-    if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length || needsHolder(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG)) commit((x) => x);
+    if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length || needsHolder(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG) || needsPusher(docRef.current).length) commit((x) => x);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shotCode]);
   const problems = useMemo(() => (ro ? [] : camProblems({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene)), [ro, camNow.camPos, camNow.lookAt, camNow.lens, camScene]);
@@ -1145,9 +1145,8 @@ export function StageEditor({
   }, [propHit, shotCode]);
   // 骑车的人写了表情、镜头却在车后面只拍到后背：打开就把车头转向镜头（不保存，用户看一眼再点保存）
   useEffect(() => {
-    if (ro || locked || !doc.bike || backCam) return;
-    const v = productView({ ...layout, bike: doc.bike, bikeYaw: doc.bikeYaw, camPos: camNow.camPos, lookAt: camNow.lookAt });
-    if (!(v?.kind === "rear" || v?.kind === "rear34") || !doc.figures.some((f) => f.onProduct && FACE_RE.test(f.action ?? ""))) return;
+    if (ro || locked || !doc.bike) return;
+    if (!turnToFace(productView({ ...layout, bike: doc.bike, bikeYaw: doc.bikeYaw, camPos: camNow.camPos, lookAt: camNow.lookAt }), backCam, doc.figures)) return;
     commit((d) => ({ ...d, bikeYaw: Math.round(wrap(d.bikeYaw + 180)) }));
     setNote((n) => [n, "骑车的人写了表情，镜头在车后面拍不到脸：车头已转向镜头"].filter(Boolean).join("；"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
