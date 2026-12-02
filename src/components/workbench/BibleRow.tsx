@@ -67,7 +67,7 @@ export function BibleRow({ f, form }: { f: ProductBibleField; form: string }) {
         </div>
       ) : (
         <div className="space-y-1">
-          <input id={`bible-${f.key}`} form={form} name={`bible.${f.key}.value`} value={value} onChange={(e) => setValue(e.target.value)} maxLength={200} placeholder="待填写" className={inp} />
+          <textarea id={`bible-${f.key}`} form={form} name={`bible.${f.key}.value`} value={value} onChange={(e) => setValue(e.target.value)} maxLength={400} rows={Math.min(5, Math.ceil(value.length / 45) || 1)} placeholder="待填写" className={`${inp} resize-y leading-relaxed`} />
           {photoNote}
         </div>
       )}

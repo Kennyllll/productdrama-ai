@@ -49,7 +49,7 @@ export async function saveProductAction(_prev: FormState, fd: FormData): Promise
   const bible = emptyBible.map((field) => (!fd.has(`bible.${field.key}.value`) && !(field.key === "age" && fd.has("age.min")) && old?.bible.find((b) => b.key === field.key)) || ({
     ...field,
     photoCheck: old?.bible.find((b) => b.key === field.key)?.photoCheck,
-    value: field.key === "age" ? (age.range ? formatAge(age.range) : "") : text(fd, `bible.${field.key}.value`, 200),
+    value: field.key === "age" ? (age.range ? formatAge(age.range) : "") : text(fd, `bible.${field.key}.value`, 400),
     needsConfirmation: fd.get(`bible.${field.key}.confirmed`) !== "on",
   }));
   const empty = bible.filter((f) => !f.needsConfirmation && !f.value);
@@ -93,7 +93,7 @@ export async function checkBiblePhotosAction(projectId: string, values: Record<s
   if (q.error) return { error: q.error };
   const old = getProduct(projectId)!;
   const texts: Record<string, string> = {};
-  for (const k of PHOTO_KEYS) if (String(values[k] ?? "").trim()) texts[k] = String(values[k]).trim().slice(0, 200);
+  for (const k of PHOTO_KEYS) if (String(values[k] ?? "").trim()) texts[k] = String(values[k]).trim().slice(0, 400);
   const label = (k: string) => emptyBible.find((f) => f.key === k)?.label ?? k;
   const items = Object.entries(texts).flatMap(([k, t]) => clauses(t).map((text, i) => ({ id: `${k}.${i + 1}`, label: label(k), text })));
   const photos = photoAssets(projectId).map((a) => ({ label: a.angle || "实物照", img: fs.readFileSync(assetPath(a)) }));
@@ -110,7 +110,7 @@ export async function checkBiblePhotosAction(projectId: string, values: Record<s
     const t = texts[f.key];
     if (t === undefined) return f;
     const pc = toPhotoCheck(t, clauses(t).map((_, i) => res.value[`${f.key}.${i + 1}`] ?? { verdict: "unseen" as const, why: "", fix: "" }), at);
-    if (pc.fixed) pc.fixed = pc.fixed.slice(0, 200);
+    if (pc.fixed) pc.fixed = pc.fixed.slice(0, 400);
     bad += pc.bad.length;
     // 已确认的资料和照片对不上：退回待确认，不再拿去出图和检查
     return { ...f, photoCheck: pc, ...(!pc.ok && f.value.trim() === t ? { needsConfirmation: true } : {}) };
