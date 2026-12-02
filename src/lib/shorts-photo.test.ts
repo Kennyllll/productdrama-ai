@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoLayout, faceFix, keepPrevFrame, nearestPhoto, photoFacingNote, photoUsable, productView, sideCam, sideUnknown } from "./shorts-set";
+import { autoLayout, faceFix, keepPrevFrame, missingSidePhoto, nearestPhoto, photoFacingNote, photoUsable, productView, sideCam, sideUnknown } from "./shorts-set";
 import type { SetLayout } from "./production-repo";
 
 const photos = ["00-hero", "01-45deg", "02-side", "03-back", "04-seat", "07-rear-basket", "左侧", "背面", "左前 45°"].map((angle) => ({ angle }));
@@ -96,4 +96,15 @@ test("3D 人偶不透明、提示词写明画成普通不透明衣服（半透�
   const fig = mesh.slice(mesh.indexOf("export function buildFigure"), mesh.indexOf("const hip = V(p.hip)"));
   assert.doesNotMatch(fig, /mat\([^)]*\],\s*[\d.]+,\s*0\.\d+\)/);
   assert.match(fs.readFileSync("src/app/short-actions.ts", "utf8"), /ordinary opaque fabric clothes, never see-through/);
+});
+
+test("拍车右侧却没有右侧实物照：出图前拦下、提示补拍；左侧照和没写左右的侧面照都不算", () => {
+  const names = photos.map((p) => p.angle);
+  assert.equal(missingSidePhoto(at(1, -0.1), names), "右侧");
+  assert.equal(missingSidePhoto(at(0.8, 0.8), names), "右前 45°");
+  assert.equal(missingSidePhoto(at(0.8, -0.8), names), "右后 45°");
+  assert.equal(missingSidePhoto(at(1, -0.1), [...names, "右后 45°"]), null);
+  assert.equal(missingSidePhoto(at(-1, -0.1), names), null);
+  assert.equal(missingSidePhoto(at(0, -1), names), null);
+  assert.equal(missingSidePhoto(at(0, 1), names), null);
 });

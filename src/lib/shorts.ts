@@ -451,6 +451,8 @@ export interface Quote {
   blocked: string[];
   /** 这一镜的场地还没定场地照片：先出场地照片（审批框里给按钮） */
   sceneRef?: string;
+  /** 拍得到车的这一面却没有这一面的实物照：先上传（审批框里给按钮） */
+  photoNeed?: string;
   needsReason: boolean;
   needsOverLimit: boolean;
 }

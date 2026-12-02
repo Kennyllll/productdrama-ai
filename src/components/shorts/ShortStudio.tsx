@@ -2445,6 +2445,7 @@ export function ShortStudio({
       {pending ? (
         <Approval
           loss={(() => { const cur = shots.find((x) => x.id === pending.shotId); return cur ? replaceLoss(st.jobs, cur, pending.kind) : 0; })()}
+          projectId={v.projectId}
           videoId={v.id}
           pending={pending}
           shotIndex={shots.findIndex((s) => s.id === pending.shotId) + 1}
@@ -2552,6 +2553,7 @@ function JobThumb({ job, current }: { job: GenJob; current: boolean }) {
 }
 
 function Approval({
+  projectId,
   videoId,
   loss,
   pending,
@@ -2562,6 +2564,7 @@ function Approval({
   onFix,
   onApprove,
 }: {
+  projectId: string;
   videoId: string;
   /** 这一镜已有结果的花费：新的出来会替换它（旧的进回收站） */
   loss: number;
@@ -2703,6 +2706,11 @@ function Approval({
           <button className={primary} onClick={() => onChange({ kind: "scene", reason: "", overLimit: false })}>
             先定「{q.sceneRef}」的场地照片（先看价格）
           </button>
+        ) : null}
+        {q?.photoNeed ? (
+          <a className={`${primary} inline-block`} href={`/projects/${projectId}/product`}>
+            去产品资料上传「{q.photoNeed}」实物照（免费）
+          </a>
         ) : null}
         <div className="flex justify-end gap-2">
           <button className={btn} onClick={onCancel}>

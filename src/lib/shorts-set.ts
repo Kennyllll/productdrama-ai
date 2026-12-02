@@ -261,6 +261,18 @@ export function nearestPhoto<T extends { angle: string }>(pv: { deg: number; lr:
   return best;
 }
 
+/** 镜头拍得到车的左/右面，却没有这一面的实物照：返回该补拍的角度（出图前拦下，不然侧面零件只能靠猜） */
+export function missingSidePhoto(pv: { kind: string; deg: number; lr: "left" | "right" } | null, angles: string[]): string | null {
+  if (!pv || pv.deg <= 22.5 || pv.deg >= 157.5) return null;
+  const ok = angles.some((t) => {
+    const a = photoAngle(t);
+    return !!a && a.deg % 180 !== 0 && a.lr === pv.lr;
+  });
+  if (ok) return null;
+  const L = pv.lr === "left" ? "左" : "右";
+  return pv.kind === "front34" ? `${L}前 45°` : pv.kind === "rear34" ? `${L}后 45°` : `${L}侧`;
+}
+
 function viewPhrase(pv: NonNullable<ReturnType<typeof productView>>): string {
   const lr = pv.lr;
   return {

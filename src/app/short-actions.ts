@@ -57,7 +57,7 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, moveText, nearestPhoto, photoFacingNote, photoUsable, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
+import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, missingSidePhoto, moveText, nearestPhoto, photoFacingNote, photoUsable, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
 import { findTheme, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -1824,6 +1824,15 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   if (place && !place.ver.refJobId) {
     quote.sceneRef = place.sc.name;
     quote.blocked.push(`「${place.sc.name}」还没定场地照片：不定的话每一镜的背景会画得不一样。先点下面的按钮定一张`);
+  }
+  // 拍得到车的左/右面却没有这一面的实物照：侧面零件只能靠猜，车会画变形
+  if (kind === "frame" && s.layout?.bike) {
+    const angles = listAssets(v.projectId).filter((a) => (a.kind === "product_photo" || a.kind === "white_photo") && a.angle && fs.existsSync(assetPath(a))).map((a) => a.angle!);
+    const need = missingSidePhoto(productView(s.layout), angles);
+    if (need) {
+      quote.photoNeed = need;
+      quote.blocked.push(`这一镜拍的是车的${need}，产品资料里还没有这一面的实物照：出图 AI 只能猜这一面的零件，车会画变形。先上传一张「${need}」实物照（免费）`);
+    }
   }
   return { v, s, kind, seconds: secs, prompt, hash, unit, quote };
 }
