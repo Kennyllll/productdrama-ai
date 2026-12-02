@@ -14,7 +14,8 @@ test("场地照片：和这一镜朝向差 60° 以内才照它的左右布局�
 test("TC003 #5 第 2 次：已有这一面的真实照片就不发翻转图；检查不要求伸手摸前筐的小孩握车把", async () => {
   const fs = await import("node:fs");
   const act = fs.readFileSync("src/app/short-actions.ts", "utf8");
-  assert.match(act, /side\.file !== ph\?\.file && !\(side\.mirrored && ph && !ph\.mirrored\)/);
+  assert.match(act, /side\.file !== ph\?\.file && !\(side\.mirrored && ph\)/);
+  assert.match(act, /if \(logo && \(ph\?\.mirrored \|\| \(sideOk && side\?\.mirrored\)\)\) out\.push\(\{ text: LOGO_TXT/);
   const qa = fs.readFileSync("src/lib/vision-qa.ts", "utf8");
   assert.match(qa, /unless the 3D blocking gives that rider's hands another action/);
 });

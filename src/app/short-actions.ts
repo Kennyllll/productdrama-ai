@@ -1185,6 +1185,7 @@ const stillOf = async (v: ShortVideo, shot: ShortShot) => {
  */
 /** 和本镜产品朝向最接近的真实产品照（按上传时标的角度），让出图照着实物画零件 */
 const MIRROR_TXT = "This photo is the product's other side flipped left-to-right (both sides are built the same): copy its shapes only; any lettering on it reads backwards, so write the logo normally as on the logo close-up.";
+const LOGO_TXT = "is the real logo close-up: the lettering on the product must read exactly like this, left to right, never mirrored, even where a flipped photo above shows it backwards.";
 const NO_EXTRA = "Add nothing to the product that is not in its real photos: no extra badges, emblems, reflectors, lights, stickers or text; surfaces that are plain in the photos stay plain.";
 const mirrorFile = (f: string) => path.join(path.dirname(f), `mirror-${path.basename(f)}`);
 
@@ -1273,9 +1274,13 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       const pv = s.layout?.bike ? productView(s.layout) : null;
       const side = sidePhotos(v.projectId).find((a) => /side|侧/i.test(a.angle) && (!pv || photoUsable(pv, a.angle)));
       const seat = photos.find((a) => /seat|座/i.test(a.angle));
-      // 这一面已有真实照片：不再发翻转图（翻转图上的字是反的，出图会照抄成镜像字标）
-      if (side && side.file !== ph?.file && !(side.mirrored && ph && !ph.mirrored)) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), file: async () => side.file });
+      // 已发了这一面的照片：不再多发翻转图（翻转图上的字是反的，发两张出图就照抄成镜像字标）
+      const sideOk = !!side && side.file !== ph?.file && !(side.mirrored && ph);
+      if (side && sideOk) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), file: async () => side.file });
       if (seat) out.push({ text: "is a real seat close-up: copy the backrest and its hole", file: async () => assetPath(seat) });
+      // 发了翻转图：字标特写编上号，写明字必须照它正着写
+      const logo = photos.find((a) => /logo|字标/i.test(a.angle));
+      if (logo && (ph?.mirrored || (sideOk && side?.mirrored))) out.push({ text: LOGO_TXT, file: async () => assetPath(logo) });
     }
   }
   const me = shotScene(v, s);
