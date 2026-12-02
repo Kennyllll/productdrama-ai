@@ -254,14 +254,17 @@ export const PUSH_RE = /推(?:着|动)?(?:三轮车|自行车|平衡车|小车|�
 /** 写了推车、手还没放到车上的人（拖过手的不动） */
 export const needsPusher = (d: Pick<StagePose, "figures" | "bike">) => (d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && !f.custom?.handL && PUSH_RE.test(f.action ?? "")) : []);
 
-export function pushFromBehind(d: StagePose, f: FigureSpec, rig: ProductRig): FigureSpec {
+/** cam：机位（地图坐标）；人站到车后面偏离镜头的那一边，不挡住车和骑车的人 */
+export function pushFromBehind(d: StagePose, f: FigureSpec, rig: ProductRig, cam?: [number, number]): FigureSpec {
   const y = rad(d.bikeYaw);
   const head = [-Math.sin(y), Math.cos(y)];
   const lat = [head[1], -head[0]];
   const [bx, by] = d.bike ?? [0, 0];
   const back = rig.seatBack + 0.08;
   const dist = back + (f.kind === "adult" ? 0.5 : 0.35);
-  const P = [bx - head[0] * dist, by - head[1] * dist];
+  const toCam = cam ? (cam[0] - bx) * lat[0] + (cam[1] - by) * lat[1] : 0;
+  const off = Math.abs(toCam) > 0.2 ? -Math.sign(toCam) * 0.35 : 0;
+  const P = [bx - head[0] * dist + lat[0] * off, by - head[1] * dist + lat[1] * off];
   const yaw = r3(wrap(-d.bikeYaw));
   const th = Math.PI - rad(yaw);
   const hy = rig.seatY + 0.15;
@@ -307,7 +310,7 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
   }
   const pushers = needsPusher(out);
   if (pushers.length) {
-    out = { ...out, figures: out.figures.map((f) => (pushers.includes(f) ? pushFromBehind(out, f, rig) : f)) };
+    out = { ...out, figures: out.figures.map((f) => (pushers.includes(f) ? pushFromBehind(out, f, rig, cam) : f)) };
     notes.push(`${pushers.map((f) => figName(d.figures, f, members)).join("、")}写了推车：已站到车后面，双手扶住靠背`);
   }
   if (needsHolder(out, rig)) {

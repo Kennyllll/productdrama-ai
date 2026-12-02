@@ -162,6 +162,9 @@ test("动作写了从后面推三轮车：人站到车后面、双手扶靠背�
   const { doc: n, notes } = normalizeStage(d, rig);
   const r = n.figures[0];
   assert.ok(r.dy < -0.4 && Math.abs(r.dx) < 0.05, JSON.stringify(r));
+  // 机位在车的右后方：推车的人站到车后偏左，不挡镜头
+  const side = normalizeStage(d, rig, [], [1.23, -1.03]).doc.figures[0];
+  assert.ok(side.dy < -0.4 && side.dx < -0.3, JSON.stringify(side));
   assert.equal(r.yaw, 0);
   assert.ok(r.custom?.handL && r.custom.handR);
   assert.ok(Math.abs(r.custom!.handL![1] - (rig.seatY + 0.15)) < 0.01);
