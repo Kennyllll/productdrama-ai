@@ -1356,6 +1356,18 @@ function castPortraits(v: ShortVideo, s: ShortShot): RefPart[] {
 }
 
 const FRAME_PROMPT_LIMIT = 4900;
+/** Sunburst 用：删掉或缩短别处已经写过的句子（意思不变） */
+const SUNBURST_SQUEEZE: [RegExp, string][] = [
+  [/ The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes/, ""],
+  [/ In this shot the product is [^.]*\./, ""],
+  [/ Handheld phone snapshot: [^.]*\./, ""],
+  [/^3D BLOCKING \(authoritative: [^)]*\): /, "3D BLOCKING (authoritative, overrides anything below): "],
+  [/the simple shapes are only stand-ins \([^)]*\): draw them as natural real objects, never copy their geometric shapes;/, "the simple shapes stand in for real trees, houses and furniture: draw real ones;"],
+  [/^People \(the same real people in every shot of this family; match their age, height, hair and clothes; /, "People ("],
+  [/, wearing [^.]*\./g, "."],
+  [/ — use the product reference photos for its parts \(which way it faces comes only from the 3D blocking\): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts\./, ": parts, proportions, colors and logo exactly as in the real photos; which way it faces comes only from the 3D blocking."],
+  [/^Pedals: the two pedals sit at opposite ends of the crank, 180° apart: one pedal \(and the foot on it\) is up and forward, the other is down and back; never both at the same height side by side\./, "Pedals: exactly two, at opposite ends of the crank, never side by side."],
+];
 
 /** 产品的车把 / 座椅接触点：模型页保存的为准；没保存时和 3D 页一样先用 KB002 的（3D 页会按模型尺寸估，服务器这边拿不到尺寸） */
 /** 工厂精确模型按本镜机位的截图：首帧检查拿它比形状（照片建模的近似模型不算） */
@@ -1695,6 +1707,8 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   ].filter(Boolean);
   // Sunburst 的 prompt 上限 5000 字符：超了先缩短「画面细节」，其余规则一个字不删。Seedream 没有这个上限，不缩
   const FRAME_PROMPT_MAX = frameModelOf(s).id === "sunburst" ? FRAME_PROMPT_LIMIT : Infinity;
+  // Sunburst 字数有限：先删重复的句子（别处已经写过的），场地描述才留得下
+  if (FRAME_PROMPT_MAX < Infinity) parts.forEach((x, k) => { if (x !== NOTES) parts[k] = SUNBURST_SQUEEZE.reduce((t, [r, w]) => t.replace(r, w), x).replace(/ {2,}/g, " ").trim(); });
   const lead = "Shot notes (wardrobe, expression, light and mood only; positions, actions and background come from above): ";
   // 衣服以家庭库为准、自拍画风以手机前置为准：补充文字里打架的句子直接删掉
   const notes0 = cleanShotNotes(s.framePrompt.trim().replace(/^English:\s*/i, ""), {
