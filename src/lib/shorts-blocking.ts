@@ -222,7 +222,7 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
     const act = [plain && facts ? "" : doing(f, l, rig, still), facts].filter(Boolean).join(", ");
     out.push(`Person ${k + 1}: ${who}, ${act}, ${facingWord(f, l)}, in the ${hPos(feet.nx)} of the frame, about ${feet.z.toFixed(1)} m from the camera${rel}${cut}${f.custom && !f.actionEn ? "; arms and legs exactly as posed in the 3D blocking" : ""}.`);
   });
-  if (still && figs.some((f) => !f.onProduct && handContacts(f, l, rig).includes("grip"))) out.push("Handlebar points straight ahead, square to the front wheel, not turned.");
+  if (still && figs.some((f) => !f.onProduct && handContacts(f, l, rig).includes("grip"))) out.push("Handlebar points straight ahead, square to the front wheel, not turned: its crossbar is parallel to the rear axle and the stem meets it at its middle.");
   out.push(`Exactly ${figs.length} ${figs.length === 1 ? "person" : "people"} in the frame, nobody else.`);
   return out.join(" ");
 }

@@ -90,6 +90,7 @@ test("首帧只画动作第一刻：去掉 then 之后和来回转车把；车�
   const still = blockingText(l, KB002_RIG, true);
   assert.doesNotMatch(still, /wiggling|waving/);
   assert.match(still, /Handlebar points straight ahead/);
+  assert.match(still, /stem meets it at its middle/);
   assert.match(blockingText(l, KB002_RIG), /wiggling/);
   // 握车把的动作字多一点也认
   assert.ok(promptConflicts(shot(lay([fig({ action: "Ryan弯腰双手握住白色三轮车的黑色车把" })])), KB002_RIG).some((c) => c.msg.includes("手没碰到车把")));

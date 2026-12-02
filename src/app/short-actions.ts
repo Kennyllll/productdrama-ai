@@ -1258,7 +1258,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       out.push({
         text:
           modelFor(v.projectId, v.colorId)?.source === "fal"
-            ? "is a rough gray 3D model of the product from this shot's camera angle: use it ONLY for where it stands, its size and which side faces the camera, never mirrored or turned; its shape is approximate, parts come from the real photos"
+            ? "is a rough gray 3D model of the product from this shot's camera angle: use it ONLY for where it stands, its size, which side faces the camera and how the handlebar sits from this angle (where the stem meets the crossbar, the crossbar's angle), never mirrored or turned; its other shapes are approximate, parts come from the real photos"
             : "is the exact factory 3D model of the product rendered from exactly this shot's camera angle: the product must have exactly this shape (every part, bend, hole, proportion and position as here) and face exactly this way, never mirrored or turned; where it is gray or plain, colors, materials and logo come from the real photos",
         file: () => angleRef(v, s),
       });
@@ -1280,7 +1280,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       const seat = photos.find((a) => /seat|座/i.test(a.angle));
       // 已发了这一面的照片：不再多发翻转图（翻转图上的字是反的，发两张出图就照抄成镜像字标）
       const sideOk = !!side && side.file !== ph?.file && !(side.mirrored && ph);
-      if (side && sideOk) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), src: side.file, file: async () => side.file });
+      if (side && sideOk) out.push({ text: "is a real side photo: copy every part exactly, including how the handlebar stem bends. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), src: side.file, file: async () => side.file });
       if (seat) out.push({ text: "is a real seat close-up: copy the backrest and its hole", src: assetPath(seat), file: async () => assetPath(seat) });
       // 发了翻转图：字标特写编上号，写明字必须照它正着写
       const logo = photos.find((a) => /logo|字标/i.test(a.angle));
@@ -1379,6 +1379,14 @@ const SUNBURST_SQUEEZE: [RegExp, string][] = [
 
 /** 产品的车把 / 座椅接触点：模型页保存的为准；没保存时和 3D 页一样先用 KB002 的（3D 页会按模型尺寸估，服务器这边拿不到尺寸） */
 /** 工厂精确模型按本镜机位的截图：首帧检查拿它比形状（照片建模的近似模型不算） */
+/** 近似模型：同角度灰模只给检查看车把怎么摆（立管接在横杆哪、横杆朝向） */
+async function grayRenderFor(v: ShortVideo, s: ShortShot): Promise<Buffer | undefined> {
+  const p = modelPrecision(modelFor(v.projectId, v.colorId));
+  if (p === "none" || p === "exact") return undefined;
+  const f = await angleRef(v, s);
+  return f ? fs.readFileSync(f) : undefined;
+}
+
 async function cadRenderFor(v: ShortVideo, s: ShortShot): Promise<Buffer | undefined> {
   if (modelPrecision(modelFor(v.projectId, v.colorId)) !== "exact") return undefined;
   const f = await angleRef(v, s);
@@ -1443,6 +1451,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         car: s0.hook?.scene === "car" ? { person: carPersonText(v0, s0) } : undefined,
         ...(await checkRefs(v0, s0)),
         cadRender: await cadRenderFor(v0, s0),
+        grayRender: await grayRenderFor(v0, s0),
       });
       // 说没过却一条问题都没列：当成“没检查成”，让用户自己看，不显示“发现 0 个问题”
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己对照产品照看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, product: r.product, at };

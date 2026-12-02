@@ -311,7 +311,7 @@ export function frameProductIssues(runs: unknown[], minVotes = Math.floor(runs.l
 }
 
 /** 短视频首帧：对照提示词和 3D 摆位看图，只报明显看得出的不一致 */
-export async function reviewShortFrame(o: { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; filmer?: string; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer }): Promise<VisionReview> {
+export async function reviewShortFrame(o: { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; filmer?: string; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer }): Promise<VisionReview> {
   const name = o.productName || "product";
   const prompt = o.car
     ? [
@@ -341,12 +341,17 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
       : `4. Exactly one ${name}, with the correct structure (count the wheels, round wheels on axles, no melted or missing parts).`,
     ...(o.productRefs?.length
       ? [
-          `4b. Compare the ${name} part by part with the real product in the reference photos (the images after the still, each labelled with its view; for each part use the photo whose view is closest to the still). Judge each part from THIS camera angle. Fill "parts" with one entry for each of: ${FRAME_PARTS}. visible = "clear" only if that part's shape is plainly visible in the still; a part seen edge-on, from behind, too small to make out, hidden by a person or cut by the frame edge is "partly" or "hidden": a backrest seen from the side shows only its edge, so its hole is not visible; when the product is under about a quarter of the frame height, small parts (pedals, cranks, holes, logo) are not "clear". Count every wheel, including any small extra wheel under the frame. same = "no" only if a clearly visible part is plainly different from the real product: missing, extra, wrong count or position, straight where the real one clearly bends, bent the other way, solid where the real one has a hole that faces the camera here; a handlebar crossbar that is bent, tilted, or turned so it is not square to the front wheel (unless a rider is steering) is "no". For each part first write "expect": how that part looks in the reference photo taken from the closest angle (e.g. the backrest is a ring with a big see-through oval hole, so the background shows through it), then "seen": how it looks in the still, then decide. A stem that rises straight and curves only near the top is a bent stem. Small differences in curvature, perspective, light or detail are "yes"; if not sure, "unsure".`,
+          `4b. Compare the ${name} part by part with the real product in the reference photos (the images after the still, each labelled with its view; for each part use the photo whose view is closest to the still). Judge each part from THIS camera angle. Fill "parts" with one entry for each of: ${FRAME_PARTS}. visible = "clear" only if that part's shape is plainly visible in the still; a part seen edge-on, from behind, too small to make out, hidden by a person or cut by the frame edge is "partly" or "hidden": a backrest seen from the side shows only its edge, so its hole is not visible; when the product is under about a quarter of the frame height, small parts (pedals, cranks, holes, logo) are not "clear". Count every wheel, including any small extra wheel under the frame. same = "no" only if a clearly visible part is plainly different from the real product: missing, extra, wrong count or position, straight where the real one clearly bends, bent the other way, solid where the real one has a hole that faces the camera here; a handlebar crossbar that is bent, tilted, or turned so it is not square to the front wheel (unless a rider is steering) is "no"; so is a T-shaped handlebar whose stem does not meet the crossbar at its middle, or whose two halves look clearly unequal in length beyond normal perspective. For each part first write "expect": how that part looks in the reference photo taken from the closest angle (e.g. the backrest is a ring with a big see-through oval hole, so the background shows through it), then "seen": how it looks in the still, then decide. A stem that rises straight and curves only near the top is a bent stem. Small differences in curvature, perspective, light or detail are "yes"; if not sure, "unsure".`,
         ]
       : []),
     ...(o.cadRender
       ? [
           `4c. The image right after the still is the exact factory CAD model of the ${name} rendered from this shot's camera angle (it may be gray or plain). The ${name} in the still must have exactly this shape: report every part whose shape, bend, proportion, hole, size or position differs from the CAD render. Colors may differ.`,
+        ]
+      : []),
+    ...(o.grayRender && !o.cadRender && !o.car
+      ? [
+          `4d. The image right after the still is a rough gray 3D model of the ${name} from this shot's camera angle: ignore its part shapes, but the handlebar in the still must sit like this one: the stem meets the crossbar at the same place and the crossbar has the same angle (parallel to the rear axle). A handlebar turned or offset compared with it is an issue for the product.`,
         ]
       : []),
     o.holiday === "none" ? "5. No holiday decorations, trees, gifts, bows or holiday outfits." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
@@ -360,6 +365,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
   const refs = o.car ? [] : (o.productRefs ?? []).slice(0, 5);
   const parts = [{ text: prompt }, await jpegPart(o.image, 1536)];
   if (o.cadRender && !o.car) parts.push({ text: `Exact factory CAD render of the ${name} from this shot's camera angle:` }, await jpegPart(o.cadRender, 1024));
+  else if (o.grayRender && !o.car) parts.push({ text: `Rough gray 3D model of the ${name} from this shot's camera angle (only for how the handlebar sits):` }, await jpegPart(o.grayRender, 1024));
   for (const [i, r] of refs.entries()) parts.push({ text: `Reference photo ${i + 1} of the real ${name}${o.refNotes?.[i] ? ` (${o.refNotes[i]})` : ""}:` }, await jpegPart(r, 1024));
   type Raw = { pass?: unknown; issues?: unknown; product?: unknown; parts?: unknown };
   const perPart = !!o.productRefs?.length && !o.cadRender && !o.car;
