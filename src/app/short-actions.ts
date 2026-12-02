@@ -1362,6 +1362,10 @@ function castPortraits(v: ShortVideo, s: ShortShot): RefPart[] {
 const FRAME_PROMPT_LIMIT = 4900;
 /** Sunburst 用：删掉或缩短别处已经写过的句子（意思不变） */
 const SUNBURST_SQUEEZE: [RegExp, string][] = [
+  [
+    / Ignore its product \(it may be drawn wrong\): draw the product only from the real photos\. Do not copy its framing: who is in frame, where they stand, the camera angle and distance, product size and the way the product faces all follow Image 1 and the shot text\. Anyone in that frame who is not in Image 1 stays out of this picture\./,
+    " Its product, framing, camera angle, distance and who is in frame come only from Image 1 and the real photos, never from it.",
+  ],
   [/ The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes/, ""],
   [/ In this shot the product is [^.]*\./, ""],
   [/ Handheld phone snapshot: [^.]*\./, ""],
@@ -1757,6 +1761,18 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     if (out.length <= FRAME_PROMPT_MAX) break;
     const k = parts.findIndex((x) => re.test(x));
     if (k >= 0) parts.splice(k, 1);
+    out = build();
+  }
+  // 还超：产品结构从后往前一句句删，字标、立管弯这些最容易画错的句子留到最后
+  const ki = parts.findIndex((x) => x.includes("Exact structure: "));
+  while (ki >= 0 && out.length > FRAME_PROMPT_MAX) {
+    const m = /Exact structure: ([^]*?)\. Matte/.exec(parts[ki]);
+    const cl = m ? m[1].split(/[；;]/) : [];
+    let d = cl.length - 1;
+    while (d >= 0 && /logo|字标|标志|弯|curve/i.test(cl[d])) d--;
+    if (!m || cl.length <= 1 || d < 0) break;
+    cl.splice(d, 1);
+    parts[ki] = parts[ki].replace(m[1], cl.join("；"));
     out = build();
   }
   return out;
