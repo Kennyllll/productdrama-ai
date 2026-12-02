@@ -92,3 +92,15 @@ test("首帧模型没选过：有人出镜默认 Sunburst，只拍产品默认 S
   assert.equal(frameModelOf({ layout: { figures: [] } } as unknown as ShortShot).id, "seedream");
   assert.equal(frameModelOf({ ...withPeople, frameModel: "seedream" }).id, "seedream");
 });
+
+test("拿手机的人没选姿势：按机位高度定；kid tricycle 是产品名，不算提到孩子", async () => {
+  const { autoPose, parseOpAt } = await import("@/lib/shorts-operator");
+  const { mentionsKid } = await import("@/lib/shorts-sync");
+  assert.equal(autoPose(1.5), "stand");
+  assert.equal(autoPose(0.75), "crouch");
+  assert.equal(autoPose(0.35), "sit");
+  assert.equal(parseOpAt("", 0.35).pose, "sit");
+  assert.equal(parseOpAt("stand", 0.35).pose, "stand");
+  assert.equal(mentionsKid("holding the handlebars of a white kid tricycle"), false);
+  assert.equal(mentionsKid("a kid rides the tricycle"), true);
+});

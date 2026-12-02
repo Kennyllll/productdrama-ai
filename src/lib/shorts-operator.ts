@@ -7,7 +7,7 @@ export type OpPose = "stand" | "crouch" | "sit";
 export const OP_POSES: { id: OpPose; label: string; en: string; camH: number; lo: number; hi: number; back: number }[] = [
   { id: "stand", label: "站着", en: "standing upright", camH: 1.5, lo: 1.2, hi: 1.85, back: 0.3 },
   { id: "crouch", label: "蹲着", en: "crouching down", camH: 0.75, lo: 0.5, hi: 1.0, back: 0.3 },
-  { id: "sit", label: "坐在地上", en: "sitting on the ground with legs stretched out in front", camH: 0.6, lo: 0.4, hi: 0.85, back: 0.35 },
+  { id: "sit", label: "坐在地上", en: "sitting on the ground with legs stretched out in front", camH: 0.6, lo: 0.3, hi: 0.85, back: 0.35 },
 ];
 
 export type HandAct = "point" | "wave" | "reach";
@@ -32,6 +32,11 @@ export interface OpSpec {
 }
 
 /** 存储格式："stand" / "crouch+hand" / "sit+hand+shadow"；旧值 ""、feet、hand、shadow 都按站着处理 */
+/** 拿手机的人没选姿势（自动）：按 3D 机位高度定站着 / 蹲着 / 坐在地上 */
+export const autoPose = (camH: number): OpPose => (camH >= 1.2 ? "stand" : camH >= 0.5 ? "crouch" : "sit");
+export const parseOpAt = (op: string | undefined, camH: number | undefined): OpSpec =>
+  !(op ?? "").trim() && camH !== undefined ? { ...parseOp(op), pose: autoPose(camH) } : parseOp(op);
+
 export function parseOp(op: string | undefined): OpSpec {
   const v = (op ?? "").trim();
   const base: OpSpec = { pose: "stand", hand: false, act: null, phone: "R", shadow: false };
@@ -190,7 +195,7 @@ export const operatorShows = (op: string | undefined, l: SetLayout | null | unde
 
 /** 写进首帧 / 视频提示词：姿态 + 按机位算出来露什么、不露什么 */
 export function operatorPrompt(op: string | undefined, l?: SetLayout | null, who?: string, frame = false): string {
-  const o = parseOp(op);
+  const o = parseOpAt(op, l?.camPos[2]);
   // 首帧（一张图）：拍的人身体不在画面里时，只写露出来的那只手；「整段视频」的句子不写
   if (frame && !o.custom && l && !o.shadow && !operatorView(o.pose, l).parts.length) {
     if (!o.hand) return "The person filming is behind the phone and not in the image: no body parts, no phone, no face.";

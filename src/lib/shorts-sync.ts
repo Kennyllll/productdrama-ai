@@ -6,7 +6,7 @@ import { findTheme, type ShotScene } from "@/lib/shorts-scenes";
 import { productView } from "@/lib/shorts-set";
 import type { ShortShot } from "@/lib/shorts";
 import { blockingKey } from "@/lib/shorts-blocking";
-import { describeOp, operatorView, opMissing, opString, parseOp, poseOf } from "@/lib/shorts-operator";
+import { describeOp, operatorView, opMissing, opString, parseOp, parseOpAt, poseOf } from "@/lib/shorts-operator";
 
 export interface ShotBasis {
   /** 场地 id@版本 */
@@ -101,7 +101,7 @@ const OUTDOOR = /driveway|garage|lawn|sidewalk|\bpark\b|backyard|front yard|stre
 const DAD = /\b(dad|daddy|father)\b|爸爸/i;
 const ADULT = /\b(dad|daddy|father|mom|mommy|mother|parent|grandma|grandpa|adult|uncle|aunt|woman|man|lady|guy)\b|爸爸|妈妈|大人|爷爷|奶奶|家长|女人|男人/i;
 /** 「kid's bedroom」「儿童房」说的是房间，不是画面里有孩子 */
-const KID_PLACE = /\b(?:kids?|child(?:ren)?)['’]?s?['’]?\s+(?:bed)?rooms?\b|\b(?:kids?|child(?:ren)?)['’]?s?['’]?\s+(?:toys?|playroom|furniture)\b|儿童房|(?:孩子|小孩)的?(?:房间|卧室|玩具)/gi;
+const KID_PLACE = /\b(?:kids?|child(?:ren)?)['’]?s?['’]?\s+(?:bed)?rooms?\b|\b(?:kids?|child(?:ren)?)['’]?s?['’]?\s+(?:toys?|playroom|furniture|tricycles?|trikes?|bikes?|bicycles?|balance bikes?|scooters?|ride-?ons?|wagons?|strollers?)\b|儿童房|(?:孩子|小孩)的?(?:房间|卧室|玩具)/gi;
 export const mentionsKid = (t: string) => KID.test(t.replace(KID_PLACE, " "));
 const KID = /\b(boy|girl|kid|child|toddler|son|daughter)\b|男孩|女孩|孩子|小孩|儿子|女儿/i;
 
@@ -157,7 +157,7 @@ export function shotChecks(s: ShortShot, b: ShotBasis): string[] {
     if (pv.kind !== "head" && /head-on|正对镜头/i.test(text) && !(pv.kind === "front34" && /three-quarter|3\/4|斜前方|侧前方/i.test(text))) out.push(`文字写车头正对镜头，3D 是${VIEW_LABEL[pv.kind]}`);
     if ((pv.kind === "head" || pv.kind === "rear") && /(KRIDDO|字标|logo)[^。.;；]{0,16}(可见|看得到|看得见|visible)/i.test(text)) out.push(`文字写能看到车架侧面的 KRIDDO 字标，3D 是${VIEW_LABEL[pv.kind]}，看不到侧面`);
   }
-  const op = parseOp(b.operator);
+  const op = parseOpAt(b.operator, b.camH);
   if (opMissing(b.operator)) out.push(opMissing(b.operator));
   if (!op.custom) {
     const p = poseOf(op.pose);
