@@ -29,6 +29,6 @@ export type ClauseVerdict = { verdict: "match" | "wrong" | "unseen"; why: string
 export function toPhotoCheck(value: string, verdicts: ClauseVerdict[], at: string): NonNullable<ProductBibleField["photoCheck"]> {
   const cs = clauses(value);
   const bad = cs.flatMap((text, i) => (verdicts[i]?.verdict === "wrong" ? [{ text, why: verdicts[i].why || "照片上不是这样" }] : []));
-  const fixed = bad.length ? cs.map((t, i) => (verdicts[i]?.verdict === "wrong" && verdicts[i].fix.trim() ? verdicts[i].fix.trim().replace(/[；;。]+$/, "") : t)).join("；") : undefined;
+  const fixed = bad.length ? cs.map((t, i) => (verdicts[i]?.verdict === "wrong" && verdicts[i].fix.trim() ? verdicts[i].fix.trim().replace(/^\[[^\]]*\]\s*/, "").replace(/[；;。]+$/, "") : t)).join("；") : undefined;
   return { value, ok: !bad.length, bad, ...(fixed && fixed !== value ? { fixed } : {}), at };
 }

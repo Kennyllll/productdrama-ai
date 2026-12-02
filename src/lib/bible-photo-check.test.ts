@@ -10,7 +10,7 @@ test("产品资料确认前要对照实物照：对不上的句子标出来，�
   assert.deepEqual(clauses(v), ["三个轮子", "立管向后弯向座椅", "前筐在车头"]);
   const c = toPhotoCheck(v, [
     { verdict: "match", why: "", fix: "" },
-    { verdict: "wrong", why: "照片上立管顶部往车头方向弯", fix: "立管顶部往车头方向弯。" },
+    { verdict: "wrong", why: "照片上立管顶部往车头方向弯", fix: "[关键几何] 立管顶部往车头方向弯。" },
     { verdict: "unseen", why: "", fix: "" },
   ], "t");
   assert.equal(c.ok, false);
