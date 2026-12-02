@@ -1093,7 +1093,7 @@ export function StageEditor({
     if (ro || locked || noProduct || !docRef.current.bike) return;
     if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length || needsHolder(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG) || needsPusher(docRef.current).length || needsGripper(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG).length) commit((x) => x);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shotCode]);
+  }, [shotCode, locked, ro]);
   const problems = useMemo(() => (ro ? [] : camProblems({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene)), [ro, camNow.camPos, camNow.lookAt, camNow.lens, camScene]);
   // 有人离镜头太近：自动挪到产品旁边或后面（不保存，用户看一眼再点保存；一键摆好时跟着存）
   const nearKey = problems.map((p) => p.near).filter(Boolean).join(",");
@@ -1429,6 +1429,7 @@ export function StageEditor({
         </p>
       </div>
     );
+    const autoNote = note && !ro ? <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">平台自动改了（还没保存，看过点「保存」）：{note}</p> : null;
     const props = (
       <div className="space-y-2 text-xs text-neutral-300">
         <details open={selFig || selItem ? true : undefined} className="rounded-xl border border-white/10 px-2 py-1">
@@ -1454,6 +1455,7 @@ export function StageEditor({
       <>
         {listSlot ? createPortal(list, listSlot) : null}
         {viewport}
+        {autoNote}
         {propsSlot ? createPortal(props, propsSlot) : props}
       </>
     );

@@ -259,9 +259,11 @@ export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, bo
   };
   const a = local(near);
   const b = local(both ? (near === g1 ? g2 : g1) : [(g1[0] + g2[0]) / 2, (g1[1] + g2[1]) / 2, (g1[2] + g2[2]) / 2]);
-  const base = presetPose(who.kind, who.kind === "adult" ? "crouch" : "hold", rideOf(rig), who.h);
+  // 写了弯腰：腿基本站直、上身往前弯；没写就蹲低
+  const bend = who.kind === "adult" && /弯腰|俯身|bend\w*\s+(?:over|down)|lean\w*\s+(?:over|down)/i.test(`${who.action ?? ""} ${who.actionEn ?? ""}`);
+  const base = presetPose(who.kind, bend ? "stand" : who.kind === "adult" ? "crouch" : "hold", rideOf(rig), who.h);
   const [L, R] = a[0] >= b[0] ? [a, b] : [b, a];
-  return { ...f0, pose: "hold", custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, handL: L, handR: R } };
+  return { ...f0, pose: "hold", custom: { hip: [0, bend ? r3(base.hip[1] * 0.93) : base.hip[1], 0], lean: bend ? 1 : base.lean, footL: base.footL, footR: base.footR, handL: L, handR: R } };
 }
 
 /** 动作写了推车（不是推人）：人站到车后面、双手扶靠背推 */

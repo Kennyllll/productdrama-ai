@@ -203,6 +203,7 @@ test("动作写了双手握车把、3D 里手悬空：自动站到车把旁，�
   assert.deepEqual(handContacts(r, n as never, rig), ["grip", "grip"]);
   assert.equal(r.action, action);
   assert.ok(notes.some((x) => x.includes("握车把")));
+  assert.equal(r.custom?.lean, 1, "写了弯腰：上身往前弯，不是蹲下");
   assert.deepEqual(normalizeStage(n, rig).notes, []);
   // 只写英文动作也认
   const e = normalizeStage(doc([fig({ id: "r", kind: "adult", pose: "hold", dx: 0.46, dy: -0.22, yaw: -64, h: 1.83, actionEn: "gripping the black handlebars with both hands" })]), rig).doc.figures[0];
