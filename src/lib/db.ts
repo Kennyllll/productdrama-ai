@@ -392,6 +392,7 @@ function migrate(db: Database.Database) {
   if (!cols.some((c) => c.name === "kind")) db.exec("ALTER TABLE projects ADD COLUMN kind TEXT NOT NULL DEFAULT 'series'");
   const pcols = db.prepare("PRAGMA table_info(products)").all() as { name: string }[];
   if (!pcols.some((c) => c.name === "ride_kind")) db.exec("ALTER TABLE products ADD COLUMN ride_kind TEXT NOT NULL DEFAULT ''");
+  if (!pcols.some((c) => c.name === "symmetric")) db.exec("ALTER TABLE products ADD COLUMN symmetric TEXT NOT NULL DEFAULT ''");
   // 产品模型：白模（color_id 空）+ 各颜色款的贴色模型；AI 建的先进审核，通过才用
   const mcols = new Set((db.prepare("PRAGMA table_info(product_models)").all() as { name: string }[]).map((c) => c.name));
   const add = (col: string, def: string) => !mcols.has(col) && db.exec(`ALTER TABLE product_models ADD COLUMN ${col} ${def}`);

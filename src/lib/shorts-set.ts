@@ -261,6 +261,14 @@ export function nearestPhoto<T extends { angle: string }>(pv: { deg: number; lr:
   return best;
 }
 
+/** 左右一样的产品：左/右面的照片翻转后当另一面用，返回翻转后的角度名；正面、背面、细节、没写左右的返回 null */
+export function mirrorAngle(label: string): string | null {
+  const a = photoAngle(label);
+  if (!a?.lr || a.deg % 180 === 0) return null;
+  const L = a.lr === "left" ? "右" : "左";
+  return a.deg === 90 ? `${L}侧` : a.deg < 90 ? `${L}前 45°` : `${L}后 45°`;
+}
+
 /** 镜头拍得到车的左/右面，却没有这一面的实物照：返回该补拍的角度（出图前拦下，不然侧面零件只能靠猜） */
 export function missingSidePhoto(pv: { kind: string; deg: number; lr: "left" | "right" } | null, angles: string[]): string | null {
   if (!pv || pv.deg <= 22.5 || pv.deg >= 157.5) return null;

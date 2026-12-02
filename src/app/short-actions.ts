@@ -57,7 +57,7 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, missingSidePhoto, moveText, nearestPhoto, photoFacingNote, photoUsable, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
+import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, missingSidePhoto, moveText, nearestPhoto, photoFacingNote, photoUsable, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
 import { findTheme, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -71,6 +71,7 @@ import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "
 import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
 import { blockingText, itemSight, PEDAL_MOTION, PEDAL_RULE } from "@/lib/shorts-blocking";
 import path from "node:path";
+import sharp from "sharp";
 import {
   addLedgerEntry,
   createShortVideo,
@@ -1183,12 +1184,32 @@ const stillOf = async (v: ShortVideo, shot: ShortShot) => {
  * 同一家人换场地：该家庭最后一个已采用镜头（只看人）；新场地有空场景参考图就用它；另一个家庭不带旧演员。
  */
 /** 和本镜产品朝向最接近的真实产品照（按上传时标的角度），让出图照着实物画零件 */
+const MIRROR_TXT = "This photo is the product's other side flipped left-to-right (both sides are built the same): copy its shapes only; any lettering on it reads backwards, so write the logo normally as on the logo close-up.";
+const mirrorFile = (f: string) => path.join(path.dirname(f), `mirror-${path.basename(f)}`);
+
+/** 有角度的实物照；产品左右一样时，左/右面的照片再翻转一份当另一面 */
+function sidePhotos(projectId: string): { angle: string; file: string; mirrored?: boolean }[] {
+  const real = listAssets(projectId)
+    .filter((a) => (a.kind === "product_photo" || a.kind === "white_photo") && a.angle && fs.existsSync(assetPath(a)))
+    .map((a) => ({ angle: a.angle, file: assetPath(a) }));
+  if (getProduct(projectId)?.symmetric !== "yes") return real;
+  return [...real, ...real.flatMap((p) => {
+    const m = mirrorAngle(p.angle);
+    return m && fs.existsSync(mirrorFile(p.file)) ? [{ angle: m, file: mirrorFile(p.file), mirrored: true }] : [];
+  })];
+}
+
+async function ensureMirrors(projectId: string) {
+  if (getProduct(projectId)?.symmetric !== "yes") return;
+  for (const p of sidePhotos(projectId))
+    if (!p.mirrored && mirrorAngle(p.angle) && !fs.existsSync(mirrorFile(p.file))) await sharp(p.file).flop().toFile(mirrorFile(p.file));
+}
+
 function sameSidePhoto(v: ShortVideo, s: ShortShot): { file: string; note: string } | null {
   const pv = s.layout?.bike ? productView(s.layout) : null;
   if (!pv) return null;
-  const photos = listAssets(v.projectId).filter((a) => (a.kind === "product_photo" || a.kind === "white_photo") && a.angle && fs.existsSync(assetPath(a)));
-  const a = nearestPhoto(pv, photos);
-  return a ? { file: assetPath(a), note: photoFacingNote(pv, a.angle) } : null;
+  const a = nearestPhoto(pv, sidePhotos(v.projectId));
+  return a ? { file: a.file, note: `${photoFacingNote(pv, a.angle)}${a.mirrored ? ` ${MIRROR_TXT}` : ""}` } : null;
 }
 
 /** 画面里每个人都绑了家人、都有带衣服的定妆照 */
@@ -1249,9 +1270,9 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
     if (!exact) {
       const photos = listAssets(v.projectId).filter((a) => a.kind === "product_photo" && fs.existsSync(assetPath(a)));
       const pv = s.layout?.bike ? productView(s.layout) : null;
-      const side = photos.find((a) => /side|侧/i.test(a.angle) && (!pv || photoUsable(pv, a.angle)));
+      const side = sidePhotos(v.projectId).find((a) => /side|侧/i.test(a.angle) && (!pv || photoUsable(pv, a.angle)));
       const seat = photos.find((a) => /seat|座/i.test(a.angle));
-      if (side && assetPath(side) !== ph?.file) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1", file: async () => assetPath(side) });
+      if (side && side.file !== ph?.file) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), file: async () => side.file });
       if (seat) out.push({ text: "is a real seat close-up: copy the backrest and its hole", file: async () => assetPath(seat) });
     }
   }
@@ -1827,11 +1848,12 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   }
   // 拍得到车的左/右面却没有这一面的实物照：侧面零件只能靠猜，车会画变形
   if (kind === "frame" && s.layout?.bike) {
-    const angles = listAssets(v.projectId).filter((a) => (a.kind === "product_photo" || a.kind === "white_photo") && a.angle && fs.existsSync(assetPath(a))).map((a) => a.angle!);
+    await ensureMirrors(v.projectId);
+    const angles = sidePhotos(v.projectId).map((a) => a.angle);
     const need = missingSidePhoto(productView(s.layout), angles);
     if (need) {
       quote.photoNeed = need;
-      quote.blocked.push(`这一镜拍的是车的${need}，产品资料里还没有这一面的实物照：出图 AI 只能猜这一面的零件，车会画变形。先上传一张「${need}」实物照（免费）`);
+      quote.blocked.push(`这一镜拍的是车的${need}，产品资料里还没有这一面的实物照：出图 AI 只能猜这一面的零件，车会画变形。先上传一张「${need}」实物照（免费）。左右长得一样的产品，也可以在产品资料里选「左右一样」，平台自动翻转另一面的照片`);
     }
   }
   return { v, s, kind, seconds: secs, prompt, hash, unit, quote };
@@ -1939,6 +1961,7 @@ async function frameRefs(v: ShortVideo, s: ShortShot, sent: SentRef[] = []): Pro
     return fm.id === "sunburst" ? uploadFile(bytes, mime) : uploadToFalHost(bytes, mime, name);
   };
   const car = s.hook?.scene === "car";
+  await ensureMirrors(v.projectId);
   const files = car ? [] : await productRefFiles(v.projectId, v.colorId);
   if (!car && !files.length) throw new Error("没有产品参考图：先上传产品照，或在短视频列表页用 3D 模型渲染参考图（免费）");
   const urls: string[] = [];

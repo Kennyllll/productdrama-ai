@@ -57,6 +57,8 @@ export interface Product {
 export type LocalProduct = Pick<Product, "name" | "category" | "sellingPoints" | "bible"> & {
   /** 产品类型（balance / tricycle / other），空 = 按品类猜 */
   rideKind?: string;
+  /** 左右长得一样吗：yes = 缺一面实物照时自动翻转另一面；no / 空 = 缺了就拦下 */
+  symmetric?: "yes" | "no" | "";
 };
 
 /** white_photo：建白模用的白底照（angle = 哪一面）；sticker：车身贴纸（angle = 贴在哪，note = 原图 / 实拍）；color_photo：颜色款实物照（colorId） */

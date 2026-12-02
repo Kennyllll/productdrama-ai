@@ -24,6 +24,7 @@ interface ProductRow {
   name: string;
   category: string;
   ride_kind: string;
+  symmetric: string;
   selling_points: string;
   bible: string;
 }
@@ -115,7 +116,7 @@ export function deleteProject(id: string): boolean {
 
 export function getProduct(projectId: string): LocalProduct | null {
   const row = getDb()
-    .prepare("SELECT name, category, ride_kind, selling_points, bible FROM products WHERE project_id = ?")
+    .prepare("SELECT name, category, ride_kind, symmetric, selling_points, bible FROM products WHERE project_id = ?")
     .get(projectId) as ProductRow | undefined;
   if (!row) return null;
   const saved = JSON.parse(row.bible) as ProductBibleField[];
@@ -123,6 +124,7 @@ export function getProduct(projectId: string): LocalProduct | null {
     name: row.name,
     category: row.category,
     rideKind: row.ride_kind,
+    symmetric: (row.symmetric ?? "") as LocalProduct["symmetric"],
     sellingPoints: JSON.parse(row.selling_points) as string[],
     bible: emptyBible.map((field) => saved.find((s) => s.key === field.key) ?? field),
   };
@@ -133,8 +135,8 @@ export function saveProduct(projectId: string, product: LocalProduct) {
   // 项目名原来跟产品名一样：产品改名时项目中心 / 侧栏 / 面包屑一起改
   if (old && product.name && old.name !== product.name) getDb().prepare("UPDATE projects SET name = ? WHERE id = ? AND name = ?").run(product.name, projectId, old.name);
   getDb()
-    .prepare("UPDATE products SET name = ?, category = ?, ride_kind = COALESCE(?, ride_kind), selling_points = ?, bible = ? WHERE project_id = ?")
-    .run(product.name, product.category, product.rideKind ?? null, JSON.stringify(product.sellingPoints), JSON.stringify(product.bible), projectId);
+    .prepare("UPDATE products SET name = ?, category = ?, ride_kind = COALESCE(?, ride_kind), symmetric = COALESCE(?, symmetric), selling_points = ?, bible = ? WHERE project_id = ?")
+    .run(product.name, product.category, product.rideKind ?? null, product.symmetric ?? null, JSON.stringify(product.sellingPoints), JSON.stringify(product.bible), projectId);
   touch(projectId);
 }
 

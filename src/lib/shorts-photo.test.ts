@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoLayout, faceFix, keepPrevFrame, missingSidePhoto, nearestPhoto, photoFacingNote, photoUsable, productView, sideCam, sideUnknown } from "./shorts-set";
+import { autoLayout, faceFix, keepPrevFrame, mirrorAngle, missingSidePhoto, nearestPhoto, photoFacingNote, photoUsable, productView, sideCam, sideUnknown } from "./shorts-set";
 import type { SetLayout } from "./production-repo";
 
 const photos = ["00-hero", "01-45deg", "02-side", "03-back", "04-seat", "07-rear-basket", "左侧", "背面", "左前 45°"].map((angle) => ({ angle }));
@@ -107,4 +107,16 @@ test("拍车右侧却没有右侧实物照：出图前拦下、提示补拍；�
   assert.equal(missingSidePhoto(at(-1, -0.1), names), null);
   assert.equal(missingSidePhoto(at(0, -1), names), null);
   assert.equal(missingSidePhoto(at(0, 1), names), null);
+});
+
+test("左右一样的产品：左侧照翻转当右侧照，补上缺的那一面；正面、背面、细节、没写左右的照片不翻", () => {
+  assert.equal(mirrorAngle("左侧"), "右侧");
+  assert.equal(mirrorAngle("左前 45°"), "右前 45°");
+  assert.equal(mirrorAngle("右后 45°"), "左后 45°");
+  for (const t of ["02-side", "01-45deg", "背面", "正面", "04-seat"]) assert.equal(mirrorAngle(t), null, t);
+  const names = photos.map((p) => p.angle);
+  const withMirror = [...names, ...names.flatMap((t) => mirrorAngle(t) ?? [])];
+  assert.equal(missingSidePhoto(at(1, -0.1), withMirror), null);
+  assert.equal(missingSidePhoto(at(0.8, 0.8), withMirror), null);
+  assert.equal(nearestPhoto(at(1, -0.1), withMirror.map((angle) => ({ angle })))?.angle, "右侧");
 });

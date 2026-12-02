@@ -53,6 +53,7 @@ export async function saveProductAction(_prev: FormState, fd: FormData): Promise
     name: fd.has("name") || !old ? text(fd, "name", 80) : old.name,
     category: fd.has("category") || !old ? text(fd, "category", 80) : old.category,
     rideKind: fd.has("rideKind") ? text(fd, "rideKind", 20) : old?.rideKind,
+    symmetric: fd.has("symmetric") ? ((["yes", "no"].includes(text(fd, "symmetric", 3)) ? text(fd, "symmetric", 3) : "") as "yes" | "no" | "") : old?.symmetric,
     sellingPoints,
     bible,
   });

@@ -299,6 +299,14 @@ export function LocalProductWorkbench({
             </select>
           </label>
           <label className="block sm:col-span-2">
+            <span className="text-xs text-neutral-400">左右两边长得一样吗（决定缺一面实物照时怎么办）</span>
+            <select name="symmetric" defaultValue={product.symmetric ?? ""} className={`${inputClass} mt-1`}>
+              <option value="">没选：缺哪一面的照片，出图前就拦下</option>
+              <option value="yes">一样：缺一面时，自动把另一面的照片左右翻转来用</option>
+              <option value="no">不一样（比如方向盘只在一边）：缺哪一面就要上传</option>
+            </select>
+          </label>
+          <label className="block sm:col-span-2">
             <span className="text-xs text-neutral-400">卖点（每行一条，最多 10 条）</span>
             <textarea name="sellingPoints" defaultValue={product.sellingPoints.join("\n")} rows={3} className={`${inputClass} mt-1`} />
           </label>
