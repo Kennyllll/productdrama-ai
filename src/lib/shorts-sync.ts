@@ -158,7 +158,7 @@ export function shotChecks(s: ShortShot, b: ShotBasis): string[] {
     if (pv.kind !== "head" && /head-on|正对镜头/i.test(text) && !(pv.kind === "front34" && /three-quarter|3\/4|斜前方|侧前方/i.test(text))) out.push(`文字写车头正对镜头，3D 是${VIEW_LABEL[pv.kind]}`);
     if ((pv.kind === "head" || pv.kind === "rear") && /(KRIDDO|字标|logo)[^。.;；]{0,16}(可见|看得到|看得见|visible)/i.test(text)) out.push(`文字写能看到车架侧面的 KRIDDO 字标，3D 是${VIEW_LABEL[pv.kind]}，看不到侧面`);
   }
-  const op = parseOpAt(b.operator, b.camH);
+  const op = parseOpAt(b.operator, b.camH, b.outdoor);
   if (opMissing(b.operator)) out.push(opMissing(b.operator));
   if (!op.custom) {
     const p = poseOf(op.pose);

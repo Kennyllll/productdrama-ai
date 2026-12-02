@@ -18,6 +18,7 @@ import type { ShotBinding } from "@/components/shorts/SceneEditor";
 import { JobPill } from "@/components/shorts/JobPill";
 import { castOf } from "@/lib/families-repo";
 import { memberKind, roleOf, filmerId } from "@/lib/families";
+import { opString, outdoorOk, parseOp } from "@/lib/shorts-operator";
 
 export const dynamic = "force-dynamic";
 
@@ -54,9 +55,11 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
   const sceneItems: Record<string, SceneItem[]> = {};
   const stage: Record<string, StageProps> = {};
   const brainReady = Boolean(getBrainKey());
+  const outdoorOf: Record<string, boolean> = {};
   const bindings: ShotBinding[] = v.shots.map((s, i) => {
     const sh = s.scene ?? legacyShotScene(scenes, v.room, videoTheme(v).theme);
     const sc = scenes.find((x) => x.id === sh.id) ?? scenes[0];
+    outdoorOf[s.id] = sc.outdoor;
     const ver = versionOf(sc, sh.v);
     sceneItems[s.id] = activeItems(ver.items, sh.theme);
     stage[s.id] = {
@@ -128,7 +131,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
           videoId={videoId}
           shots={shots.filter((x) => !carIds.has(x.code))}
           bindings={bindings.filter((x) => !carIds.has(x.code))}
-          operators={Object.fromEntries(v.shots.map((s) => [s.id, s.operator ?? ""]))}
+          operators={Object.fromEntries(v.shots.map((s) => [s.id, outdoorOf[s.id] && parseOp(s.operator).pose === "sit" && !parseOp(s.operator).custom ? opString(outdoorOk(parseOp(s.operator), true)) : (s.operator ?? "")]))}
           filmers={filmers}
           scenes={scenes}
           sceneItems={sceneItems}

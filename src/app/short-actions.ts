@@ -478,7 +478,7 @@ export async function adoptHookAction(videoId: string, libId: string, values: Re
     s.useSeconds = lib.seconds;
     const fixed = s.layout ? fitFigureActions(s.layout, rigOf(v)) : [];
     // Hook 的机位高度定了拍摄者姿势：0.9 米就是蹲着拍，不能还写站着
-    fitOp(s, me ? (s.layout?.camPos?.[2] ?? stage.camH) : stage.camH);
+    fitOp(s, me ? (s.layout?.camPos?.[2] ?? stage.camH) : stage.camH, undefined, !!shotScene(v, s)?.sc.outdoor);
     s.compFile = null;
     // 切镜后的第二段：单独一镜（自己的 3D、首帧、视频），换 Hook 时旧的第二段一起换掉
     const oldParts = v.shots.filter((x) => x.hook?.partOf === s.id);
@@ -496,7 +496,7 @@ export async function adoptHookAction(videoId: string, libId: string, values: Re
       const crew2 = cleanHookPeople(opts?.second?.people ?? lib.second.stage.people, castOf(v.families, s2.family ?? 1)?.members, filmerId(v, s2, castOf(v.families, s2.family ?? 1)?.members)).people;
       s2.layout = buildHookLayout({ ...lib.second.stage, people: crew2 }, s.layout ?? (old ?? base)?.layout, rigOf(v)?.gripY ?? 0.51);
       fixed.push(...fitFigureActions(s2.layout, rigOf(v)).map((x) => `第二段：${x}`));
-      fitOp(s2, lib.second.stage.camH);
+      fitOp(s2, lib.second.stage.camH, undefined, !!shotScene(v, s2)?.sc.outdoor);
       s2.compFile = null;
       v.shots.splice(v.shots.indexOf(s) + 1, 0, s2);
     }
@@ -1439,7 +1439,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
         noBox: s0.hook ? s0.hook.entry !== "unbox" : !/\b(box|packag|unbox)/i.test(s0.framePrompt),
         // 提示词让露的拍摄者部位（拖鞋尖、手）也告诉检查，不然会当成多出来的人
-        filmer: s0.hook?.selfie ? undefined : operatorPrompt(s0.operator, s0.layout, filmerText(v0, s0), true),
+        filmer: s0.hook?.selfie ? undefined : operatorPrompt(s0.operator, s0.layout, filmerText(v0, s0), true, !!shotScene(v0, s0)?.sc.outdoor),
         car: s0.hook?.scene === "car" ? { person: carPersonText(v0, s0) } : undefined,
         ...(await checkRefs(v0, s0)),
         cadRender: await cadRenderFor(v0, s0),
@@ -1707,7 +1707,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     otherFamily ? "This shot shows a different family from the earlier shots: different people and a different home; only the product is the same model." : "",
     specialText(v, s),
     NOTES,
-    s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), true),
+    s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), true, !!shotScene(v, s)?.sc.outdoor),
     s.hook?.selfie ? "" : "Nobody looks into the lens: each person's eyes are on the product, their hands or another person.",
     s.productNote.trim()
       ? `Product: ${p?.name || "the product"} — use the product reference photos for its parts (which way it faces comes only from the 3D blocking): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "structure" && !f.needsConfirmation)?.value.trim() || p?.bible.find((f) => f.key === "geometry" && !f.needsConfirmation)?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
@@ -1838,7 +1838,7 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   // 画面里没人：产品不能自己动（没人推它）
   // 拍摄者露出（手、影子）不算有人推车：画面里没人，车就不能自己动
   const still = !shotHasPeople(s);
-  const op = s.hook?.selfie ? "" : operatorPrompt(s.operator, s.layout, filmerText(v, s));
+  const op = s.hook?.selfie ? "" : operatorPrompt(s.operator, s.layout, filmerText(v, s), false, !!shotScene(v, s)?.sc.outdoor);
   const au = soundPrompt(v, s, s.hook?.selfie ? selfieWho(v, s) : filmerText(v, s));
   const sp = specialText(v, s);
   const riding = (s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct);
@@ -2147,10 +2147,12 @@ function draftShot(videoId: string, shotId: string) {
 
 /** 保存机位 / 运镜；机位变了，之前截的 3D 构图作废 */
 /** 3D 机位高度和「拍摄者姿势」对不上时，自动换成高度对得上的姿势（站着 / 蹲着 / 坐着…），不留给用户手改 */
-function fitOp(x: ShortShot, camH: number, l?: SetLayout) {
+function fitOp(x: ShortShot, camH: number, l?: SetLayout, outdoor = false) {
   const op = parseOp(x.operator);
+  // 室外没人坐在地上拍
+  if (outdoor && !op.custom && op.pose === "sit") x.operator = opString((op.pose = "crouch", op));
   const ok = (id: typeof op.pose) => camH >= poseOf(id).lo && camH <= poseOf(id).hi;
-  const fit = OP_POSES.find((y) => ok(y.id));
+  const fit = OP_POSES.find((y) => ok(y.id) && !(outdoor && y.id === "sit"));
   if (op.custom || ok(op.pose)) return;
   if (fit) x.operator = opString({ ...op, pose: fit.id });
   // 哪种姿势都拿不到这个高度（比如贴地 0.35 米）：机位挪到这个姿势够得着的高度
@@ -2166,7 +2168,7 @@ export async function saveShortLayoutAction(videoId: string, shotId: string, lay
     const l = l0 ? fillActions(l0, s.description, castOf(v.families, s.family ?? 1)?.members ?? []) : null;
     if (l) await translateActions(l, s.layout);
     s.layout = l;
-    if (l && !s.hook?.selfie) fitOp(s, l.camPos[2], l);
+    if (l && !s.hook?.selfie) fitOp(s, l.camPos[2], l, !!shotScene(v, s)?.sc.outdoor);
     s.compFile = null;
     saveShortVideo(v);
     refresh(v);
@@ -2215,7 +2217,7 @@ export async function rewriteShotAction(
       `People in the 3D blocking (exactly these, nobody else in frame): ${figs.length ? figs.join("; ") : "none"}.`,
       layoutText(s.layout),
       blockingText(s.layout, rig),
-      (s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s))) || "The person filming is not visible.",
+      (s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), false, !!shotScene(v, s)?.sc.outdoor)) || "The person filming is not visible.",
     ]
       .filter(Boolean)
       .join("\n");
