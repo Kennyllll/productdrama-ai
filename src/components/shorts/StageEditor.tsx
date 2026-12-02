@@ -16,7 +16,7 @@ import { camProblems, checkCam, fitProduct, fitHeads, dodgeProps } from "@/lib/b
 import { awayFromCam, clearOfProduct } from "@/lib/auto-cast";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
-import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, needsHolder, needsPusher, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
+import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, needsGripper, needsHolder, needsPusher, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
 import { estimateRig, figuresOf, FIGURE_POSES, isCarry, JOINTS, KB002_RIG, RIG_KEYS, rideOf, rigFrom, rigLocal, type FigureKind, type FigureSpec, type JointId, type P3, type ProductRig, type RigKey } from "@/lib/figures";
 import type { SetLayout } from "@/lib/production-repo";
 import { activeItems, ITEM_TYPES, newItem, type SceneItem } from "@/lib/shorts-scenes";
@@ -1091,7 +1091,7 @@ export function StageEditor({
   // 打开就查：旧摆位里人撞进产品 / 叠在一起，自动挪开（不保存，用户看一眼再点保存）；后台自动存构图时不动
   useEffect(() => {
     if (ro || locked || noProduct || !docRef.current.bike) return;
-    if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length || needsHolder(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG) || needsPusher(docRef.current).length) commit((x) => x);
+    if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length || needsHolder(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG) || needsPusher(docRef.current).length || needsGripper(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG).length) commit((x) => x);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shotCode]);
   const problems = useMemo(() => (ro ? [] : camProblems({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene)), [ro, camNow.camPos, camNow.lookAt, camNow.lens, camScene]);

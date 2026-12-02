@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SetLayout } from "@/lib/production-repo";
 import { FIGURE_POSES, KB002_RIG, rideOf, type FigureSpec, type P3 } from "@/lib/figures";
-import { blockingText } from "@/lib/shorts-blocking";
+import { blockingText, stillMoment } from "@/lib/shorts-blocking";
 import { promptConflicts } from "@/lib/shorts-conflicts";
 
 const r = rideOf(KB002_RIG);
@@ -81,4 +81,16 @@ test("骑车：三轮车写双脚踩脚踏、平衡车写踩地；人跟车头�
   assert.match(toward, /facing the camera/);
   const acted = blockingText(lay([{ ...rider, actionEn: "waving" }]), trike).split("Person 1: ")[1] ?? "";
   assert.match(acted, /seat with both feet on the pedals, one up and forward, one down and back, waving/);
+});
+
+test("首帧只画动作第一刻：去掉 then 之后和来回转车把；车把朝正前方", () => {
+  assert.equal(stillMoment("bending over and gripping the black handlebars with both hands, gently turning them left and right to test the steering, then straightening up and nodding"), "bending over and gripping the black handlebars with both hands");
+  assert.equal(stillMoment("crouching beside the trike, smiling at Leo"), "crouching beside the trike, smiling at Leo");
+  const l = lay([fig({ custom: onGrips, action: "双手扶车把", actionEn: "holding the handlebars, wiggling them, then waving" })]);
+  const still = blockingText(l, KB002_RIG, true);
+  assert.doesNotMatch(still, /wiggling|waving/);
+  assert.match(still, /Handlebar points straight ahead/);
+  assert.match(blockingText(l, KB002_RIG), /wiggling/);
+  // 握车把的动作字多一点也认
+  assert.ok(promptConflicts(shot(lay([fig({ action: "Ryan弯腰双手握住白色三轮车的黑色车把" })])), KB002_RIG).some((c) => c.msg.includes("手没碰到车把")));
 });

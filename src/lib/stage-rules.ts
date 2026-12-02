@@ -218,6 +218,22 @@ export function holdUpright(d: StagePose, rig: ProductRig, members: Pick<CastOpt
   const cands = d.figures.filter((f) => !f.onProduct && !isCarry(f.pose));
   if (!cands.length || !d.bike) return { doc: d, note: "平衡车立着没人扶会倒：点「+ 大人」或「+ 小孩」加一个人扶车，或把车放倒" };
   const who = cands.find((f) => f.pose === "hold") ?? cands.find((f) => f.kind === "adult") ?? cands[0];
+  const g = gripHandlebar(d, who, rig, false);
+  const holder: FigureSpec = { ...g, action: !who.action ? "扶住车把" : /扶|握|推|车把/.test(who.action) ? who.action : `${who.action}，另一只手扶住车把` };
+  return { doc: { ...d, figures: d.figures.map((f) => (f.id === who.id ? holder : f)) }, note: `平衡车立着没人骑会倒：已让${figName(d.figures, who, members)}扶住车把` };
+}
+
+/** 动作写了握 / 扶 / 抓车把（不在车上、不是推车）；「从车把上解蝴蝶结」只是提到车把，不算 */
+export const GRIP_RE = /(?:扶|握|抓|推|攥|把住|按)(?:住|着|紧)?[^，。；,.;从]{0,12}(?:车把|把手|握把)|\b(?:hold|grip|grab|push)\w*\b[^,.;]{0,20}handlebar/i;
+export const wantsGrip = (f: Pick<FigureSpec, "action" | "actionEn">) => GRIP_RE.test(f.action ?? "") || GRIP_RE.test(f.actionEn ?? "");
+/** 写了握车把、3D 里手还没在握把上的人 */
+export const needsGripper = (d: StagePose, rig: ProductRig) =>
+  d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsGrip(f) && !PUSH_RE.test(f.action ?? "") && !holdsGrip(f, d, rig)) : [];
+export const gripsBoth = (f: Pick<FigureSpec, "action" | "actionEn">) => !/单手|一只手|one hand/i.test(`${f.action ?? ""} ${f.actionEn ?? ""}`);
+
+/** 人站到车把一侧（离得近的那边）、面朝车、弯腰：双手各握一个握把，或一只手握近侧握把、一只手扶车把中间；动作文字不改 */
+export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, both: boolean): FigureSpec {
+  if (!d.bike) return who;
   const [g1, g2] = gripsOf(d, rig);
   const lat = [g1[0] - g2[0], g1[2] - g2[2]];
   const n = Math.hypot(lat[0], lat[1]) || 1;
@@ -242,11 +258,10 @@ export function holdUpright(d: StagePose, rig: ProductRig, members: Pick<CastOpt
     return [r3(ox * Math.cos(th) - oz * Math.sin(th)), r3(g[1]), r3(ox * Math.sin(th) + oz * Math.cos(th))];
   };
   const a = local(near);
-  const b = local([(g1[0] + g2[0]) / 2, (g1[1] + g2[1]) / 2, (g1[2] + g2[2]) / 2]);
+  const b = local(both ? (near === g1 ? g2 : g1) : [(g1[0] + g2[0]) / 2, (g1[1] + g2[1]) / 2, (g1[2] + g2[2]) / 2]);
   const base = presetPose(who.kind, who.kind === "adult" ? "crouch" : "hold", rideOf(rig), who.h);
   const [L, R] = a[0] >= b[0] ? [a, b] : [b, a];
-  const holder: FigureSpec = { ...f0, pose: "hold", custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, handL: L, handR: R }, action: !who.action ? "扶住车把" : /扶|握|推|车把/.test(who.action) ? who.action : `${who.action}，另一只手扶住车把` };
-  return { doc: { ...d, figures: d.figures.map((f) => (f.id === who.id ? holder : f)) }, note: `平衡车立着没人骑会倒：已让${figName(d.figures, who, members)}扶住车把` };
+  return { ...f0, pose: "hold", custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, handL: L, handR: R } };
 }
 
 /** 动作写了推车（不是推人）：人站到车后面、双手扶靠背推 */
@@ -312,6 +327,11 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
   if (pushers.length) {
     out = { ...out, figures: out.figures.map((f) => (pushers.includes(f) ? pushFromBehind(out, f, rig, cam) : f)) };
     notes.push(`${pushers.map((f) => figName(d.figures, f, members)).join("、")}写了推车：已站到车后面，双手扶住靠背`);
+  }
+  const grippers = needsGripper(out, rig);
+  if (grippers.length) {
+    out = { ...out, figures: out.figures.map((f) => (grippers.includes(f) ? gripHandlebar(out, f, rig, gripsBoth(f)) : f)) };
+    notes.push(`${grippers.map((f) => figName(d.figures, f, members)).join("、")}写了握车把：已站到车把旁边，手放到握把上`);
   }
   if (needsHolder(out, rig)) {
     const h = holdUpright(out, rig, members);

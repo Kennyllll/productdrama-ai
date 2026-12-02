@@ -5,12 +5,11 @@ import type { Conflict, ShortShot } from "@/lib/shorts";
 import { handContacts } from "@/lib/shorts-blocking";
 import { BACK_CAM, FACE_RE, productView } from "@/lib/shorts-set";
 import { stripNeg } from "@/lib/shorts-sync";
+import { GRIP_RE as GRIP, gripHandlebar, gripsBoth, type StagePose } from "@/lib/stage-rules";
 
 const RIDE_EN = /\b(?:rid(?:e|es|ing)\b|straddl\w*|astride|seated on|sit(?:s|ting)? on (?:the |its |a )?(?:bike|seat|saddle|product|balance))/i;
 const RIDE_ZH = /骑|跨坐|跨在|坐在(?:车|平衡车|座)/;
 const HANDLE = /车把|把手|握把|handlebar/i;
-// 手要握在车把上的动作（扶 / 握 / 抓 / 推）；「从车把上解蝴蝶结」只是提到车把，不算
-const GRIP = /(?:扶|握|抓|推|攥|把住|按)(?:住|着|紧)?[^，。；,.;从]{0,4}(?:车把|把手|握把)|\b(?:hold|grip|grab|push)\w*\b[^,.;]{0,20}handlebar/i;
 const neg = (t: string) => stripNeg(t).replace(/(?:不|别|没)(?:要|是|能|在|有)?(?:骑|跨|坐|蹲)[^，。；,.;]*/g, " ");
 
 export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "framePrompt" | "motionPrompt"> & { camera?: string }, rig: ProductRig | null | undefined): Conflict[] {
@@ -59,7 +58,7 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     if (!ride && /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit") fig(`${who}的动作写了坐，3D 人偶不是坐姿`);
     if (!ride && rig && l.bike) {
       const grips = handContacts(f, l, rig).filter((h) => h === "grip").length;
-      if (GRIP.test(a) && !grips) fig(`${who}的动作写扶车把，3D 里手没碰到车把`);
+      if ((GRIP.test(a) || GRIP.test(f.actionEn ?? "")) && !grips) fig(`${who}的动作写扶车把，3D 里手没碰到车把`);
       if (grips && !HANDLE.test(a) && !/扶|握|推/.test(a)) fig(`${who}在 3D 里手放在车把上，动作栏没写${f.action ? "" : "（动作栏是空的）"}`);
     }
   });
@@ -109,6 +108,10 @@ export function fitFigureActions(l: SetLayout | null, rig: ProductRig | null | u
       rider = true;
       notes.push(`人偶${k + 1}「${f.action}」要坐在车上才做得到，已放到车上`);
       return { ...f, pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0 };
+    }
+    if (l.bike && rig && !f.onProduct && (GRIP.test(f.action ?? "") || GRIP.test(f.actionEn ?? ""))) {
+      notes.push(`人偶${k + 1}「${f.action}」：已站到车把旁边，手放到握把上`);
+      return gripHandlebar(l as unknown as StagePose, f, rig, gripsBoth(f));
     }
     const ok = safeAction(f, l, rig);
     notes.push(`人偶${k + 1}「${f.action || "（空）"}」3D 里做不到，改成「${ok.action}」`);

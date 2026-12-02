@@ -1435,7 +1435,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         productFacts: productText(v0.projectId, true),
         framePrompt: s0.framePrompt,
         description: s0.description,
-        facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0))].join("\n") : "没有 3D 摆位",
+        facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0), true)].join("\n") : "没有 3D 摆位",
         holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
         noBox: s0.hook ? s0.hook.entry !== "unbox" : !/\b(box|packag|unbox)/i.test(s0.framePrompt),
         // 提示词让露的拍摄者部位（拖鞋尖、手）也告诉检查，不然会当成多出来的人
@@ -1699,7 +1699,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     ]),
     // 产品朝向在下面 3D 摆位里写了，机位这段不重复
     s.layout ? layoutText(s.layout).replace(/\s*Product orientation \([^)]*\):[^.]*\./, "") : "",
-    s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt): ${blockingText(s.layout, rigOf(v))}` : "",
+    s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt): ${blockingText(s.layout, rigOf(v), true)}` : "",
     s.layout?.bike && rigOf(v)?.footY !== undefined ? `Pedals: ${PEDAL_RULE}.` : "",
     castText(v, s),
     me ? sceneText(me.sc, me.ver, me.sh, s.layout ? itemSight(s.layout) : undefined) : "",

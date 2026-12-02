@@ -193,3 +193,18 @@ test("推车的人手放在靠背上：提示词写推车、不写「手没碰�
   assert.match(t, /pushing it from behind/);
   assert.doesNotMatch(t, /hands not touching/);
 });
+
+test("动作写了双手握车把、3D 里手悬空：自动站到车把旁，双手放到两个握把上，动作文字不改", () => {
+  const rig = estimateRig(0.8, 0.5, 0.6, "tricycle");
+  const action = "Ryan弯腰双手握住白色三轮车的黑色车把，轻轻左右转动试了试转向，然后直起身，满意地点了下头";
+  const d = doc([fig({ id: "r", kind: "adult", pose: "hold", dx: 0.46, dy: -0.22, yaw: -64, h: 1.83, action })]);
+  const { doc: n, notes } = normalizeStage(d, rig);
+  const r = n.figures[0];
+  assert.deepEqual(handContacts(r, n as never, rig), ["grip", "grip"]);
+  assert.equal(r.action, action);
+  assert.ok(notes.some((x) => x.includes("握车把")));
+  assert.deepEqual(normalizeStage(n, rig).notes, []);
+  // 只写英文动作也认
+  const e = normalizeStage(doc([fig({ id: "r", kind: "adult", pose: "hold", dx: 0.46, dy: -0.22, yaw: -64, h: 1.83, actionEn: "gripping the black handlebars with both hands" })]), rig).doc.figures[0];
+  assert.ok(handContacts(e, n as never, rig).includes("grip"));
+});

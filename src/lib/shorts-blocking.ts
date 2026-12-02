@@ -92,9 +92,17 @@ export const PEDAL_RULE = "the two pedals sit at opposite ends of the crank, 180
 export const PEDAL_MOTION = "When the rider pedals, the two feet go round with the pedals in opposite directions: one goes up while the other goes down.";
 const rideFeet = (rig: ProductRig | null | undefined) => (rig?.footY !== undefined ? "both feet on the pedals, one up and forward, one down and back" : "feet on the ground");
 
-function doing(f: FigureSpec, l: SetLayout, rig?: ProductRig | null): string {
+/** 静止画面只画动作的第一刻：去掉「then …」之后的部分和转 / 晃车把这类来回的动作（不然首帧会画出拧歪的车把） */
+const BACK_AND_FORTH = /^(?:\w+ly\s+)?(?:turn|twist|wiggl|rock|swing|shak|steer|jiggl)/i;
+export function stillMoment(t: string): string {
+  const first = t.split(/,?\s*(?:and\s+)?then\b|;/i)[0];
+  const keep = first.split(/,\s*/).filter((c, i) => i === 0 || !BACK_AND_FORTH.test(c));
+  return keep.join(", ").trim() || t;
+}
+
+function doing(f: FigureSpec, l: SetLayout, rig?: ProductRig | null, still = false): string {
   const ride = f.onProduct && !!l.bike;
-  if (f.actionEn) return `${ride ? `sitting on the product's seat with ${rideFeet(rig)}, ` : ""}${f.actionEn.replace(/[.\s]+$/, "")}`;
+  if (f.actionEn) return `${ride ? `sitting on the product's seat with ${rideFeet(rig)}, ` : ""}${(still ? stillMoment(f.actionEn) : f.actionEn).replace(/[.\s]+$/, "")}`;
   if (f.custom) return ride ? "sitting on the product's seat, posed exactly like this person's mannequin in the 3D blocking render" : "posed exactly like this person's mannequin in the 3D blocking render";
   if (ride) return `${POSE_EN.ride}, ${rideFeet(rig)}`;
   return POSE_EN[effPose(f)] ?? f.pose;
@@ -171,7 +179,7 @@ function facingWord(f: FigureSpec, l: SetLayout): string {
 }
 
 /** 3D 摆位描述（英文，写进首帧提示词） */
-export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig | null): string {
+export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig | null, still = false): string {
   if (!l) return "";
   const proj = projector(l);
   const out: string[] = [];
@@ -211,9 +219,10 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
     const cut = head.ny > 1 ? " (head cropped by the top edge)" : feet.ny < -1 ? " (feet cropped by the bottom edge)" : "";
     // 没写动作也没拖手脚时，“standing / sitting on the ground” 已经在 facts 里，不重复
     const plain = !f.actionEn && !f.custom && ["stand", "sit", "crouch"].includes(effPose(f));
-    const act = [plain && facts ? "" : doing(f, l, rig), facts].filter(Boolean).join(", ");
+    const act = [plain && facts ? "" : doing(f, l, rig, still), facts].filter(Boolean).join(", ");
     out.push(`Person ${k + 1}: ${who}, ${act}, ${facingWord(f, l)}, in the ${hPos(feet.nx)} of the frame, about ${feet.z.toFixed(1)} m from the camera${rel}${cut}${f.custom && !f.actionEn ? "; arms and legs exactly as posed in the 3D blocking" : ""}.`);
   });
+  if (still && figs.some((f) => !f.onProduct && handContacts(f, l, rig).includes("grip"))) out.push("Handlebar points straight ahead, square to the front wheel, not turned.");
   out.push(`Exactly ${figs.length} ${figs.length === 1 ? "person" : "people"} in the frame, nobody else.`);
   return out.join(" ");
 }
