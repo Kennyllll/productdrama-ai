@@ -1973,8 +1973,8 @@ export function ShortStudio({
                           <>
                             {bad && !fc?.product?.length ? null : gate(bad ? "frame_ok_force" : "frame_ok", bad ? (fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "首帧通过", s.stage === "frame_ready")}
                             {fc && (s.stage === "frame_ready" || s.stage === "frame_ok") ? (
-                              fc.pass ? (
-                                <span className="self-center text-xs text-emerald-300">看图检查通过：图和提示词、3D 对得上</span>
+                              fc.pass || (s.stage === "frame_ok" && !fc.failed) ? (
+                                <span className="self-center text-xs text-emerald-300">{fc.pass ? "看图检查通过：图和提示词、3D 对得上" : "首帧已通过：检查报的问题看过了，不影响视频"}</span>
                               ) : (
                                 <div className={`w-full rounded border p-2 text-xs ${fc.failed ? "border-amber-400/40 text-amber-200" : "border-rose-400/50 bg-rose-400/5 text-rose-200"}`}>
                                   <div className="flex flex-wrap items-center justify-between gap-2">
