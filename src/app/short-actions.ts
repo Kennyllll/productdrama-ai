@@ -57,7 +57,7 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, moveText, nearestPhoto, photoFacingNote, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
+import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, moveText, nearestPhoto, photoFacingNote, photoUsable, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
 import { findTheme, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -1248,7 +1248,8 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
     // 照片模型：再发两张细节实物照，盯住最容易画错的立管弯和靠背孔
     if (!exact) {
       const photos = listAssets(v.projectId).filter((a) => a.kind === "product_photo" && fs.existsSync(assetPath(a)));
-      const side = photos.find((a) => /side|侧/i.test(a.angle));
+      const pv = s.layout?.bike ? productView(s.layout) : null;
+      const side = photos.find((a) => /side|侧/i.test(a.angle) && (!pv || photoUsable(pv, a.angle)));
       const seat = photos.find((a) => /seat|座/i.test(a.angle));
       if (side && assetPath(side) !== ph?.file) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1", file: async () => assetPath(side) });
       if (seat) out.push({ text: "is a real seat close-up: copy the backrest and its hole", file: async () => assetPath(seat) });
@@ -1839,9 +1840,9 @@ export async function quoteJobAction(videoId: string, shotId: string, kind: JobK
 const refDir = (projectId: string, colorId?: string | null) => path.join(cadDir(projectId), "short-refs", ...(colorId ? [colorId] : []));
 
 /** 产品参考图：选了颜色款用该颜色的实物照，否则用产品照；都没有就用 3D 模型渲染的参考图。车身贴纸跟在 Logo 后面 */
-export async function productRefFiles(projectId: string, colorId?: string | null): Promise<{ file: string; mime: string }[]> {
+export async function productRefFiles(projectId: string, colorId?: string | null): Promise<{ file: string; mime: string; angle?: string }[]> {
   const assets = listAssets(projectId).filter((a) => a.mime !== "image/svg+xml" && fs.existsSync(assetPath(a)));
-  const ref = (a: (typeof assets)[number]) => ({ file: assetPath(a), mime: a.mime });
+  const ref = (a: (typeof assets)[number]) => ({ file: assetPath(a), mime: a.mime, angle: a.angle ?? undefined });
   const color = colorId ? assets.filter((a) => a.kind === "color_photo" && a.colorId === colorId) : [];
   const photos = (color.length ? color : productPhotos(assets)).slice(0, 5).map(ref);
   const renders = PRODUCT_REF_VIEWS.map((r) => path.join(refDir(projectId, colorId), `${r.name}.png`)).filter((f) => fs.existsSync(f)).map((file) => ({ file, mime: "image/png" }));
@@ -1942,7 +1943,10 @@ async function frameRefs(v: ShortVideo, s: ShortShot, sent: SentRef[] = []): Pro
     if (!pk.length) throw new Error("开箱视频要先在产品页上传真实包装照片");
     for (const a of pk) urls.push(await up(readFile(keyFromPath(assetPath(a))), a.mime, `pack-${urls.length + 1}`));
   }
-  for (const f of files.slice(0, Math.max(1, fm.maxRefs - urls.length))) urls.push(await up(readFile(keyFromPath(f.file)), f.mime, `product-${urls.length + 1}`));
+  // 附带的产品照也不发另一侧 / 没写左右的侧面照（等于镜像，车头会画反）
+  const pv = s.layout?.bike ? productView(s.layout) : null;
+  const extra = files.filter((f) => !pv || !f.angle || photoUsable(pv, f.angle));
+  for (const f of (extra.length ? extra : files.filter((f) => !f.angle)).slice(0, Math.max(1, fm.maxRefs - urls.length))) urls.push(await up(readFile(keyFromPath(f.file)), f.mime, `product-${urls.length + 1}`));
   return urls.slice(0, fm.maxRefs);
 }
 

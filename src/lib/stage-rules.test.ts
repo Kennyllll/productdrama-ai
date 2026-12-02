@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { blockingText } from "./shorts-blocking";
 import assert from "node:assert/strict";
 import { estimateRig, KB002_RIG, type FigureSpec } from "@/lib/figures";
 import type { SceneItem } from "@/lib/shorts-scenes";
@@ -172,4 +173,13 @@ test("动作写了从后面推三轮车：人站到车后面、双手扶靠背�
   assert.match(notes.join(), /推车：已站到车后面/);
   assert.deepEqual(normalizeStage(n, rig).notes, []);
   assert.equal(needsPusher(doc([fig({ kind: "adult", action: "Emily 蹲在 Leo 旁边，轻轻推了他一下" })])).length, 0);
+});
+
+test("推车的人手放在靠背上：提示词写推车、不写「手没碰车」", () => {
+  const rig = estimateRig(0.8, 0.5, 0.6, "tricycle");
+  const d = doc([fig({ id: "r", kind: "adult", pose: "hold", dx: 0.29, dy: 0.5, yaw: -150, h: 1.83, action: "Ryan在后方轻轻推三轮车" }), fig({ id: "l", onProduct: true, pose: "ride", action: "Leo坐在座椅上蹬脚踏" })]);
+  const n = normalizeStage(d, rig, [], [1.58, -0.28]).doc;
+  const t = blockingText({ lens: 50, camPos: [1.58, -0.28, 1.5], lookAt: [0, 0, 0.27], bike: [0, 0], bikeYaw: 0, figures: n.figures } as never, rig);
+  assert.match(t, /pushing it from behind/);
+  assert.doesNotMatch(t, /hands not touching/);
 });

@@ -240,6 +240,13 @@ export function sideUnknown(label: string): boolean {
 
 /** 挑和这一镜拍车角度最接近的产品照；左右写明且相反的往后排。
  * 看得到车侧面的镜头不用没写左右的侧面 / 45° 照：它可能拍的是另一边，出图会照着把车头画反 */
+/** 这张实物照能不能当这一镜的同角度照：看得到车侧面时，没写左右、或拍的是另一边的都不行（等于镜像，车头会画反） */
+export function photoUsable(pv: { deg: number; lr: "left" | "right" }, label: string): boolean {
+  const a = photoAngle(label);
+  if (!a || a.deg % 180 === 0 || pv.deg <= 22.5 || pv.deg >= 157.5) return true;
+  return a.lr === pv.lr;
+}
+
 export function nearestPhoto<T extends { angle: string }>(pv: { deg: number; lr: "left" | "right" }, photos: T[]): T | null {
   let best: T | null = null;
   let score = Infinity;
@@ -247,7 +254,7 @@ export function nearestPhoto<T extends { angle: string }>(pv: { deg: number; lr:
   for (const p of photos) {
     const a = photoAngle(p.angle);
     if (!a) continue;
-    if (sidedView && sideUnknown(p.angle)) continue;
+    if (sidedView && !photoUsable(pv, p.angle)) continue;
     const d = Math.abs(pv.deg - a.deg) + (a.deg % 180 === 0 ? 0 : a.lr === pv.lr ? 0 : a.lr ? 40 : 5);
     if (d < score) [best, score] = [p, d];
   }

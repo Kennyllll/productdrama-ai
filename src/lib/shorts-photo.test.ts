@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoLayout, faceFix, keepPrevFrame, nearestPhoto, photoFacingNote, productView, sideCam, sideUnknown } from "./shorts-set";
+import { autoLayout, faceFix, keepPrevFrame, nearestPhoto, photoFacingNote, photoUsable, productView, sideCam, sideUnknown } from "./shorts-set";
 import type { SetLayout } from "./production-repo";
 
 const photos = ["00-hero", "01-45deg", "02-side", "03-back", "04-seat", "07-rear-basket", "左侧", "背面", "左前 45°"].map((angle) => ({ angle }));
@@ -74,4 +74,18 @@ test("一键摆好：机位栏写侧后方、画面要看脸，机位放在车�
 
 test("默认运镜是手持微晃；「推三轮车」不算推镜头", () => {
   assert.equal(autoLayout({ camera: "中景，从侧后方拍，手持跟拍", description: "Ryan 在后方轻轻推三轮车" }, 3).move?.kind, "handheld");
+});
+
+test("正侧面拍车的右边：不发左侧照（等于镜像），改用背面照", () => {
+  const pv = productView({ ...shot4, camPos: [1.58, -0.28, 1.5] })!;
+  assert.equal(pv.kind, "side");
+  assert.equal(pv.lr, "right");
+  assert.equal(photoUsable(pv, "左侧"), false);
+  assert.equal(photoUsable(pv, "左前 45°"), false);
+  assert.equal(photoUsable(pv, "02-side"), false);
+  assert.equal(photoUsable(pv, "右侧"), true);
+  assert.equal(photoUsable(pv, "背面"), true);
+  assert.equal(photoUsable(pv, "04-seat"), true);
+  assert.ok(["03-back", "背面"].includes(nearestPhoto(pv, tc003)?.angle ?? ""));
+  assert.equal(nearestPhoto(pv, [...tc003, { angle: "右侧" }])?.angle, "右侧");
 });

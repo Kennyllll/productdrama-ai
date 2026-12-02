@@ -119,19 +119,21 @@ function toThree(f: Pick<FigureSpec, "onProduct" | "dx" | "dy" | "yaw">, l: SetL
 }
 
 /** 两只手各碰到产品哪里（3D 里离接触点 12 cm 以内）：grip = 车把握把，seat = 座椅 */
-export function handContacts(f: FigureSpec, l: SetLayout, rig: ProductRig | null | undefined): ("grip" | "seat" | null)[] {
+export function handContacts(f: FigureSpec, l: SetLayout, rig: ProductRig | null | undefined): ("grip" | "seat" | "back" | null)[] {
   if (!rig || !l.bike || f.onProduct) return [null, null];
   const r = rideOf(rig);
   const onSeat = { onProduct: true, dx: 0, dy: 0, yaw: 0 };
   const grips = [toThree(onSeat, l, rig, [r.gripX, r.gripY, r.gripZ]), toThree(onSeat, l, rig, [-r.gripX, r.gripY, r.gripZ])];
   const seat = toThree(onSeat, l, rig, [0, r.seatY, 0]);
+  // 推车：手放在靠背后面（和 pushFromBehind 摆的位置一致）
+  const back = toThree(onSeat, l, rig, [0, rig.seatY + 0.15, -0.08]);
   const near = (a: V3, b: V3) => Math.hypot(...sub(a, b)) < 0.12;
   const j = jointsOf(f, rig);
   // 只看拖过的手：预设姿态的手垂在身边，离座椅近只是巧合，不算“碰到”
   return (["handL", "handR"] as const).map((k) => {
     if (!f.custom?.[k]) return null;
     const w = toThree(f, l, rig, j[k]);
-    return grips.some((g) => near(w, g)) ? "grip" : near(w, seat) ? "seat" : null;
+    return grips.some((g) => near(w, g)) ? "grip" : near(w, seat) ? "seat" : Math.hypot(...sub(w, back)) < 0.18 ? "back" : null;
   });
 }
 
@@ -146,7 +148,7 @@ function bodyFacts(f: FigureSpec, l: SetLayout, rig: ProductRig | null | undefin
   const feet = pose === "sit" ? "" : up === 0 ? " with both feet on the ground" : up === 1 ? " with one foot lifted off the ground" : " with both feet off the ground";
   const hands = handContacts(f, l, rig);
   const g = hands.filter((h) => h === "grip").length;
-  const touch = g === 2 ? "both hands on the product's handlebar grips" : g === 1 ? "one hand on a handlebar grip" : hands.includes("seat") ? "one hand on the product's seat" : "";
+  const touch = g === 2 ? "both hands on the product's handlebar grips" : g === 1 ? "one hand on a handlebar grip" : hands.includes("back") ? `${hands.every((h) => h === "back") ? "both hands" : "one hand"} on the back of the product's seat, pushing it from behind (hands off the handlebar and off the rider)` : hands.includes("seat") ? "one hand on the product's seat" : "";
   return [base + feet, touch].filter(Boolean).join(", ");
 }
 
