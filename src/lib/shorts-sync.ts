@@ -56,7 +56,8 @@ export function basisOf(s: ShortShot, place: Place | null): ShotBasis {
     lens: l ? Math.round(l.lens) : 0,
     camH: l ? Math.round(l.camPos[2] * 20) / 20 : 0,
     view: pv ? VIEW_LABEL[pv.kind] : "",
-    operator: opString(parseOp(s.operator)),
+    // 空着 = 自动：检查时按机位高度定姿势，这里不能先变成「站着」
+    operator: (s.operator ?? "").trim() ? opString(parseOp(s.operator)) : "",
     block: l ? blockingKey(l) : "",
   };
 }
