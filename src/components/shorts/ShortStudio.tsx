@@ -626,6 +626,7 @@ export function ShortStudio({
     pending?.seconds,
     pending?.reason,
     pending?.overLimit,
+    pending ? !pending.quote && !pending.quoteErr : false,
     v.id,
   ]);
 
@@ -2496,7 +2497,7 @@ export function ShortStudio({
           busy={busy}
           onChange={(p) =>
             // 改原因时保留旧报价，不让审批框重绘、输入框失焦；300ms 后重新估价，服务器批准时还会再查一次
-            setPending((cur) => (cur ? { ...cur, ...p, ...("reason" in p ? {} : { quote: null }) } : cur))
+            setPending((cur) => (!cur || ("seconds" in p && p.seconds === cur.seconds) ? cur : { ...cur, ...p, ...("reason" in p ? {} : { quote: null, quoteErr: undefined }) }))
           }
           onCancel={() => setPending(null)}
           onFix={(c, ai) => fixConflict(pending.shotId, c, ai)}
@@ -2656,7 +2657,7 @@ function Approval({
         {!q && pending.quoteErr ? (
           <p role="alert" className="rounded-md bg-red-500/10 px-3 py-2 text-red-300">还不能生成：{pending.quoteErr}</p>
         ) : !q ? (
-          <p className="text-neutral-400">估价中（免费）…</p>
+          <p className="flex min-h-48 items-center justify-center rounded-lg border border-white/10 text-neutral-400">估价中（免费）…</p>
         ) : (
           <div className="space-y-1 rounded-lg border border-white/10 p-3 text-xs">
             {row("模型", videoModelLabel(q.model))}
