@@ -57,7 +57,7 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, SCENE_LAYOUT_TXT, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoFacingNote, photoUsable, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
+import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, SCENE_LAYOUT_TXT, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
 import { findTheme, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -129,13 +129,14 @@ function load(videoId: string): ShortVideo {
 
 const refresh = (v: { projectId: string; id: string }) => revalidatePath(`/projects/${v.projectId}/shorts/${v.id}`);
 
-function productText(projectId: string): string {
+/** checks=true：给自动检查用，只发已确认的资料（没确认的可能写错，照着查会误报） */
+function productText(projectId: string, checks = false): string {
   const p = getProduct(projectId);
   if (!p) return "（产品资料为空）";
   return [
     `名称：${p.name || "未填写"}；品类：${p.category || "未填写"}`,
     p.sellingPoints.length ? `卖点：${p.sellingPoints.join("；")}` : "",
-    ...p.bible.filter((f) => f.value.trim()).map((f) => `${f.label}：${f.value}`),
+    ...p.bible.filter((f) => f.value.trim() && !(checks && f.needsConfirmation)).map((f) => `${f.label}：${f.value}`),
   ]
     .filter(Boolean)
     .join("\n");
@@ -1169,6 +1170,8 @@ function colorText(v: ShortVideo): string {
 
 interface RefPart {
   text: string;
+  /** 发的是哪张产品照（附带照去重用） */
+  src?: string;
   file: () => Promise<string | null>;
 }
 
@@ -1266,6 +1269,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
         text: exact
           ? `is a real photo of the product: copy its colors, materials, logo and stickers; its shape matches the exact 3D render above. ${NO_EXTRA} ${ph.note}`
           : `is a real photo of the product: draw every part exactly like it. ${NO_EXTRA} ${ph.note} The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes`,
+        src: ph.file,
         file: async () => ph.file,
       });
     // 照片模型：再发两张细节实物照，盯住最容易画错的立管弯和靠背孔
@@ -1276,11 +1280,11 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       const seat = photos.find((a) => /seat|座/i.test(a.angle));
       // 已发了这一面的照片：不再多发翻转图（翻转图上的字是反的，发两张出图就照抄成镜像字标）
       const sideOk = !!side && side.file !== ph?.file && !(side.mirrored && ph);
-      if (side && sideOk) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), file: async () => side.file });
-      if (seat) out.push({ text: "is a real seat close-up: copy the backrest and its hole", file: async () => assetPath(seat) });
+      if (side && sideOk) out.push({ text: "is a real side photo: copy every part; the white stem curves back toward the seat, never a straight post. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), src: side.file, file: async () => side.file });
+      if (seat) out.push({ text: "is a real seat close-up: copy the backrest and its hole", src: assetPath(seat), file: async () => assetPath(seat) });
       // 发了翻转图：字标特写编上号，写明字必须照它正着写
       const logo = photos.find((a) => /logo|字标/i.test(a.angle));
-      if (logo && (ph?.mirrored || (sideOk && side?.mirrored))) out.push({ text: LOGO_TXT, file: async () => assetPath(logo) });
+      if (logo && (ph?.mirrored || (sideOk && side?.mirrored))) out.push({ text: LOGO_TXT, src: assetPath(logo), file: async () => assetPath(logo) });
     }
   }
   const me = shotScene(v, s);
@@ -1424,7 +1428,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
       const r = await reviewShortFrame({
         image: bytes,
         productName: getProduct(v0.projectId)?.name ?? "",
-        productFacts: productText(v0.projectId),
+        productFacts: productText(v0.projectId, true),
         framePrompt: s0.framePrompt,
         description: s0.description,
         facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0))].join("\n") : "没有 3D 摆位",
@@ -1574,7 +1578,7 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       if (!frames.length) throw new Error("视频截不出画面");
       const car = s0.hook?.scene === "car";
       const ref = car ? undefined : (await productRefFiles(v0.projectId, v0.colorId))[0];
-      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId), productAbsent: car });
+      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car });
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at };
@@ -1682,7 +1686,11 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const NOTES = "@@NOTES@@";
   const parts = [
     s.hook?.selfie ? SELFIE_STYLE : me?.sc.outdoor ? (FRAME_STYLE[look] ?? FRAME_STYLE.ugc).replace("filmed it at home: natural indoor light", "filmed it outside the house: natural outdoor daylight") : (FRAME_STYLE[look] ?? FRAME_STYLE.ugc),
-    ...refLines(plan.map((r) => r.text)),
+    ...refLines([
+      ...plan.map((r) => r.text),
+      ...packOf(v, s).map(() => "is a real photo of the product packaging"),
+      ...extraRefs(v, s, plan, frameModelOf(s).maxRefs - plan.length - packOf(v, s).length).map((f) => f.text),
+    ]),
     // 产品朝向在下面 3D 摆位里写了，机位这段不重复
     s.layout ? layoutText(s.layout).replace(/\s*Product orientation \([^)]*\):[^.]*\./, "") : "",
     s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt): ${blockingText(s.layout, rigOf(v))}` : "",
@@ -1696,7 +1704,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), true),
     s.hook?.selfie ? "" : "Nobody looks into the lens: each person's eyes are on the product, their hands or another person.",
     s.productNote.trim()
-      ? `Product: ${p?.name || "the product"} — use the product reference photos for its parts (which way it faces comes only from the 3D blocking): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "structure")?.value.trim() || p?.bible.find((f) => f.key === "geometry")?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
+      ? `Product: ${p?.name || "the product"} — use the product reference photos for its parts (which way it faces comes only from the 3D blocking): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "structure" && !f.needsConfirmation)?.value.trim() || p?.bible.find((f) => f.key === "geometry" && !f.needsConfirmation)?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
       : "",
     colorText(v),
     needsComposite(s.compositeNote) ? "Any screen, projection or printed graphic on the product is left plain/blank; it will be composited later." : "",
@@ -1900,9 +1908,14 @@ export async function quoteJobAction(videoId: string, shotId: string, kind: JobK
 const refDir = (projectId: string, colorId?: string | null) => path.join(cadDir(projectId), "short-refs", ...(colorId ? [colorId] : []));
 
 /** 产品参考图：选了颜色款用该颜色的实物照，否则用产品照；都没有就用 3D 模型渲染的参考图。车身贴纸跟在 Logo 后面 */
-export async function productRefFiles(projectId: string, colorId?: string | null): Promise<{ file: string; mime: string; angle?: string }[]> {
+type RefFile = { file: string; mime: string; angle?: string; kind?: string };
+export async function productRefFiles(projectId: string, colorId?: string | null): Promise<RefFile[]> {
+  return productRefFilesSync(projectId, colorId);
+}
+
+function productRefFilesSync(projectId: string, colorId?: string | null): RefFile[] {
   const assets = listAssets(projectId).filter((a) => a.mime !== "image/svg+xml" && fs.existsSync(assetPath(a)));
-  const ref = (a: (typeof assets)[number]) => ({ file: assetPath(a), mime: a.mime, angle: a.angle ?? undefined });
+  const ref = (a: (typeof assets)[number]): RefFile => ({ file: assetPath(a), mime: a.mime, angle: a.angle ?? undefined, kind: a.kind });
   const color = colorId ? assets.filter((a) => a.kind === "color_photo" && a.colorId === colorId) : [];
   const photos = (color.length ? color : productPhotos(assets)).slice(0, 5).map(ref);
   const renders = PRODUCT_REF_VIEWS.map((r) => path.join(refDir(projectId, colorId), `${r.name}.png`)).filter((f) => fs.existsSync(f)).map((file) => ({ file, mime: "image/png" }));
@@ -1911,6 +1924,31 @@ export async function productRefFiles(projectId: string, colorId?: string | null
   const product = photos.length ? photos : renders;
   return product.length ? [...product, ...logo, ...stickers] : [];
 }
+
+const extraText = (f: RefFile) =>
+  f.kind === "logo"
+    ? "is the brand logo artwork: the lettering on the product reads exactly like this, never mirrored"
+    : f.kind === "sticker"
+      ? "is a sticker on the product: show it only where the real photos show it"
+      : !f.angle
+        ? "is another real product photo: copy part shapes, colors and logo only; which way the product faces comes only from the 3D blocking"
+        : photoAngle(f.angle)
+          ? `is another real product photo (${f.angle}), taken from a different angle than this shot: copy part shapes, colors and logo only, never which way it faces`
+          : `is a real close-up of the product (${f.angle}): copy that part, and any logo exactly as and where it appears there`;
+
+/** 附带的产品照：已发的不重发；和这一镜方向差太多、另一侧、没写左右的不发；每张都在提示词里写明是什么（不写，出图 AI 会把几个方向混着画） */
+function extraRefs(v: ShortVideo, s: ShortShot, plan: RefPart[], room: number): (RefFile & { text: string })[] {
+  if (s.hook?.scene === "car" || room <= 0) return [];
+  const files = productRefFilesSync(v.projectId, v.colorId);
+  const sent = new Set(plan.flatMap((r) => (r.src ? [r.src] : [])));
+  const pv = s.layout?.bike ? productView(s.layout) : null;
+  const pick = files.filter((f) => !sent.has(f.file) && (!pv || !f.angle || extraPhotoOk(pv, f.angle)));
+  const list = pick.length || sent.size ? pick : files.filter((f) => !f.angle).slice(0, 1);
+  return list.slice(0, room).map((f) => ({ ...f, text: extraText(f) }));
+}
+
+const packOf = (v: ShortVideo, s: ShortShot) =>
+  s.hook?.scene === "car" || !findTemplate(v.templateId).needsPackaging ? [] : listAssets(v.projectId).filter((a) => a.kind === "packaging_photo" && fs.existsSync(assetPath(a))).slice(0, 3);
 
 /** 用 3D 模型按本镜机位角度渲染的产品参考图（免费），锁住产品朝向 */
 function angleRefPath(v: ShortVideo, s: ShortShot): string | null {
@@ -1994,20 +2032,18 @@ async function frameRefs(v: ShortVideo, s: ShortShot, sent: SentRef[] = []): Pro
   const files = car ? [] : await productRefFiles(v.projectId, v.colorId);
   if (!car && !files.length) throw new Error("没有产品参考图：先上传产品照，或在短视频列表页用 3D 模型渲染参考图（免费）");
   const urls: string[] = [];
-  for (const r of refPlan(v, s)) {
+  const plan = refPlan(v, s);
+  for (const r of plan) {
     const f = await r.file();
     if (!f) throw new Error("3D 构图图片丢了：点「退回构图」，再点「一键摆好全部镜头」自动重存（免费）");
     urls.push(await up(readFile(keyFromPath(f)), "image/png", `ref-${urls.length + 1}.png`));
   }
   if (!car && findTemplate(v.templateId).needsPackaging) {
-    const pk = listAssets(v.projectId).filter((a) => a.kind === "packaging_photo" && fs.existsSync(assetPath(a))).slice(0, 3);
+    const pk = packOf(v, s);
     if (!pk.length) throw new Error("开箱视频要先在产品页上传真实包装照片");
     for (const a of pk) urls.push(await up(readFile(keyFromPath(assetPath(a))), a.mime, `pack-${urls.length + 1}`));
   }
-  // 附带的产品照也不发另一侧 / 没写左右的侧面照（等于镜像，车头会画反）
-  const pv = s.layout?.bike ? productView(s.layout) : null;
-  const extra = files.filter((f) => !pv || !f.angle || photoUsable(pv, f.angle));
-  for (const f of (extra.length ? extra : files.filter((f) => !f.angle)).slice(0, Math.max(1, fm.maxRefs - urls.length))) urls.push(await up(readFile(keyFromPath(f.file)), f.mime, `product-${urls.length + 1}`));
+  for (const f of extraRefs(v, s, plan, fm.maxRefs - urls.length)) urls.push(await up(readFile(keyFromPath(f.file)), f.mime, `product-${urls.length + 1}`));
   return urls.slice(0, fm.maxRefs);
 }
 

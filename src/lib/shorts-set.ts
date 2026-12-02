@@ -247,6 +247,12 @@ export function photoUsable(pv: { deg: number; lr: "left" | "right" }, label: st
   return a.lr === pv.lr;
 }
 
+/** 附带的实物照能不能发：细节照都行；方向照要能当同侧照用，且和这一镜拍车的方向差不到 90°（不然出图 AI 会把前后混着画） */
+export function extraPhotoOk(pv: { deg: number; lr: "left" | "right" }, label: string): boolean {
+  const a = photoAngle(label);
+  return !a || (photoUsable(pv, label) && Math.abs(a.deg - pv.deg) < 90);
+}
+
 export function nearestPhoto<T extends { angle: string }>(pv: { deg: number; lr: "left" | "right" }, photos: T[]): T | null {
   let best: T | null = null;
   let score = Infinity;

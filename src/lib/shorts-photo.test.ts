@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoLayout, faceFix, keepPrevFrame, mirrorAngle, missingSidePhoto, nearestPhoto, photoFacingNote, photoUsable, productView, sideCam, sideUnknown } from "./shorts-set";
+import { autoLayout, extraPhotoOk, faceFix, keepPrevFrame, mirrorAngle, missingSidePhoto, nearestPhoto, photoFacingNote, photoUsable, productView, sideCam, sideUnknown } from "./shorts-set";
 import type { SetLayout } from "./production-repo";
 
 const photos = ["00-hero", "01-45deg", "02-side", "03-back", "04-seat", "07-rear-basket", "左侧", "背面", "左前 45°"].map((angle) => ({ angle }));
@@ -126,4 +126,15 @@ test("产品照提示词写明不许加照片里没有的标志、贴纸、字�
   const src = fs.readFileSync("src/app/short-actions.ts", "utf8");
   assert.match(src, /no extra badges, emblems, reflectors, lights, stickers or text/);
   assert.equal(src.match(/draw every part exactly like it\. \$\{NO_EXTRA\}|its shape matches the exact 3D render above\. \$\{NO_EXTRA\}/g)?.length, 2);
+});
+
+test("附带照：从左后方拍车，不发车前方的照片、没写左右的侧面照；细节照照发", () => {
+  const pv = { deg: 135, lr: "left" as const };
+  assert.equal(extraPhotoOk(pv, "01-45deg"), false);
+  assert.equal(extraPhotoOk(pv, "00-hero"), false);
+  assert.equal(extraPhotoOk(pv, "02-side"), false);
+  assert.equal(extraPhotoOk(pv, "03-back"), true);
+  assert.equal(extraPhotoOk(pv, "左侧"), true);
+  assert.equal(extraPhotoOk(pv, "05-logo-frame"), true);
+  assert.equal(extraPhotoOk({ deg: 0, lr: "left" }, "03-back"), false);
 });
