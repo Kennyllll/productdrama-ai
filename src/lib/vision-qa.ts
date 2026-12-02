@@ -311,7 +311,7 @@ export function frameProductIssues(runs: unknown[], minVotes = Math.floor(runs.l
 }
 
 /** 短视频首帧：对照提示词和 3D 摆位看图，只报明显看得出的不一致 */
-export async function reviewShortFrame(o: { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer }): Promise<VisionReview> {
+export async function reviewShortFrame(o: { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; filmer?: string; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer }): Promise<VisionReview> {
   const name = o.productName || "product";
   const prompt = o.car
     ? [
@@ -330,6 +330,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
     `Image prompt that was used: ${o.framePrompt}`,
     `Shot description (Chinese): ${o.description}`,
     `3D blocking (the truth for people, poses, product direction and camera): ${o.facts3d}`,
+    o.filmer ? `The person filming (what the prompt allows of them in frame): ${o.filmer}` : "",
     `Holiday: ${o.holiday}.`,
     "Checklist:",
     "1. People: the number of people and who they are (adult/child, boy/girl) match the 3D blocking; nobody extra, nobody missing, nobody duplicated.",
@@ -349,13 +350,13 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
         ]
       : []),
     o.holiday === "none" ? "5. No holiday decorations, trees, gifts, bows or holiday outfits." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
-    `6. Must not appear: the person filming (only a hand or feet at the frame edge if the prompt says so)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos.`,
+    `6. Must not appear: the person filming (body parts that the "person filming" line above allows at the frame edge, e.g. slipper toes or a hand, are correct and never an issue; a loose shoe or toy lying on the ground is a prop, not an extra person)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos.`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     `8. Framing like real phone ads: empty ground or floor below the lowest wheel or foot takes at most about ${o.groundMax ?? 20}% of the frame height; the ${name} (with its rider, if any) is not tiny; an adult next to the product is not shown full-length standing while the ${name} is a small object at their feet.`,
     o.productRefs?.length
       ? 'Return JSON only: {"pass": boolean, "issues": string[], "parts": [{"part": string, "expect": string, "seen": string, "visible": "clear" | "partly" | "hidden", "same": "yes" | "no" | "unsure", "note": string}]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"); product part differences go only in "parts", whose "note" is one short Simplified Chinese sentence saying what differs (empty if same is "yes").'
       : 'Return JSON only: {"pass": boolean, "issues": string[], "product": string[]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"). "product" repeats only the issues where the product itself differs from the real product (a part missing, extra, bent, reshaped, resized or moved); a part hidden by a person or the frame edge is not an issue.',
-  ].join("\n");
+  ].filter(Boolean).join("\n");
   const refs = o.car ? [] : (o.productRefs ?? []).slice(0, 5);
   const parts = [{ text: prompt }, await jpegPart(o.image, 1536)];
   if (o.cadRender && !o.car) parts.push({ text: `Exact factory CAD render of the ${name} from this shot's camera angle:` }, await jpegPart(o.cadRender, 1024));

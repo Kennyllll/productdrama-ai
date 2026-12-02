@@ -1438,6 +1438,8 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0))].join("\n") : "没有 3D 摆位",
         holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
         noBox: s0.hook ? s0.hook.entry !== "unbox" : !/\b(box|packag|unbox)/i.test(s0.framePrompt),
+        // 提示词让露的拍摄者部位（拖鞋尖、手）也告诉检查，不然会当成多出来的人
+        filmer: s0.hook?.selfie ? undefined : operatorPrompt(s0.operator, s0.layout, filmerText(v0, s0), true),
         car: s0.hook?.scene === "car" ? { person: carPersonText(v0, s0) } : undefined,
         ...(await checkRefs(v0, s0)),
         cadRender: await cadRenderFor(v0, s0),
