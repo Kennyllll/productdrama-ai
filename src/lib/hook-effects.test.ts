@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HOOK_CASES, HOOK_EFFECTS, hookAss, PRESET_EFFECT, wrap } from "@/lib/hook-effects";
 import { cleanHookData, PRESET_HOOKS } from "@/lib/hooks";
-import { finalSeconds, hookParts, hooksOf, isExtraHook, shotSound, type ShortShot } from "@/lib/shorts";
+import { finalSeconds, frameModelOf, hookParts, hooksOf, isExtraHook, shotSound, type ShortShot } from "@/lib/shorts";
 
 test("预设 Hook 各用一种不同效果，每种效果都有带广告库链接的真实案例", () => {
   const fx = PRESET_HOOKS.map((h) => h.effect);
@@ -39,7 +39,7 @@ test("逐词出现：词数等于事件数；对比每 0.5 秒一个词；切成
 });
 
 test("声音默认关；视频开了才带；自拍开头强制带", () => {
-  assert.equal(shotSound({}, { hook: { name: "x" } }), true);
+  assert.equal(shotSound({}, { hook: { name: "x" } }), false);
   assert.equal(shotSound({ sound: false }, { hook: { name: "x" } }), false);
   assert.equal(shotSound({ sound: true }, {}), true);
   assert.equal(shotSound({ sound: false }, { hook: { name: "x", selfie: true } }), true);
@@ -84,4 +84,11 @@ test("车里自拍跟读字幕：台词每 3 个词一组，最后一个词紫�
   assert.match(a, /one two \{\\rTalkHi\}three\{\\rTalk\}/);
   assert.match(a, /0:00:04\.00,0:00:06\.00,TopBox/);
   assert.ok(hookAss("talkWords", "", 4, 0, { line: "hi there" }));
+});
+
+test("首帧模型没选过：有人出镜默认 Sunburst，只拍产品默认 Seedream，选过的照旧", () => {
+  const withPeople = { layout: { figures: [{}] } } as unknown as ShortShot;
+  assert.equal(frameModelOf(withPeople).id, "sunburst");
+  assert.equal(frameModelOf({ layout: { figures: [] } } as unknown as ShortShot).id, "seedream");
+  assert.equal(frameModelOf({ ...withPeople, frameModel: "seedream" }).id, "seedream");
 });

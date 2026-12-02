@@ -43,7 +43,10 @@ export const SHORT_FRAME_MODELS = [
   { id: "sunburst", model: FRAME_MODEL, label: "Sunburst", note: "Logo 字和构图更准", usd: FRAME_USD_FALLBACK, maxRefs: 16 },
 ] as const;
 export type ShortFrameModelId = (typeof SHORT_FRAME_MODELS)[number]["id"];
-export const frameModelOf = (s: Pick<ShortShot, "frameModel">) => SHORT_FRAME_MODELS.find((m) => m.id === s.frameModel) ?? SHORT_FRAME_MODELS[0];
+/** 没选过模型时：有人出镜用 Sunburst（像手机真拍），只拍产品用 Seedream（便宜） */
+export const frameModelOf = (s: Pick<ShortShot, "frameModel"> & { layout?: ShortShot["layout"]; hook?: ShortShot["hook"] }) =>
+  SHORT_FRAME_MODELS.find((m) => m.id === s.frameModel) ??
+  SHORT_FRAME_MODELS[s.hook?.selfie || s.layout?.figures?.length || s.layout?.figure ? 1 : 0];
 
 export interface ShortTemplate {
   id: string;
@@ -330,7 +333,7 @@ export const emptyShortData = (templateId = "pov-gift", theme?: { theme: string;
 
 /** 这一镜生成视频时带不带声音：自拍开头强制带；其余跟视频的声音开关 */
 export const shotSound = (v: Pick<ShortVideoData, "sound"> & { shots?: Pick<ShortShot, "id" | "hook">[] }, s: Pick<ShortShot, "hook">): boolean =>
-  Boolean(s.hook?.selfie || v.sound !== false || (s.hook?.partOf && v.shots?.some((x) => x.id === s.hook!.partOf && x.hook?.selfie)));
+  Boolean(s.hook?.selfie || v.sound === true || (s.hook?.partOf && v.shots?.some((x) => x.id === s.hook!.partOf && x.hook?.selfie)));
 /** 开头的字幕效果；加效果之前采用的 Hook 开头按 Hook 名字补上 */
 export const hookEffectOf = (h: ShotHook | undefined): HookEffectId | undefined => h?.effect ?? (h?.libId ? PRESET_EFFECT[h.libName ?? h.name] : undefined);
 

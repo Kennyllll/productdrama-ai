@@ -599,6 +599,7 @@ export function ShortStudio({
   };
 
   // 审批框：参数变化时重新估价（免费）
+  const quoteMissing = pending ? !pending.quote && !pending.quoteErr : false;
   useEffect(() => {
     if (!pending) return;
     let stale = false;
@@ -626,7 +627,7 @@ export function ShortStudio({
     pending?.seconds,
     pending?.reason,
     pending?.overLimit,
-    pending ? !pending.quote && !pending.quoteErr : false,
+    quoteMissing,
     v.id,
   ]);
 
@@ -874,7 +875,7 @@ export function ShortStudio({
               )}
             </select>
             <label className="flex items-center gap-1 text-xs text-neutral-300" title="开不开声音价格一样；后期不要声音，在下面「预览与导出」里关">
-              <input type="checkbox" checked={v.sound !== false} disabled={busy} onChange={(e) => act(() => saveShortVideoAction(v.id, { sound: e.target.checked }))} />
+              <input type="checkbox" checked={v.sound === true} disabled={busy} onChange={(e) => act(() => saveShortVideoAction(v.id, { sound: e.target.checked }))} />
               声音（只有环境音和动作声效，价格一样）{v.shots.some((x) => x.hook?.selfie) ? "：自拍开头那一镜不管这里，总是带声音和台词" : ""}
             </label>
             <span>

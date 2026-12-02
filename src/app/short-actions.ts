@@ -1138,7 +1138,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
 }
 
 const FRAME_STYLE: Record<string, string> = {
-  ugc: "Vertical 9:16 photo that looks like a real parent took it (the phone and the parent's hands are never in the picture): the natural light of the place (daylight outdoors, room light indoors), slight handheld angle, a candid mid-action moment, not posed, everyday clutter, everything in focus (no shallow depth of field), true-to-life skin and fabrics. Photorealistic, not staged, no cinematic grading.",
+  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics. Photorealistic, not staged, no cinematic grading.",
   cinematic: "Vertical 9:16 cinematic film still, shot on cinema camera, motivated lighting, shallow depth of field, fine film grain. Photorealistic.",
 };
 
@@ -1697,11 +1697,12 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const FRAME_PROMPT_MAX = frameModelOf(s).id === "sunburst" ? FRAME_PROMPT_LIMIT : Infinity;
   const lead = "Shot notes (wardrobe, expression, light and mood only; positions, actions and background come from above): ";
   // 衣服以家庭库为准、自拍画风以手机前置为准：补充文字里打架的句子直接删掉
-  const notes = cleanShotNotes(s.framePrompt.trim().replace(/^English:\s*/i, ""), {
+  const notes0 = cleanShotNotes(s.framePrompt.trim().replace(/^English:\s*/i, ""), {
     wardrobe: (s.layout?.figures ?? []).some((f) => f.memberId),
     // 手机随手拍的模板也不要电影画风（胶片颗粒、浅景深）
     selfie: Boolean(s.hook?.selfie) || findTemplate(v.templateId).look !== "cinematic",
   }).text;
+  const notes = dropGlare(notes0);
   const build = () => {
     const rest = parts.filter((x) => x !== NOTES).join("\n").length + 1;
     const room = FRAME_PROMPT_MAX - rest - lead.length;
@@ -1803,8 +1804,8 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   const riding = (s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct);
   const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `The ${PEDAL_RULE}.${riding ? ` ${PEDAL_MOTION}` : ""}\n` : "";
   // 骑向镜头时车越来越大、角度一直变，模型最容易画错结构：改成横着骑过画面
-  const motion0 = dropGlare(s.motionPrompt);
-  const motion = riding ? dropCameraMoves(motion0).replace(/\b(?:straight |directly )?(?:toward|towards|at|into) (?:the )?(?:camera|lens|viewer)\b/gi, "slowly forward across the frame, front wheel first") : dropCameraMoves(motion0);
+  const motion0 = dropGlare(s.motionPrompt.replace(/^English:\s*/i, ""));
+  const motion = riding ? dropCameraMoves(motion0).replace(/\b(?:straight |directly )?(?:toward|towards|at|into) (?:the )?(?:camera|lens|viewer|parents|mom|dad|mommy|daddy|them)\b/gi, "slowly forward across the frame, front wheel first") : dropCameraMoves(motion0);
   const moving = !!s.layout?.move && s.layout.move.kind !== "static";
   const stay = still
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`

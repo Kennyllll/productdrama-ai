@@ -29,8 +29,11 @@ export function cleanShotNotes(notes: string, opts: { wardrobe: boolean; selfie:
 }
 
 /** 动作提示词里删掉反光、闪光的句子 */
+// 广告片用词：画面会变得太干净、太完美，一看就是 AI
+const AD_LOOK = /\b(bright finish|clean finish|flawless|pristine|spotless|immaculate|perfect(?:ly)?|cheerful (?:family )?mood|everything in focus|catalog|showroom|studio light\w*|commercial)\b/i;
+
 export function dropGlare(t: string): string {
-  return clauses(t).filter((c) => !GLARE.test(c)).join(", ").replace(/\.,/g, ".").replace(/,\s*$/, "");
+  return clauses(t).filter((c) => !GLARE.test(c) && !AD_LOOK.test(c)).join(", ").replace(/\.,/g, ".").replace(/,\s*$/, "");
 }
 
 const SIDE_EN = /\b(?:on|in|to|at)\s+the\s+(?:far\s+)?(?:left|right)(?:\s+(?:side|half|third|edge))?(?:\s+of\s+the\s+(?:frame|screen|shot|image|picture))?/gi;
