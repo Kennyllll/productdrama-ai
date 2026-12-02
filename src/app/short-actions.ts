@@ -57,7 +57,7 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, missingSidePhoto, moveText, nearestPhoto, photoFacingNote, photoUsable, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
+import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, SCENE_LAYOUT_TXT, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoFacingNote, photoUsable, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
 import { findTheme, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -1289,7 +1289,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
   const sceneRef = () => {
     if (!me?.ver.refJobId) return;
     out.push({
-      text: "is the approved reference photo of this location with nobody in it: the house, yard, room and furniture in this shot belong to this same place. Match its architecture, materials, colors and lighting; which parts show depends on the camera in Image 1.",
+      text: sceneRefText(me.ver.refCam, s.layout),
       file: async () => {
         const j = getJob(me.ver.refJobId!);
         const f = j && jobFilePath(j);
@@ -1756,8 +1756,15 @@ function castText(v: ShortVideo, s: ShortShot): string {
 }
 
 /** 空场景参考图：只有房间和主题布置，没有人、没有产品 */
-function scenePromptOf(me: NonNullable<ReturnType<typeof shotScene>>): string {
+/** 场地照片照着这一镜的 3D 画面出：房子、草坪、树的左右和 3D 一样 */
+function sceneComp(v: ShortVideo, s: ShortShot): string | null {
+  const f = s.compFile ? path.join(videoDir(v.projectId, v.id), s.compFile) : null;
+  return f && fs.existsSync(f) ? f : null;
+}
+
+function scenePromptOf(me: NonNullable<ReturnType<typeof shotScene>>, withLayout = false): string {
   return [
+    withLayout ? SCENE_LAYOUT_TXT : "",
     me.sc.outdoor
       ? "Vertical 9:16 ordinary smartphone photo of this empty outdoor place, taken at adult eye level, natural everyday daylight, real lived-in neighborhood, not a showroom or 3D render."
       : "Vertical 9:16 ordinary smartphone photo of an empty room, taken at adult eye level from the open side of the room, everyday indoor light, lived-in but tidy, real home, not a showroom or 3D render.",
@@ -1820,7 +1827,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const secs = kind === "video" ? Math.round(seconds) : 0;
   const me = kind === "scene" ? shotScene(v, s) : null;
   if (kind === "scene" && !me) throw new Error("本镜还没有场地");
-  const prompt = kind === "video" ? videoPromptOf(v, s) : kind === "scene" ? scenePromptOf(me!) : framePromptOf(v, s);
+  const prompt = kind === "video" ? videoPromptOf(v, s) : kind === "scene" ? scenePromptOf(me!, !!sceneComp(v, s)) : framePromptOf(v, s);
   // 5000 字上限只有 Sunburst（首帧选 Sunburst、场地参考图）有；Seedream 不拦
   if ((kind === "scene" || (kind === "frame" && frameModelOf(s).id === "sunburst")) && prompt.length > 5000) throw new Error(`提示词 ${prompt.length} 字符，超过 Sunburst 的 5000 上限：首帧换成 Seedream 4.5 就能出`);
   const hash = paramsKey(kind, { prompt, seconds: secs, resolution: kind === "video" ? v.resolution : kind === "frame" ? jobModelOf(kind, s) : "", frameJobId: kind === "video" ? s.frameJobId : kind === "scene" ? `${me!.sc.id}:v${me!.ver.v}` : s.compFile });
@@ -2266,7 +2273,10 @@ async function runInBackground(key: string, videoId: string, shotId: string, kin
               return { ...a };
             })()
           : kind === "scene"
-            ? { prompt: p.prompt, quality: "high", resolution: "2k", aspect_ratio: "9:16", enhance_prompt: false }
+            ? await (async () => {
+                const sc = sceneComp(p.v, p.s);
+                return { prompt: p.prompt, ...(sc ? { image_urls: [await uploadFile(fs.readFileSync(sc), "image/png")] } : {}), quality: "high", resolution: "2k", aspect_ratio: "9:16", enhance_prompt: false };
+              })()
             : await (async () => {
                 const refs = await frameRefs(p.v, p.s, sent);
                 if (!refs.length) throw new Error("没有参考图：先在 3D 里点「保存」");
@@ -2574,6 +2584,7 @@ async function drive(job: JobRecord): Promise<void> {
         if (me) {
           me.ver.refJobId = job.id;
           delete me.ver.refFromV;
+          me.ver.refCam = sceneComp(v, s) && s.layout ? { camPos: s.layout.camPos, lookAt: s.layout.lookAt } : null;
           saveScene(me.sc);
         }
         addLedgerEntry({ projectId: job.projectId, shotCode: `${v.title} / 场地参考`, kind: "first_frame", model: job.model, usd, note: `短视频 · 场地空场景参考图${me ? ` · ${me.sc.name} v${me.ver.v}` : ""}` });

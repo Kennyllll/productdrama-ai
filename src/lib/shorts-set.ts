@@ -420,3 +420,20 @@ export const PRODUCT_REF_VIEWS = [
   { name: "ref-side", azimuth_deg: 0, elevation_deg: 4 },
   { name: "ref-back34", azimuth_deg: 140, elevation_deg: 12 },
 ] as const;
+
+type CamDir = { camPos: number[]; lookAt: number[] };
+export const SCENE_REF_SAME =
+  "is the approved reference photo of this location with nobody in it, taken from about this shot's direction: the house, yard, room and furniture in this shot belong to this same place. Match its architecture, materials, colors and lighting; which parts show depends on the camera in Image 1.";
+export const SCENE_REF_OTHER =
+  "is the approved reference photo of this location with nobody in it, taken from a different direction than this shot: copy only its architecture, materials, colors and lighting. Never copy its viewpoint or its left-right arrangement: where the house, garage, driveway, lawn and trees sit on the left or right comes only from Image 1. Never mirror Image 1 to match this photo.";
+/** 场地照片和这一镜朝向差 60° 以内才让出图照它的左右布局；不知道它从哪拍（旧图）就只照材质 */
+export function sceneRefText(ref: CamDir | null | undefined, cam: CamDir | null | undefined): string {
+  if (!ref || !cam) return SCENE_REF_OTHER;
+  const yaw = (c: CamDir) => Math.atan2(c.lookAt[1] - c.camPos[1], c.lookAt[0] - c.camPos[0]);
+  let d = (Math.abs(yaw(ref) - yaw(cam)) * 180) / Math.PI;
+  if (d > 180) d = 360 - d;
+  return d <= 60 ? SCENE_REF_SAME : SCENE_REF_OTHER;
+}
+
+export const SCENE_LAYOUT_TXT =
+  "Image 1 is a rough 3D blocking of this same place seen from this photo's camera: keep its viewpoint and exactly its left-right arrangement of the house, garage door, driveway, lawns, trees and furniture; turn the simple shapes into real ones (a green ball on a trunk is an ordinary leafy tree, a box is a house or furniture). Leave out the mannequins and the small product in it completely.";

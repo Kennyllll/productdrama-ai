@@ -90,6 +90,8 @@ export interface SceneVersion {
   refJobId: string | null;
   /** 参考图是哪个版本生成的（改了结构后会提示参考图可能过时） */
   refFromV?: number;
+  /** 参考图照着哪个机位的 3D 画面出的（旧图没有 = 不知道从哪边拍） */
+  refCam?: { camPos: [number, number, number]; lookAt: [number, number, number] } | null;
   note: string;
   createdAt: string;
 }
