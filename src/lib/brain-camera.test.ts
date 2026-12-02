@@ -139,3 +139,29 @@ test("自动放大不把画面里的人裁出去（TC003 #5：Emily 蹲在车旁
   // 特写本来就只拍手和产品：照旧可以把人裁掉
   assert.ok(fitProduct(c, { ...s, close: true }));
 });
+
+test("要看表情的人头被裁掉：查得出来，自动拉远 / 换短焦段把头拍进来，产品完整（TC003 #6 两个大人只拍到腿）", async () => {
+  const { camProblems, fitHeads, project } = await import("@/lib/brain-camera");
+  const s: CamScene = {
+    bike: [0, 0],
+    bikeYaw: 180,
+    len: 0.8,
+    h: 0.6,
+    items: [],
+    people: [
+      { id: "r", name: "Ryan", x: -0.55, y: 0.4, h: 1.8, face: true },
+      { id: "e", name: "Emily", x: 0.55, y: 0.4, h: 1.66, face: true },
+      { id: "l", name: "Leo", x: 0, y: 0, h: 0.95 }
+    ]
+  };
+  const c = { camPos: [0, -1.6, 1.0] as [number, number, number], lookAt: [0, 0, 0.3] as [number, number, number], lens: 50 };
+  assert.ok(camProblems(c, s).some((p) => p.heads));
+  const r = fitHeads(c, s);
+  assert.ok(r);
+  for (const p of s.people.filter((x) => x.face)) {
+    const q = project(r!.cam, [p.x, p.y, p.h * 0.92]);
+    assert.ok(q && Math.abs(q[0]) <= 1 && Math.abs(q[1]) <= 1);
+  }
+  assert.ok(!camProblems(r!.cam, s).some((p) => p.heads));
+  assert.ok(!camProblems(c, { ...s, close: true }).some((p) => p.heads));
+});

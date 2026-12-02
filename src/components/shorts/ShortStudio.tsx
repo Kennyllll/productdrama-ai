@@ -1,5 +1,6 @@
 "use client";
 
+import { frameFixPlan, issueKind } from "@/lib/frame-fix";
 import { BudgetEditor } from "@/components/admin/BudgetEditor";
 import { type Precision } from "@/lib/model-precision";
 import { figuresOf } from "@/lib/figures";
@@ -1970,7 +1971,7 @@ export function ShortStudio({
                         const unchecked = !fc || !!fc.failed;
                         return (
                           <>
-                            {gate(bad ? "frame_ok_force" : "frame_ok", bad ? (fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "首帧通过", s.stage === "frame_ready")}
+                            {bad && !fc?.product?.length ? null : gate(bad ? "frame_ok_force" : "frame_ok", bad ? (fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "首帧通过", s.stage === "frame_ready")}
                             {fc && (s.stage === "frame_ready" || s.stage === "frame_ok") ? (
                               fc.pass ? (
                                 <span className="self-center text-xs text-emerald-300">看图检查通过：图和提示词、3D 对得上</span>
@@ -2016,7 +2017,31 @@ export function ShortStudio({
                                       </div>
                                     );
                                   })() : null}
-                                  {fc.issues.map((x, i) => (
+                                  {!fc.failed && !fc.product?.length && s.stage === "frame_ready" ? (() => {
+                                    const plan = frameFixPlan(fc);
+                                    return (
+                                      <div className="mt-1 space-y-1">
+                                        <button
+                                          type="button"
+                                          className={primary}
+                                          disabled={busy || runBusy}
+                                          onClick={async () => {
+                                            if (!plan.redo.length) return act(() => shotStageAction(v.id, s.id, "frame_ok_force", `一键解决：${plan.ignore.map((x) => x.issue).join("；")}`.slice(0, 300)), "一键解决：这张首帧可以用，已通过（免费）");
+                                            const r = await shotStageAction(v.id, s.id, "frame_reject");
+                                            apply(r);
+                                            if (!r.error) open("frame", `一键解决：${plan.redo.join("；")}`.slice(0, 300));
+                                          }}
+                                        >
+                                          {plan.redo.length ? "一键解决：重出首帧（先弹框告诉你价格）" : "一键解决（免费）：这张可以用，通过"}
+                                        </button>
+                                        {plan.ignore.map((x, i) => (
+                                          <p key={`ok${i}`} className="text-emerald-200">✓ 不用管：{x.issue}（{x.why}）</p>
+                                        ))}
+                                        {plan.redo.length ? <p className="font-medium">要重出的原因：</p> : null}
+                                      </div>
+                                    );
+                                  })() : null}
+                                  {fc.issues.filter((x) => fc.failed || !!fc.product?.length || s.stage !== "frame_ready" || issueKind(x) === "redo").map((x, i) => (
                                     <p key={i}>· {x}</p>
                                   ))}
                                 </div>
@@ -2028,7 +2053,7 @@ export function ShortStudio({
                       {gate(
                         "frame_reject",
                         "首帧不行",
-                        s.stage === "frame_ready" || s.stage === "frame_ok",
+                        (s.stage === "frame_ready" || s.stage === "frame_ok") && !(s.stage === "frame_ready" && s.frameCheck?.jobId === s.frameJobId && !!s.frameCheck && !s.frameCheck.pass && !s.frameCheck.failed && !s.frameCheck.product?.length),
                       )}
                     </div>
                     <div className="flex gap-2 overflow-x-auto">

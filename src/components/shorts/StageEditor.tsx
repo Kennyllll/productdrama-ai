@@ -1,7 +1,7 @@
 "use client";
 
 import { askConfirm } from "@/components/ConfirmHost";
-import { faceFix, productView, sideCam } from "@/lib/shorts-set";
+import { FACE_RE, faceFix, productView, sideCam } from "@/lib/shorts-set";
 import type { CastOption } from "@/lib/families";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -12,7 +12,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { saveProductRigAction, saveSceneVersionAction, sceneConflictsAction } from "@/app/scene-actions";
 import { saveShortLayoutAction } from "@/app/short-actions";
-import { camProblems, checkCam, fitProduct, dodgeProps } from "@/lib/brain-camera";
+import { camProblems, checkCam, fitProduct, fitHeads, dodgeProps } from "@/lib/brain-camera";
 import { awayFromCam, clearOfProduct } from "@/lib/auto-cast";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
@@ -1084,7 +1084,7 @@ export function StageEditor({
               h: Math.max(0.4, (doc.rig ?? rig)?.gripY ?? 0.6),
               items: activeItems(doc.items, scene.theme),
               close: closeUp,
-              people: doc.figures.map((f, k) => ({ id: f.id, name: members.find((m) => m.id === f.memberId)?.name ?? `人偶${k + 1}`, x: (doc.bike?.[0] ?? 0) + (f.onProduct ? 0 : f.dx), y: (doc.bike?.[1] ?? 0) + (f.onProduct ? 0 : f.dy), h: f.h ?? (f.kind === "adult" ? 1.7 : 1) })),
+              people: doc.figures.map((f, k) => ({ id: f.id, face: FACE_RE.test(f.action ?? ""), name: members.find((m) => m.id === f.memberId)?.name ?? `人偶${k + 1}`, x: (doc.bike?.[0] ?? 0) + (f.onProduct ? 0 : f.dx), y: (doc.bike?.[1] ?? 0) + (f.onProduct ? 0 : f.dy), h: f.h ?? (f.kind === "adult" ? 1.7 : 1) })),
     }),
     [noProduct, doc.bike, doc.bikeYaw, doc.rig, doc.items, doc.figures, rig, productLen, scene.theme, members, closeUp],
   );
@@ -1143,6 +1143,16 @@ export function StageEditor({
     setNote((n) => [n, d.note].filter(Boolean).join("；"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [propHit, shotCode]);
+  // 要看脸的人头被裁掉：打开就自动拉远 / 换短焦段（不保存，用户看一眼再点保存）
+  const headCut = problems.some((p) => p.heads);
+  useEffect(() => {
+    if (!headCut || ro || locked) return;
+    const d = fitHeads({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
+    if (!d) return;
+    onBrainCam?.(d.cam);
+    setNote((n) => [n, `平台已自动修好机位（免费）：${d.note}`].filter(Boolean).join("；"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [headCut, shotCode]);
   // 骑车的人写了表情、镜头却在车后面只拍到后背：打开就把车头转向镜头（不保存，用户看一眼再点保存）
   useEffect(() => {
     if (ro || locked || !doc.bike) return;
