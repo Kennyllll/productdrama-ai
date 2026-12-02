@@ -244,10 +244,11 @@ export function buildFigure(kind: FigureKind, pose: FigurePose, opts: { ride?: R
   const d = dims(kind, opts.h);
   const H = d.H;
   const p = { ...presetPose(kind, pose, opts.ride, opts.h), ...opts.custom };
-  const skin = mat([0.85, 0.65, 0.55], 1, 0.8);
-  const cloth = mat(kind === "adult" ? [0.55, 0.55, 0.6] : [0.75, 0.25, 0.25], 1, 0.8);
-  const pants = mat(kind === "adult" ? [0.3, 0.3, 0.38] : [0.65, 0.2, 0.2], 1, 0.8);
-  const shoe = mat([0.92, 0.92, 0.92], 1, 0.9);
+  // 人偶不透明：半透明的人偶出图会被画成透明塑料衣服
+  const skin = mat([0.85, 0.65, 0.55]);
+  const cloth = mat(kind === "adult" ? [0.55, 0.55, 0.6] : [0.75, 0.25, 0.25]);
+  const pants = mat(kind === "adult" ? [0.3, 0.3, 0.38] : [0.65, 0.2, 0.2]);
+  const shoe = mat([0.92, 0.92, 0.92]);
 
   const hip = V(p.hip);
   const up = new THREE.Vector3(0, Math.cos(p.lean), Math.sin(p.lean));

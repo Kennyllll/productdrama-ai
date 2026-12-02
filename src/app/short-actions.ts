@@ -1223,7 +1223,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
   const comp = s.compFile ? path.join(videoDir(v.projectId, v.id), s.compFile) : null;
   if (comp) {
     out.push({
-      text: "is a 3D blocking render of this exact shot: match its camera angle, lens, framing and the product's position, size and orientation exactly; furniture stays put. Turn the untextured shapes into the real place described; the simple shapes are only stand-ins (a green ball on a trunk is an ordinary leafy tree, a box is a house or furniture): draw them as natural real objects, never copy their geometric shapes; translucent mannequins or a capsule mark the people; fill empty sky or flat ground from the location text.",
+      text: "is a 3D blocking render of this exact shot: match its camera angle, lens, framing and the product's position, size and orientation exactly; furniture stays put. Turn the untextured shapes into the real place described; the simple shapes are only stand-ins (a green ball on a trunk is an ordinary leafy tree, a box is a house or furniture): draw them as natural real objects, never copy their geometric shapes; plain mannequins or a capsule only mark where the people are: draw real people in ordinary opaque fabric clothes, never see-through, plastic or glossy; fill empty sky or flat ground from the location text.",
       file: async () => (fs.existsSync(comp) ? comp : null),
     });
     // 照片模型也发同角度灰模：车头、车把、座椅朝哪边靠它；零件样子只照实物照

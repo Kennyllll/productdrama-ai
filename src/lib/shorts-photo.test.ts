@@ -89,3 +89,11 @@ test("正侧面拍车的右边：不发左侧照（等于镜像），改用背�
   assert.ok(["03-back", "背面"].includes(nearestPhoto(pv, tc003)?.angle ?? ""));
   assert.equal(nearestPhoto(pv, [...tc003, { angle: "右侧" }])?.angle, "右侧");
 });
+
+test("3D 人偶不透明、提示词写明画成普通不透明衣服（半透明人偶会被画成透明塑料衣服）", async () => {
+  const fs = await import("node:fs");
+  const mesh = fs.readFileSync("src/components/shorts/scene-mesh.ts", "utf8");
+  const fig = mesh.slice(mesh.indexOf("export function buildFigure"), mesh.indexOf("const hip = V(p.hip)"));
+  assert.doesNotMatch(fig, /mat\([^)]*\],\s*[\d.]+,\s*0\.\d+\)/);
+  assert.match(fs.readFileSync("src/app/short-actions.ts", "utf8"), /ordinary opaque fabric clothes, never see-through/);
+});
