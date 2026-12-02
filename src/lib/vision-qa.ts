@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import sharp from "sharp";
 import { getDb } from "@/lib/db";
 import type { KimiPart } from "@/lib/brain/kimi";
+import type { ClauseVerdict } from "@/lib/bible-photo-check";
 
 /** 按顺序尝试：Google 下线旧模型时返回 404，繁忙时 503，换下一个 */
 export const VISION_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash"];
@@ -153,6 +154,34 @@ export interface VisionReview {
   issues: string[];
   /** 其中产品形状 / 零件和实物不一致的问题 */
   product?: string[];
+}
+
+/** 产品资料逐句对照实物照：弯的方向、位置、颜色、数量，照片上看得清才判对错 */
+export async function checkBibleClauses(o: { productName: string; items: { id: string; label: string; text: string }[]; photos: { label: string; img: Buffer }[] }): Promise<Record<string, ClauseVerdict>> {
+  const name = o.productName || "product";
+  const prompt = [
+    `You verify a spec sheet of the ${name} against real photos of it. The statements are in Chinese.`,
+    'For each numbered statement decide: "match" if the photos clearly show it is true; "wrong" if the photos clearly show something different (a bend going the other way, a part in another place, a wrong color, count or shape, a logo on another part); "unseen" if no photo shows it clearly.',
+    "Front of the product = where the front wheel and handlebar are; back = where the seat and rear wheels are. For every bend, check in the side photo whether the part bends toward the front or toward the back.",
+    'For "wrong": why = one short Simplified Chinese sentence saying what the photos show; fix = the statement rewritten in Simplified Chinese so it matches the photos, same style and about the same length. Otherwise why and fix are "".',
+    "Statements:",
+    ...o.items.map((x) => `${x.id}. [${x.label}] ${x.text}`),
+    'Return JSON only: {"items": [{"id": string, "verdict": "match" | "wrong" | "unseen", "why": string, "fix": string}]}',
+  ].join("\n");
+  const parts: Part[] = [{ text: prompt }];
+  for (const p of o.photos) parts.push({ text: `Real photo (${p.label}):` }, await jpegPart(p.img, 1024));
+  const data = (await generate(parts, 120_000)) as { items?: unknown };
+  const out: Record<string, ClauseVerdict> = {};
+  for (const r of Array.isArray(data.items) ? data.items : []) {
+    if (!r || typeof r !== "object") continue;
+    const x = r as Record<string, unknown>;
+    out[String(x.id)] = {
+      verdict: x.verdict === "match" || x.verdict === "wrong" ? x.verdict : "unseen",
+      why: typeof x.why === "string" ? x.why : "",
+      fix: typeof x.fix === "string" ? x.fix : "",
+    };
+  }
+  return out;
 }
 
 /** 照片 / AI 建的模型：按每张实物照的角度截一张模型图，逐零件找形状不一样的地方 */

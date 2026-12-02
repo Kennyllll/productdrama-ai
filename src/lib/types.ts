@@ -44,6 +44,8 @@ export interface ProductBibleField {
   value: string;
   /** 需要用户确认：无法从照片准确推断的信息 */
   needsConfirmation: boolean;
+  /** AI 对照实物照的结果：value 是检查时的文字；bad 是对不上的句子；fixed 是按照片改好的写法 */
+  photoCheck?: { value: string; ok: boolean; bad: { text: string; why: string }[]; fixed?: string; at: string };
 }
 
 export interface Product {

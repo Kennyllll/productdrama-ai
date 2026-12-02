@@ -10,6 +10,7 @@ import { DrawingCalibrate } from "@/components/workbench/DrawingCalibrate";
 import type { ModelCad } from "@/lib/model-repo";
 import { Tag } from "@/components/ui";
 import { BibleRow } from "@/components/workbench/BibleRow";
+import { BiblePhotoCheck } from "@/components/workbench/BiblePhotoCheck";
 import { ModelBuilder, PhotoSlots, StickersBody } from "@/components/workbench/ProductKit";
 import { PROVIDERS, WHITE_REQUIRED } from "@/lib/fal-catalog";
 import { RIDE_KINDS, rideKindOf } from "@/lib/figures";
@@ -487,6 +488,7 @@ export function LocalProductWorkbench({
             <ul className="mt-2 space-y-2">{confirmed.map(bibleRow)}</ul>
           </details>
         ) : null}
+        <BiblePhotoCheck projectId={projectId} form={FORM_ID} />
         {saveRow}
       </Step>
     </div>
