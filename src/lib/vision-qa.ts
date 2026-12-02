@@ -156,31 +156,37 @@ export interface VisionReview {
   product?: string[];
 }
 
-/** 产品资料逐句对照实物照：弯的方向、位置、颜色、数量，照片上看得清才判对错 */
+/** 产品资料逐句对照实物照：先认出每张照片车头朝哪边，再逐句写看到了什么、才判对错；看 2 遍，任何一遍判错就算错 */
 export async function checkBibleClauses(o: { productName: string; items: { id: string; label: string; text: string }[]; photos: { label: string; img: Buffer }[] }): Promise<Record<string, ClauseVerdict>> {
   const name = o.productName || "product";
   const prompt = [
-    `You verify a spec sheet of the ${name} against real photos of it. The statements are in Chinese.`,
-    'For each numbered statement decide: "match" if the photos clearly show it is true; "wrong" if the photos clearly show something different (a bend going the other way, a part in another place, a wrong color, count or shape, a logo on another part); "unseen" if no photo shows it clearly.',
-    "Front of the product = where the front wheel and handlebar are; back = where the seat and rear wheels are. For every bend, check in the side photo whether the part bends toward the front or toward the back.",
+    `You verify a spec sheet of the ${name} against real photos of it. The statements are in Chinese. Be strict: the spec sheet may contain mistakes, and your job is to find them.`,
+    "Step 1. For every photo, write which side of the image the product's FRONT is on (front = front wheel, handlebar, front basket; back = seat, rear wheels, rear basket).",
+    "Step 2. For each numbered statement, first write \"seen\": what the photos actually show for it, in plain words, before deciding. For any bend or curve, use the side photo and say where the TOP end of that part is compared with its BOTTOM end: further toward the front, further toward the back, or straight above. For a position, say which part it is on.",
+    'Then decide: "match" only if what you saw agrees with the statement in every detail (direction of every bend, which part, color, count); "wrong" if any detail differs (e.g. the statement says a part bends toward the seat but its top end is further toward the front); "unseen" if no photo shows it clearly.',
     'For "wrong": why = one short Simplified Chinese sentence saying what the photos show; fix = the statement rewritten in Simplified Chinese so it matches the photos, same style and about the same length. Otherwise why and fix are "".',
     "Statements:",
     ...o.items.map((x) => `${x.id}. [${x.label}] ${x.text}`),
-    'Return JSON only: {"items": [{"id": string, "verdict": "match" | "wrong" | "unseen", "why": string, "fix": string}]}',
+    'Return JSON only: {"photos": [{"label": string, "front": string}], "items": [{"id": string, "seen": string, "verdict": "match" | "wrong" | "unseen", "why": string, "fix": string}]}',
   ].join("\n");
+  const side = (l: string) => /side|侧/i.test(l);
+  const photos = [...o.photos.filter((p) => side(p.label)), ...o.photos.filter((p) => !side(p.label))];
   const parts: Part[] = [{ text: prompt }];
-  for (const p of o.photos) parts.push({ text: `Real photo (${p.label}):` }, await jpegPart(p.img, 1024));
-  const data = (await generate(parts, 120_000)) as { items?: unknown };
+  for (const p of photos) parts.push({ text: `Real photo (${p.label}):` }, await jpegPart(p.img, side(p.label) ? 1536 : 1024));
+  const runs = (await Promise.all([0, 1].map(() => generate(parts, 120_000)))) as { items?: unknown }[];
   const out: Record<string, ClauseVerdict> = {};
-  for (const r of Array.isArray(data.items) ? data.items : []) {
-    if (!r || typeof r !== "object") continue;
-    const x = r as Record<string, unknown>;
-    out[String(x.id)] = {
-      verdict: x.verdict === "match" || x.verdict === "wrong" ? x.verdict : "unseen",
-      why: typeof x.why === "string" ? x.why : "",
-      fix: typeof x.fix === "string" ? x.fix : "",
-    };
-  }
+  for (const data of runs)
+    for (const r of Array.isArray(data?.items) ? data.items : []) {
+      if (!r || typeof r !== "object") continue;
+      const x = r as Record<string, unknown>;
+      const id = String(x.id);
+      const v: ClauseVerdict = {
+        verdict: x.verdict === "match" || x.verdict === "wrong" ? x.verdict : "unseen",
+        why: typeof x.why === "string" ? x.why : "",
+        fix: typeof x.fix === "string" ? x.fix : "",
+      };
+      if (!out[id] || v.verdict === "wrong" || (out[id].verdict === "unseen" && v.verdict === "match")) if (out[id]?.verdict !== "wrong") out[id] = v;
+    }
   return out;
 }
 

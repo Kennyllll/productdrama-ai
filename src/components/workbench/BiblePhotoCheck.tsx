@@ -25,7 +25,7 @@ export function BiblePhotoCheck({ projectId, form }: { projectId: string; form: 
         "",
         "模型：Gemini 看图（Gemini 不能用时换 Kimi K3）",
         `看几张：${q.photos} 张实物照，逐句查 ${q.labels?.join("、")}`,
-        "本次费用：Gemini 约 $0.01；换 K3 约 $0.05–$0.10",
+        "本次费用：AI 看 2 遍，Gemini 约 $0.02；换 K3 约 $0.03–$0.10",
         `这个产品累计已花：$${(q.spent ?? 0).toFixed(2)}（产品资料没有单独预算）`,
         "",
         "对不上的句子会标红，并给出照片上的写法。",
