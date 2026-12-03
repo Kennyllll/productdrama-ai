@@ -1401,10 +1401,11 @@ const FRAME_PROMPT_LIMIT = 4900;
 const SUNBURST_SQUEEZE: [RegExp, string][] = [
   [
     / Ignore its product \(it may be drawn wrong\): draw the product only from the real photos\. Do not copy its framing: who is in frame, where they stand, the camera angle and distance, product size and the way the product faces all follow Image 1 and the shot text\. Anyone in that frame who is not in Image 1 stays out of this picture\./,
-    " Its product, framing, camera angle, distance and who is in frame come only from Image 1 and the real photos, never from it.",
+    " Everything else (product, framing, camera, who is in frame) comes only from Image 1 and the real photos.",
   ],
   [/ The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes/, ""],
   [/ In this shot the product is [^.]*\./, ""],
+  [/Handlebar points straight ahead, square to the front wheel, not turned: its crossbar is parallel to the rear axle and the stem meets it at its middle\./, "Handlebar straight, not turned: crossbar parallel to the rear axle, stem joining it at its middle."],
   [/ Handheld phone snapshot: [^.]*\./, ""],
   [/^3D BLOCKING \(authoritative: [^)]*\): /, "3D BLOCKING (authoritative, overrides anything below): "],
   [/the simple shapes are only stand-ins \([^)]*\): draw them as natural real objects, never copy their geometric shapes;/, "the simple shapes stand in for real trees, houses and furniture: draw real ones;"],
@@ -1788,7 +1789,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     findTemplate(v.templateId).needsPackaging
       ? "Any packaging must match the packaging reference photos exactly; do not invent box designs or print."
       : "The product appears fully assembled and out of any box. No cardboard boxes, shipping boxes, product packaging or unwrapping anywhere in the image.",
-    "No text, captions, watermarks or UI overlays in the image. No other brands' logos: clothes, shoes and props are plain (no swoosh or brand marks).",
+    "No text, captions, watermarks, overlays or other brands' logos (shoes and clothes too).",
   ].filter(Boolean);
   // Sunburst 的 prompt 上限 5000 字符：超了先缩短「画面细节」，其余规则一个字不删。Seedream 没有这个上限，不缩
   const FRAME_PROMPT_MAX = frameModelOf(s).id === "sunburst" ? FRAME_PROMPT_LIMIT : Infinity;

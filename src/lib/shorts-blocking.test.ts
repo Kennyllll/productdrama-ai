@@ -36,7 +36,7 @@ test("每种姿态 × 在不在产品上 × 远近：都写明和地面 / 产品
 test("站在车旁、双手在车把上：站地上、手在车把、不跨", () => {
   const t = person(lay([fig({ custom: onGrips, action: "双手扶车把", actionEn: "holding the handlebars with both hands" })]));
   assert.match(t, /standing with both feet on the ground/);
-  assert.match(t, /both hands on the product's handlebar grips/);
+  assert.match(t, /both hands on the end grips of the handlebar, not the bar between/);
   assert.match(t, /not sitting on, riding or straddling it/);
   assert.doesNotMatch(t, /hands not touching/);
 });

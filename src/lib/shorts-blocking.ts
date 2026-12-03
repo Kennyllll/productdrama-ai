@@ -173,7 +173,7 @@ function bodyFacts(f: FigureSpec, l: SetLayout, rig: ProductRig | null | undefin
   const feet = pose === "sit" ? "" : up === 0 ? " with both feet on the ground" : up === 1 ? " with one foot lifted off the ground" : " with both feet off the ground";
   const hands = handContacts(f, l, rig);
   const g = hands.filter((h) => h === "grip").length;
-  const touch = g === 2 ? "both hands on the product's handlebar grips" : g === 1 ? "one hand on a handlebar grip" : hands.includes("back") ? `${hands.every((h) => h === "back") ? "both hands" : "one hand"} on the back of the product's seat, pushing it from behind (hands off the handlebar and off the rider)` : hands.includes("seat") ? "one hand on the product's seat" : "";
+  const touch = g === 2 ? "both hands on the end grips of the handlebar, not the bar between" : g === 1 ? "one hand on an end grip of the handlebar" : hands.includes("back") ? `${hands.every((h) => h === "back") ? "both hands" : "one hand"} on the back of the product's seat, pushing it from behind (hands off the handlebar and off the rider)` : hands.includes("seat") ? "one hand on the product's seat" : "";
   return [base + feet, touch].filter(Boolean).join(", ");
 }
 
@@ -239,7 +239,7 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
     const act = [plain && facts ? "" : doing(f, l, rig, still), facts].filter(Boolean).join(", ");
     out.push(`Person ${k + 1}: ${who}, ${act}, ${facingWord(f, l)}, in the ${hPos(feet.nx)} of the frame, about ${feet.z.toFixed(1)} m from the camera${rel}${cut}${f.custom && !f.actionEn ? "; arms and legs exactly as posed in the 3D blocking" : ""}.`);
   });
-  if (still && figs.some((f) => !f.onProduct && handContacts(f, l, rig).includes("grip"))) out.push("Handlebar points straight ahead, square to the front wheel, not turned: its crossbar is parallel to the rear axle and the stem meets it at its middle. Each hand on the handlebar wraps the grip at the very end of the crossbar, not the bare tube between the grips.");
+  if (still && figs.some((f) => !f.onProduct && handContacts(f, l, rig).includes("grip"))) out.push("Handlebar points straight ahead, square to the front wheel, not turned: its crossbar is parallel to the rear axle and the stem meets it at its middle.");
   out.push(`Exactly ${figs.length} ${figs.length === 1 ? "person" : "people"} in the frame, nobody else.`);
   return out.join(" ");
 }

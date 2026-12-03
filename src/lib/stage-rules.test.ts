@@ -216,5 +216,5 @@ test("双手握车把的静帧提示词：写明手握在横杆两头的握把�
   const { doc: n } = normalizeStage(doc([fig({ id: "r", kind: "adult", pose: "hold", dx: 0.46, dy: -0.22, yaw: -64, h: 1.83, action })]), rig);
   const l = { lens: 28, camPos: [0, -1.1, 0.35], lookAt: [0, 0, 0.27], bike: [0, 0], bikeYaw: 0, figure: true, figures: n.figures, aspect: 0.563 };
   const t = blockingText(l as never, rig, true);
-  assert.ok(t.includes("wraps the grip at the very end of the crossbar"), t);
+  assert.ok(t.includes("both hands on the end grips of the handlebar, not the bar between"), t);
 });
