@@ -1788,7 +1788,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     findTemplate(v.templateId).needsPackaging
       ? "Any packaging must match the packaging reference photos exactly; do not invent box designs or print."
       : "The product appears fully assembled and out of any box. No cardboard boxes, shipping boxes, product packaging or unwrapping anywhere in the image.",
-    "No text, captions, watermarks or UI overlays in the image.",
+    "No text, captions, watermarks or UI overlays in the image. No other brands' logos: clothes, shoes and props are plain (no swoosh or brand marks).",
   ].filter(Boolean);
   // Sunburst 的 prompt 上限 5000 字符：超了先缩短「画面细节」，其余规则一个字不删。Seedream 没有这个上限，不缩
   const FRAME_PROMPT_MAX = frameModelOf(s).id === "sunburst" ? FRAME_PROMPT_LIMIT : Infinity;

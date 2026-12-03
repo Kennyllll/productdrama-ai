@@ -209,3 +209,12 @@ test("动作写了双手握车把、3D 里手悬空：自动站到车把旁，�
   const e = normalizeStage(doc([fig({ id: "r", kind: "adult", pose: "hold", dx: 0.46, dy: -0.22, yaw: -64, h: 1.83, actionEn: "gripping the black handlebars with both hands" })]), rig).doc.figures[0];
   assert.ok(handContacts(e, n as never, rig).includes("grip"));
 });
+
+test("双手握车把的静帧提示词：写明手握在横杆两头的握把上，不握中间的白管", () => {
+  const rig = estimateRig(0.8, 0.5, 0.6, "tricycle");
+  const action = "Ryan弯腰双手握住白色三轮车的黑色车把";
+  const { doc: n } = normalizeStage(doc([fig({ id: "r", kind: "adult", pose: "hold", dx: 0.46, dy: -0.22, yaw: -64, h: 1.83, action })]), rig);
+  const l = { lens: 28, camPos: [0, -1.1, 0.35], lookAt: [0, 0, 0.27], bike: [0, 0], bikeYaw: 0, figure: true, figures: n.figures, aspect: 0.563 };
+  const t = blockingText(l as never, rig, true);
+  assert.ok(t.includes("wraps the grip at the very end of the crossbar"), t);
+});
