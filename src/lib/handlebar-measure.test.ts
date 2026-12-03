@@ -1,0 +1,30 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { SetLayout } from "@/lib/production-repo";
+import { KB002_RIG } from "@/lib/figures";
+import { handlebarOnScreen } from "@/lib/shorts-blocking";
+import { handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
+
+const lay = (camPos: [number, number, number]): SetLayout => ({ lens: 26, camPos, lookAt: [0, 0, 0.4], bike: [0, 0], bikeYaw: 0, aspect: 9 / 16, source: "test" });
+
+test("立管接头位置：按横杆从左到右量，握把先后顺序不影响", () => {
+  assert.ok(Math.abs(jointAlong([0.2, 0.5], [0.8, 0.5], [0.5, 0.48], 9 / 16) - 0.5) < 1e-9);
+  assert.ok(Math.abs(jointAlong([0.8, 0.5], [0.2, 0.5], [0.35, 0.5], 9 / 16) - 0.25) < 1e-9);
+});
+
+test("3D 算立管接头：镜头正对车头或车尾时在正中间，斜着拍时偏向远端", () => {
+  for (const cam of [[0, -3, 1], [0, 3, 1]] as [number, number, number][]) {
+    const p = handlebarOnScreen(lay(cam), KB002_RIG)!;
+    assert.ok(Math.abs(p.a[0] - p.b[0]) > 0.05);
+    assert.ok(Math.abs(jointAlong(p.a, p.b, p.mid, 9 / 16) - 0.5) < 0.01);
+  }
+  const p = handlebarOnScreen(lay([1.5, -1.5, 0.5]), KB002_RIG)!;
+  const t = jointAlong(p.a, p.b, p.mid, 9 / 16);
+  assert.ok(t > 0 && t < 1 && Math.abs(t - 0.5) > 0.01);
+  assert.equal(handlebarOnScreen({ ...lay([0, -3, 1]), bike: undefined }, KB002_RIG), null);
+});
+
+test("偏差超过横杆 10% 才判错", () => {
+  assert.equal(handlebarIssue(0.55, 0.5), null);
+  assert.match(handlebarIssue(0.55, 0.39) ?? "", /约 55%.*约 39%/);
+});

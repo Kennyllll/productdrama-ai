@@ -14,7 +14,8 @@ import { keyFromPath, putFile, readFile, storageKey } from "@/lib/storage";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { AiError, chatJson } from "@/lib/ai/client";
-import { reviewShortFrame, reviewShortVideo, checkMoveDirection, visionReady, withVisionSpend } from "@/lib/vision-qa";
+import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend } from "@/lib/vision-qa";
+import { handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
 import ffmpegPath from "ffmpeg-static";
 import os from "node:os";
 import { execFile } from "node:child_process";
@@ -69,7 +70,7 @@ import { basisOf, shotChecks, shotSync, TEXT_FIELDS, type ShotSync, type TextFie
 import { cleanCarDraft, cleanShotNotes, dropGlare, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
 import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
-import { blockingText, itemSight, PEDAL_MOTION, PEDAL_RULE } from "@/lib/shorts-blocking";
+import { blockingText, handlebarOnScreen, itemSight, PEDAL_MOTION, PEDAL_RULE } from "@/lib/shorts-blocking";
 import path from "node:path";
 import sharp from "sharp";
 import {
@@ -1205,9 +1206,13 @@ function sidePhotos(projectId: string): { angle: string; file: string; mirrored?
 }
 
 /** T 形车把的产品：从正后/正前方实物照裁出车把（去白边后取上面 30%），单独发给出图和检查 */
-function handlebarRef(projectId: string): { file: string; src: string; from: "behind" | "front" } | null {
+const hasTBar = (projectId: string) => {
   const geo = getProduct(projectId)?.bible.find((f) => f.key === "geometry");
-  if (!geo || geo.needsConfirmation || !T_BAR_RE.test(geo.value)) return null;
+  return !!geo && !geo.needsConfirmation && T_BAR_RE.test(geo.value);
+};
+
+function handlebarRef(projectId: string): { file: string; src: string; from: "behind" | "front" } | null {
+  if (!hasTBar(projectId)) return null;
   const photos = listAssets(projectId)
     .filter((a) => (a.kind === "product_photo" || a.kind === "white_photo") && a.angle && fs.existsSync(assetPath(a)))
     .map((a) => ({ angle: a.angle!, kind: a.kind, id: a.id, src: assetPath(a) }));
@@ -1457,6 +1462,20 @@ const runFrameCheck = (videoId: string, shotId: string, jobId: string, bytes: Bu
 const runVideoCheck = (videoId: string, shotId: string, jobId: string, bytes: Buffer) =>
   withCheckLedger(videoId, shotId, "视频检查", () => videoCheck(videoId, shotId, jobId, bytes));
 
+/** T 形车把：看图 AI 标出握把和立管接头，平台按 3D 算立管该接在横杆哪一点，偏太多判错（看两遍取平均） */
+async function barCheck(v: ShortVideo, s: ShortShot, img: Buffer): Promise<string | null> {
+  if (!s.layout?.bike || s.hook?.scene === "car" || !hasTBar(v.projectId)) return null;
+  const want = handlebarOnScreen(s.layout, rigOf(v));
+  const inFrame = (p: [number, number]) => p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1;
+  if (!want || !inFrame(want.a) || !inFrame(want.b)) return null;
+  const { width = 9, height = 16 } = await sharp(img).metadata();
+  const name = getProduct(v.projectId)?.name ?? "";
+  const seen = (await Promise.all([locateHandlebar(img, name), locateHandlebar(img, name)])).filter((x) => x !== null);
+  if (!seen.length) return null;
+  const got = seen.reduce((n, p) => n + jointAlong(p.a, p.b, p.joint, width / height), 0) / seen.length;
+  return handlebarIssue(jointAlong(want.a, want.b, want.mid, s.layout.aspect || 9 / 16), got);
+}
+
 async function frameCheck(videoId: string, shotId: string, jobId: string, bytes: Buffer) {
   const at = new Date().toISOString();
   const v0 = getShortVideo(videoId);
@@ -1483,6 +1502,12 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         cadRender: await cadRenderFor(v0, s0),
         grayRender: await grayRenderFor(v0, s0),
       });
+      const bar = await barCheck(v0, s0, bytes).catch(() => null);
+      if (bar) {
+        r.issues.push(bar);
+        r.product = [...(r.product ?? []), bar];
+        r.pass = false;
+      }
       // 说没过却一条问题都没列：当成“没检查成”，让用户自己看，不显示“发现 0 个问题”
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己对照产品照看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, product: r.product, at };
     } catch (e) {

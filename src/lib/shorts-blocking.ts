@@ -126,6 +126,23 @@ function toThree(f: Pick<FigureSpec, "onProduct" | "dx" | "dy" | "yaw">, l: SetL
   return [p[0] * c + p[2] * s + px, p[1], -p[0] * s + p[2] * c + pz];
 }
 
+/** 车把在这一镜画面里的位置（0–1，左上为 0）：两个握把和横杆正中间（T 形车把立管接在这里） */
+export function handlebarOnScreen(l: SetLayout, rig: ProductRig): { a: [number, number]; b: [number, number]; mid: [number, number] } | null {
+  if (!l.bike) return null;
+  const r = rideOf(rig);
+  const onSeat = { onProduct: true, dx: 0, dy: 0, yaw: 0 };
+  const proj = projector(l);
+  const at = (x: number): [number, number] | null => {
+    const t = toThree(onSeat, l, rig, [x, r.gripY, r.gripZ]);
+    const q = proj([t[0], -t[2], t[1] + (l.bikeLift ?? 0)]);
+    return Number.isFinite(q.nx) && Number.isFinite(q.ny) ? [(q.nx + 1) / 2, (1 - q.ny) / 2] : null;
+  };
+  const a = at(r.gripX);
+  const b = at(-r.gripX);
+  const mid = at(0);
+  return a && b && mid ? { a, b, mid } : null;
+}
+
 /** 两只手各碰到产品哪里（3D 里离接触点 12 cm 以内）：grip = 车把握把，seat = 座椅 */
 export function handContacts(f: FigureSpec, l: SetLayout, rig: ProductRig | null | undefined): ("grip" | "seat" | "back" | null)[] {
   if (!rig || !l.bike || f.onProduct) return [null, null];
