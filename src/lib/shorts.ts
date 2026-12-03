@@ -536,7 +536,7 @@ export function quoteJob(q: QuoteInput): Quote {
     conflicts: [],
     blocked,
     needsReason: attempt >= 2,
-    needsOverLimit: attempt > DEFAULT_ATTEMPTS || overHook || (!extraHook && perSecondAfter > MAX_USD_PER_SECOND),
+    needsOverLimit: (attempt > DEFAULT_ATTEMPTS && !rule1) || overHook || (!extraHook && perSecondAfter > MAX_USD_PER_SECOND),
   };
 }
 
