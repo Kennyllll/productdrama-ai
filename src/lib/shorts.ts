@@ -66,14 +66,11 @@ export const SHORT_TEMPLATES: ShortTemplate[] = [
     id: "pov-gift",
     label: "POV 送礼",
     look: "ugc",
-    description: "手机竖拍的真实家庭感：一句 POV 字幕钩子 → 送礼（产品以组装好的成品出场，不拆箱）→ 惊喜 → 使用演示 + 产品特写 → 多个家庭/场景证明 → 评论关键词 CTA。参考 TikTok 节日礼物爆款。",
+    description: "手机竖拍的真实家庭感：一句 POV 字幕钩子 → 送礼和第一眼（产品以组装好的成品出场，不拆箱）→ 上车试骑 → 骑给家人看 + 评论关键词 CTA。3 段长镜头，像家长随手拍的。参考 TikTok 节日礼物爆款。",
     beats: [
-      { label: "钩子 · 送礼", seconds: 3, hint: "POV 主观视角或旁观视角，大人把组装好的产品（可系蝴蝶结）推到 / 拿到孩子面前，或从树后、毯子下亮出；没有纸箱和包装；顶部字幕 POV 句一直挂着" },
-      { label: "惊喜反应", seconds: 3, hint: "孩子第一眼看到产品，真实大笑或尖叫，扑上去摸" },
-      { label: "产品特写", seconds: 2, hint: "手部操作产品的核心动作（开机、亮灯、调节），产品清楚可辨" },
-      { label: "使用演示", seconds: 4, hint: "产品最核心的玩法 / 功能，有明确的结果（得分、亮起、动起来）" },
-      { label: "场景证明", seconds: 4, hint: "换 1–2 个不同家庭或房间，同一玩法，情绪更高" },
-      { label: "CTA", seconds: 3, hint: "字幕换成评论关键词 CTA，例如 Comment \"XXX\" if you want one" },
+      { label: "钩子 · 送礼", seconds: 5, hint: "大人把组装好的产品（可系蝴蝶结）推到孩子面前，或从树后、毯子下亮出；孩子第一眼看到，走过去摸；没有纸箱和包装；顶部字幕 POV 句一直挂着" },
+      { label: "上车试骑", seconds: 6, hint: "孩子自己坐上去、握住车把、脚找到脚踏，慢慢骑一小段；大人在旁边扶一下或说句话；产品核心玩法在这段里自然拍清楚" },
+      { label: "骑给家人看 · CTA", seconds: 5, hint: "孩子骑给另一位家人看，家人随口夸一句；字幕换成评论关键词 CTA，例如 Comment \"XXX\" if you want one" },
     ],
   },
   {

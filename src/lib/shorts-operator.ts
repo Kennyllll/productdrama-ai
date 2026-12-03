@@ -5,7 +5,7 @@ export type OpPose = "stand" | "crouch" | "sit";
 
 /** camH = 选姿态时给的默认机位高度；lo–hi = 这个姿态拿手机的合理高度；back = 手机在身体前方多远 */
 export const OP_POSES: { id: OpPose; label: string; en: string; camH: number; lo: number; hi: number; back: number }[] = [
-  { id: "stand", label: "站着", en: "standing upright", camH: 1.5, lo: 1.2, hi: 1.85, back: 0.3 },
+  { id: "stand", label: "站着", en: "standing upright", camH: 1.35, lo: 1.2, hi: 1.85, back: 0.3 },
   { id: "crouch", label: "蹲着", en: "crouching down", camH: 0.75, lo: 0.3, hi: 1.0, back: 0.3 },
   { id: "sit", label: "坐在地上（只限室内）", en: "sitting on the ground with legs stretched out in front", camH: 0.6, lo: 0.3, hi: 0.85, back: 0.35 },
 ];

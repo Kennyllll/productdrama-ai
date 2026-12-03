@@ -89,6 +89,7 @@ const POSE_EN: Record<string, string> = {
 /** 骑车时脚在哪：量过脚踏高度（三轮车）= 踩脚踏，否则（平衡车）= 踩地 */
 /** 三轮车左右脚踏在同一根曲柄两头，差 180° */
 export const PEDAL_RULE = "the two pedals sit at opposite ends of the crank, 180° apart (one forward and one back, or one up and one down), never both at the same spot; seen from straight in front or behind, both pedals at the same height left and right is normal";
+export const STEER_RULE = "The handlebar and the front wheel are one rigid piece: whenever the handlebar turns, the front fork, the front wheel and anything on it (such as pedals on the front hub) turn with it by the same angle; the rear wheels never steer.";
 export const PEDAL_MOTION = "When the rider pedals, the two feet go round with the pedals in opposite directions: one goes up while the other goes down.";
 const rideFeet = (rig: ProductRig | null | undefined) => (rig?.footY !== undefined ? "both feet on the pedals, one up and forward, one down and back" : "feet on the ground");
 

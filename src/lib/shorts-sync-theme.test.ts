@@ -18,7 +18,7 @@ test("字幕里写 Santa 也算节日", () => {
 });
 
 test("自动摆位按拍摄者姿势定机位高度", () => {
-  assert.equal(autoLayout({ camera: "", description: "客厅", operator: "" }, 0).camPos[2], 1.5);
+  assert.equal(autoLayout({ camera: "", description: "客厅", operator: "" }, 0).camPos[2], 1.35);
   assert.equal(autoLayout({ camera: "", description: "客厅", operator: "crouch" }, 0).camPos[2], 0.75);
 });
 

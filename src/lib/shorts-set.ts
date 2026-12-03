@@ -362,7 +362,7 @@ export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|开心|激动
 
 /** 按分镜文字自动摆一个起始机位（之后用户在 3D 布景里拖） */
 const rd = (x: number) => Math.round(x * 100) / 100;
-/** 正文镜头按真实手机广告构图对准主体：摄影机方向不变，拉到产品和旁边的人占画面一半左右、车轮着地点在画面约 85% 高度；机位不高于 0.8 米（拍的人蹲着或弯腰） */
+/** 正文镜头按真实手机广告构图对准主体：摄影机方向不变，拉到产品和旁边的人占画面一半左右、车轮着地点在画面约 85% 高度；机位不高于 1.4 米（家长站着，手机在胸口） */
 export function frameShot(l: SetLayout, minH = 0): Pick<SetLayout, "camPos" | "lookAt"> {
   const [bx, by] = l.bike ?? [0, 0];
   const figs = l.figures ?? [];
@@ -384,7 +384,7 @@ export function frameShot(l: SetLayout, minH = 0): Pick<SetLayout, "camPos" | "l
   const half = Math.max(0.45, ...figs.filter((f) => !f.onProduct).map((f) => Math.abs(f.dx * uy - f.dy * ux)));
   const d = Math.max(0.6, h / (0.5 * 2 * tan), half / (18 / l.lens));
   // 拍的人站着时手机不会低于胸口（minH）
-  const camH = Math.max(minH, Math.min(l.camPos[2], 0.8));
+  const camH = Math.max(minH, Math.min(l.camPos[2], 1.4));
   const off = Math.atan((0.85 - 0.5) * 2 * tan);
   const z = Math.min(camH, Math.max(0.2, camH - d * Math.tan(Math.atan(camH / d) - off)));
   return { camPos: [rd(bx + ux * d), rd(by + uy * d), rd(camH)], lookAt: [bx, by, rd(z)] };
@@ -394,7 +394,7 @@ export function autoLayout(shot: { camera: string; description: string; operator
   const t = `${shot.camera} ${shot.description}`;
   // 没写高低机位就按拍摄者姿势的手机高度（站着 1.5 米、蹲着 0.75 米……），和机位检查一致
   const op = parseOp(shot.operator);
-  const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 35] : has(t, /全景|远景|wide|establish/) ? [2.6, 24] : [1.6, 28];
+  const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 35] : has(t, /全景|远景|wide|establish/) ? [2.6, 24] : [1.6, 26];
   // 高低机位也只认机位栏（画面里「Emily 蹲在旁边」是人的动作，不是机位）
   const c = shot.camera;
   const camH = has(c, /低机位|低角度|地面|low angle|floor|蹲拍|蹲着拍/) ? 0.5 : has(c, /俯|top|high angle|overhead/) ? 2 : !op.custom ? poseOf(op.pose).camH : has(t, /pov|主观/) ? 1.4 : 1.1;
