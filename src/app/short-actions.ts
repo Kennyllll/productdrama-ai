@@ -16,7 +16,7 @@ import { revalidatePath } from "next/cache";
 import { AiError, chatJson } from "@/lib/ai/client";
 import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend } from "@/lib/vision-qa";
 import { handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
-import { barPatchPlan, barPatchPrompt, pasteBarPatch, type PatchBox } from "@/lib/bar-patch";
+import { barMaskPng, barPatchPlan, barPatchPrompt, pasteBarPatch, type MaskRect, type PatchBox } from "@/lib/bar-patch";
 import ffmpegPath from "ffmpeg-static";
 import os from "node:os";
 import { execFile } from "node:child_process";
@@ -40,8 +40,8 @@ import {
   jobModelOf,
   frameModelOf,
   SHORT_FRAME_MODELS,
-  SHORT_FRAME_MODEL,
-  SHORT_FRAME_USD,
+  BAR_PATCH_MODEL,
+  BAR_PATCH_USD,
   paramsKey,
   quoteJob,
   VIDEO_MIN_SEC,
@@ -1934,7 +1934,7 @@ interface Prepared {
   unit: number;
   quote: Quote;
   /** 只重画车把：原首帧、裁哪一块、放大到多大 */
-  patch?: { base: string; box: PatchBox; size: { width: number; height: number } };
+  patch?: { base: string; box: PatchBox; size: { width: number; height: number }; mask: MaskRect; plan: import("@/lib/bar-patch").BarPatchPlan };
 }
 
 async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = ""): Promise<Prepared> {
@@ -1955,14 +1955,14 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const ref = handlebarRef(v.projectId);
     if (!ref || !fs.existsSync(ref.file)) throw new Error("没有车把裁图：产品资料里要有正后方或正前方实物照");
     const { width = 0, height = 0 } = await sharp(file).metadata();
-    const plan = barPatchPlan(width, height, fc.bar.points, fc.bar.expected);
+    const plan = barPatchPlan(width, height, fc.bar.points, fc.bar.expected, fc.bar.seen);
     if (!plan) throw new Error("车把标的点不清楚，裁不出车把这一块：只能整张重出");
     const prompt = barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "");
-    const hash = paramsKey("frame", { prompt, resolution: SHORT_FRAME_MODEL, frameJobId: base.id });
-    const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: SHORT_FRAME_USD, seconds: 0, reason, overLimit });
-    quote.model = SHORT_FRAME_MODEL;
-    quote.resolution = `只画车把这一块：原图 ${plan.box.width}×${plan.box.height}，放大到 ${plan.size.width}×${plan.size.height} 再贴回`;
-    return { v, s, kind, seconds: 0, prompt, hash, unit: SHORT_FRAME_USD, quote, patch: { base: base.id, box: plan.box, size: plan.size } };
+    const hash = paramsKey("frame", { prompt, resolution: BAR_PATCH_MODEL, frameJobId: base.id });
+    const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: BAR_PATCH_USD, seconds: 0, reason, overLimit });
+    quote.model = BAR_PATCH_MODEL;
+    quote.resolution = `只擦掉横杆中段和立管上半截重画，握把和手不动：从原图裁 ${plan.box.width}×${plan.box.height}，放大到 ${plan.size.width}×${plan.size.height}（约 ${((plan.size.width * plan.size.height) / 1e6).toFixed(2)} 百万像素）再贴回`;
+    return { v, s, kind, seconds: 0, prompt, hash, unit: BAR_PATCH_USD, quote, patch: { base: base.id, box: plan.box, size: plan.size, mask: plan.mask, plan } };
   }
   const secs = kind === "video" ? Math.round(seconds) : 0;
   const me = kind === "scene" ? shotScene(v, s) : null;
@@ -2431,7 +2431,7 @@ export async function saveShortCompAction(videoId: string, shotId: string, dataU
 
 /** 用户在审批框点了“批准并生成”：再查一遍所有关口，金额必须与审批时一致 */
 /** 后台跑：渲染 / 上传参考图 → 提交 → 等结果；页面不用一直等，进度从 state().running 轮询 */
-/** 只重画车把：原首帧裁出车把那一块放大，连同车把实物裁图发给 Seedream；_patch 只留在本地，提交时去掉 */
+/** 只重画车把：原首帧裁出车把那一块放大，连同遮罩和车把实物裁图发给 FLUX Kontext；_patch 只留在本地，提交时去掉 */
 async function barPatchInput(p: Prepared): Promise<Record<string, unknown>> {
   const pt = p.patch!;
   const base = getJob(pt.base);
@@ -2439,8 +2439,12 @@ async function barPatchInput(p: Prepared): Promise<Record<string, unknown>> {
   const ref = handlebarRef(p.v.projectId);
   if (!file || !fs.existsSync(file) || !ref || !fs.existsSync(ref.file)) throw new Error("原首帧或车把裁图不见了，这次没花钱");
   const crop = await sharp(file).extract(pt.box).resize(pt.size.width, pt.size.height, { fit: "fill", kernel: "lanczos3" }).png().toBuffer();
-  const urls = [await uploadToFalHost(crop, "image/png", "bar-crop.png"), await uploadToFalHost(fs.readFileSync(ref.file), "image/png", "handlebar.png")];
-  return { prompt: p.prompt, image_urls: urls, image_size: pt.size, num_images: 1, enable_safety_checker: true, _patch: { base: pt.base, box: pt.box } };
+  const [image_url, mask_url, reference_image_url] = [
+    await uploadToFalHost(crop, "image/png", "bar-crop.png"),
+    await uploadToFalHost(await barMaskPng(pt.plan), "image/png", "bar-mask.png"),
+    await uploadToFalHost(fs.readFileSync(ref.file), "image/png", "handlebar.png"),
+  ];
+  return { prompt: p.prompt, image_url, mask_url, reference_image_url, num_images: 1, output_format: "png", enable_safety_checker: true, _patch: { base: pt.base, box: pt.box, mask: pt.mask } };
 }
 
 const sendable = (i: Record<string, unknown>) => Object.fromEntries(Object.entries(i).filter(([k]) => !k.startsWith("_")));
@@ -2477,7 +2481,7 @@ async function runInBackground(key: string, videoId: string, shotId: string, kin
         videoId,
         shotId,
         kind,
-        model: p.patch ? SHORT_FRAME_MODEL : jobModelOf(kind, p.s),
+        model: p.patch ? BAR_PATCH_MODEL : jobModelOf(kind, p.s),
         input,
         paramsHash: p.hash,
         seconds: p.seconds,
@@ -2535,7 +2539,7 @@ export async function runJobAction(
       runs.set(key, { kind, startedAt: Date.now(), step: "prep", usd: p.quote.costUsd });
       return { p, key, approval };
     });
-    await auditSubmit(p.v, p.s, kind, p.quote.costUsd, p.patch ? SHORT_FRAME_MODEL : jobModelOf(kind, p.s), reason, approval);
+    await auditSubmit(p.v, p.s, kind, p.quote.costUsd, p.patch ? BAR_PATCH_MODEL : jobModelOf(kind, p.s), reason, approval);
     void runInBackground(key, videoId, shotId, kind, p, reason);
     return { result: state(videoId) };
   } catch (e) {
@@ -2758,12 +2762,12 @@ async function drive(job: JobRecord): Promise<void> {
       });
       if (!res.ok) throw new HiggsfieldError(`下载结果失败（HTTP ${res.status}），可稍后点“继续等待”`);
       let bytes = Buffer.from(await res.arrayBuffer());
-      const patch = job.kind === "frame" ? (job.input as unknown as { _patch?: { base: string; box: PatchBox } })._patch : undefined;
+      const patch = job.kind === "frame" ? (job.input as unknown as { _patch?: { base: string; box: PatchBox; mask?: MaskRect } })._patch : undefined;
       if (patch) {
         const b = getJob(patch.base);
         const bf = b ? jobFilePath(b) : null;
         if (!bf || !fs.existsSync(bf)) throw new HiggsfieldError("原首帧不见了，车把贴不回去：去回收站恢复原首帧，再点“继续等待”，不会重复扣费");
-        bytes = Buffer.from(await pasteBarPatch(fs.readFileSync(bf), bytes, patch.box));
+        bytes = Buffer.from(await pasteBarPatch(fs.readFileSync(bf), bytes, patch.box, patch.mask));
       }
       const mime = patch ? "image/png" : res.headers.get("content-type")?.split(";")[0] || (job.kind === "video" ? "video/mp4" : "image/png");
       const ext = job.kind === "video" ? "mp4" : mime === "image/jpeg" ? "jpg" : mime === "image/webp" ? "webp" : "png";

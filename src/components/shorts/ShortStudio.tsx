@@ -2052,7 +2052,7 @@ export function ShortStudio({
                                               disabled={busy || runBusy || s.stage !== "frame_ready"}
                                               onClick={() => open("frame", `${RULE1_REDO}：车把立管没接在横杆正中间，只重画车把这一块`, "bar")}
                                             >
-                                              只重画车把（Seedream $0.04，第 {tries + 1}/{RULE1_MAX} 次）
+                                              只重画车把（FLUX 遮罩 $0.04，第 {tries + 1}/{RULE1_MAX} 次）
                                             </button>
                                           ) : null}
                                           </>

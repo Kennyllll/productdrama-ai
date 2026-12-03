@@ -16,6 +16,9 @@ export const FRAME_MODEL = "marketing-studio/image/sunburst";
 /** 短视频首帧默认：fal 上的 Seedream 4.5（$0.04/张，最多 10 张参考图）；每镜可改用 Sunburst。家庭定妆照、场地图只用 Sunburst */
 export const SHORT_FRAME_MODEL = "fal-ai/bytedance/seedream/v4.5/edit";
 export const SHORT_FRAME_USD = 0.04;
+/** 只重画车把：FLUX Kontext 按遮罩重画，能带一张实物参考图；fal 按百万像素收 $0.035，发出去的一块不超过 1 百万像素 */
+export const BAR_PATCH_MODEL = "fal-ai/flux-kontext-lora/inpaint";
+export const BAR_PATCH_USD = 0.04;
 export const SHORT_FRAME_MAX_REFS = 10;
 export const jobModelOf = (kind: "frame" | "video" | "scene", s: Pick<ShortShot, "hook" | "layout" | "frameModel">) =>
   kind === "video" ? videoModelOf(s) : kind === "frame" ? frameModelOf(s).model : FRAME_MODEL;
@@ -31,7 +34,7 @@ export function shotHasPeople(s: Pick<ShortShot, "hook" | "layout">): boolean {
 export const videoModelOf = (s: Pick<ShortShot, "hook" | "layout">) => (shotHasPeople(s) ? HF_VIDEO_MODEL : VIDEO_MODEL);
 export const videoUsdPerSec = (s: Pick<ShortShot, "hook" | "layout">, r: VideoResolution) => (shotHasPeople(s) ? HF_VIDEO_USD_PER_SEC : VIDEO_USD_PER_SEC)[r];
 export const videoModelLabel = (model: string) =>
-  model === SHORT_FRAME_MODEL ? "Seedream 4.5（fal）" : model === FRAME_MODEL ? "Sunburst（Higgsfield）" : model === VIDEO_MODEL ? "火山方舟 Seedance 2.5（只拍产品）" : model === HF_VIDEO_MODEL ? "Higgsfield Seedance 2.5（画面有人：方舟不收真人脸）" : model;
+  model === BAR_PATCH_MODEL ? "FLUX Kontext 遮罩重画（fal）" : model === SHORT_FRAME_MODEL ? "Seedream 4.5（fal）" : model === FRAME_MODEL ? "Sunburst（Higgsfield）" : model === VIDEO_MODEL ? "火山方舟 Seedance 2.5（只拍产品）" : model === HF_VIDEO_MODEL ? "Higgsfield Seedance 2.5（画面有人：方舟不收真人脸）" : model;
 export const VIDEO_MIN_SEC = 4;
 export const VIDEO_MAX_SEC = 12;
 /** Sunburst 首帧实测平均约 $0.10/张；估价接口能返回金额时以接口为准 */
