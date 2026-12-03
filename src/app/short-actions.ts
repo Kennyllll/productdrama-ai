@@ -57,7 +57,7 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, SCENE_LAYOUT_TXT, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView } from "@/lib/shorts-set";
+import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, SCENE_LAYOUT_TXT, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, T_BAR_RE, handlebarSource, handlebarRefText } from "@/lib/shorts-set";
 import { findTheme, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -1204,7 +1204,36 @@ function sidePhotos(projectId: string): { angle: string; file: string; mirrored?
   })];
 }
 
+/** T 形车把的产品：从正后/正前方实物照裁出车把（去白边后取上面 30%），单独发给出图和检查 */
+function handlebarRef(projectId: string): { file: string; src: string; from: "behind" | "front" } | null {
+  const geo = getProduct(projectId)?.bible.find((f) => f.key === "geometry");
+  if (!geo || geo.needsConfirmation || !T_BAR_RE.test(geo.value)) return null;
+  const photos = listAssets(projectId)
+    .filter((a) => (a.kind === "product_photo" || a.kind === "white_photo") && a.angle && fs.existsSync(assetPath(a)))
+    .map((a) => ({ angle: a.angle!, kind: a.kind, id: a.id, src: assetPath(a) }));
+  const p = handlebarSource(photos);
+  return p ? { file: path.join(cadDir(projectId), "short-refs", `handlebar-${p.id.slice(0, 8)}.png`), from: p.from, src: p.src } : null;
+}
+
+async function ensureHandlebar(projectId: string) {
+  const r = handlebarRef(projectId);
+  if (!r || fs.existsSync(r.file)) return;
+  try {
+    const t = await sharp(r.src).trim({ background: "#ffffff", threshold: 25 }).toBuffer({ resolveWithObject: true });
+    fs.mkdirSync(path.dirname(r.file), { recursive: true });
+    await sharp(t.data).extract({ left: 0, top: 0, width: t.info.width, height: Math.max(1, Math.round(t.info.height * 0.3)) }).png().toFile(r.file);
+  } catch {
+    // 裁不出来就不发这张，别的参考图照旧
+  }
+}
+
+const readyHandlebar = (projectId: string) => {
+  const r = handlebarRef(projectId);
+  return r && fs.existsSync(r.file) ? r : null;
+};
+
 async function ensureMirrors(projectId: string) {
+  await ensureHandlebar(projectId);
   if (getProduct(projectId)?.symmetric !== "yes") return;
   for (const p of sidePhotos(projectId))
     if (!p.mirrored && mirrorAngle(p.angle) && !fs.existsSync(mirrorFile(p.file))) await sharp(p.file).flop().toFile(mirrorFile(p.file));
@@ -1401,6 +1430,7 @@ async function checkRefs(v: ShortVideo, s: ShortShot): Promise<{ productRefs: Bu
   const same = sameSidePhoto(v, s);
   const named: [string | null | undefined, string][] = [
     [same?.file, "closest view to the still (check parts, not which way it faces)"],
+    [s.layout?.bike ? readyHandlebar(v.projectId)?.file : null, "handlebar close-up from straight behind or in front: the stem meets the crossbar at its middle, both halves the same length"],
     [pick(/45|hero|前/i) && assetPath(pick(/45|hero|前/i)!), "front three-quarter view"],
     [pick(/side|侧/i) && assetPath(pick(/side|侧/i)!), "side view"],
     [pick(/seat|座/i) && assetPath(pick(/seat|座/i)!), "seat close-up"],
@@ -1883,6 +1913,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const secs = kind === "video" ? Math.round(seconds) : 0;
   const me = kind === "scene" ? shotScene(v, s) : null;
   if (kind === "scene" && !me) throw new Error("本镜还没有场地");
+  if (kind === "frame") await ensureHandlebar(v.projectId);
   const prompt = kind === "video" ? videoPromptOf(v, s) : kind === "scene" ? scenePromptOf(me!, !!sceneComp(v, s)) : framePromptOf(v, s);
   // 5000 字上限只有 Sunburst（首帧选 Sunburst、场地参考图）有；Seedream 不拦
   if ((kind === "scene" || (kind === "frame" && frameModelOf(s).id === "sunburst")) && prompt.length > 5000) throw new Error(`提示词 ${prompt.length} 字符，超过 Sunburst 的 5000 上限：首帧换成 Seedream 4.5 就能出`);
@@ -1971,7 +2002,8 @@ function extraRefs(v: ShortVideo, s: ShortShot, plan: RefPart[], room: number): 
   const pv = s.layout?.bike ? productView(s.layout) : null;
   const pick = files.filter((f) => !sent.has(f.file) && (!pv || !f.angle || extraPhotoOk(pv, f.angle)));
   const list = pick.length || sent.size ? pick : files.filter((f) => !f.angle).slice(0, 1);
-  return list.slice(0, room).map((f) => ({ ...f, text: extraText(f) }));
+  const bar = s.layout?.bike ? readyHandlebar(v.projectId) : null;
+  return [...(bar ? [{ file: bar.file, mime: "image/png", text: handlebarRefText(bar.from) }] : []), ...list.map((f) => ({ ...f, text: extraText(f) }))].slice(0, room);
 }
 
 const packOf = (v: ShortVideo, s: ShortShot) =>
@@ -2197,6 +2229,7 @@ export async function promptPreviewAction(
     const v = getShortVideo(videoId);
     const s = v?.shots.find((x) => x.id === shotId);
     if (!v || !s) return { error: "镜头不存在" };
+    await ensureHandlebar(v.projectId);
     return { result: { frame: framePromptOf(v, s), video: videoPromptOf(v, s) } };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };

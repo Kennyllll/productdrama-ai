@@ -248,6 +248,20 @@ export function photoUsable(pv: { deg: number; lr: "left" | "right" }, label: st
 }
 
 /** 附带的实物照能不能发：细节照都行；方向照要能当同侧照用，且和这一镜拍车的方向差不到 90°（不然出图 AI 会把前后混着画） */
+/** 产品资料写了 T 形车把 */
+export const T_BAR_RE = /T\s*形(车把|把手)|T-shaped handlebar|T-bar/i;
+
+/** 车把裁图的来源：正后方或正前方的实物照（T 形一眼看得出立管接在横杆正中间），白底照优先 */
+export function handlebarSource<T extends { angle: string; kind?: string }>(photos: T[]): (T & { from: "behind" | "front" }) | null {
+  const deg = (p: T) => photoAngle(p.angle)?.deg;
+  const rank = (p: T) => (deg(p) === 180 ? 0 : 2) + (p.kind === "white_photo" ? 0 : 1);
+  const best = photos.filter((p) => deg(p) === 180 || deg(p) === 0).sort((a, b) => rank(a) - rank(b))[0];
+  return best ? { ...best, from: deg(best) === 180 ? "behind" : "front" } : null;
+}
+
+export const handlebarRefText = (from: "behind" | "front") =>
+  `is a close-up of the T-shaped handlebar cut from a real photo taken from straight ${from === "behind" ? "behind" : "in front of"} the product: the stem meets the crossbar exactly at its middle, both halves the same length. Copy only this handlebar shape; which way it points comes from the 3D blocking`;
+
 export function extraPhotoOk(pv: { deg: number; lr: "left" | "right" }, label: string): boolean {
   const a = photoAngle(label);
   return !a || (photoUsable(pv, label) && Math.abs(a.deg - pv.deg) < 90);
