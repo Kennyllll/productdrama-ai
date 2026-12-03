@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { checkPin, currentActor, loginAdmin, logoutAdmin, requireAdmin, setAdminPin, setOperatorName, type Actor } from "@/lib/admin";
+import { currentActor, loginAdmin, logoutAdmin, requireAdmin, setAdminPin, setOperatorName, type Actor } from "@/lib/admin";
 import { logAction } from "@/lib/audit-repo";
 import { addApproval } from "@/lib/approvals-repo";
 import { getShortVideo } from "@/lib/shorts-repo";
@@ -54,8 +54,8 @@ export async function setOperatorNameAction(name: string): Promise<Result<Actor>
   }
 }
 
-/** 超预算 / 超次数：管理员当场输 PIN + 写原因，放行这一次（15 分钟内、只能用一次、金额要对得上） */
-export async function approveOverLimitAction(videoId: string, shotId: string, kind: string, usd: number, reason: string, pin: string): Promise<Result<true>> {
+/** 超预算 / 超次数：写原因放行这一次（不要 PIN；15 分钟内、只能用一次、金额要对得上，记操作日志） */
+export async function approveOverLimitAction(videoId: string, shotId: string, kind: string, usd: number, reason: string): Promise<Result<true>> {
   try {
     const v = getShortVideo(videoId);
     const s = v?.shots.find((x) => x.id === shotId);
@@ -63,11 +63,9 @@ export async function approveOverLimitAction(videoId: string, shotId: string, ki
     if (!["frame", "video", "scene"].includes(kind) || !Number.isFinite(usd) || usd < 0) throw new Error("参数不对");
     const why = (reason ?? "").trim();
     if (why.length < 4) throw new Error("放行要写原因（至少 4 个字）");
-    checkPin(pin);
-    const a = await currentActor();
-    const name = a.role === "admin" ? a.name : `${a.name}（凭管理员 PIN）`;
+    const name = (await currentActor()).name;
     addApproval({ videoId, shotId, jobKind: kind, usd: Math.round(usd * 100) / 100, reason: why.slice(0, 200), actor: name });
-    logAction({ role: "admin", name }, { projectId: v.projectId, videoId, shotId, shotLabel: s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1} ${s.beat}`, action: "管理员放行超限", detail: `${kind === "video" ? "视频" : kind === "frame" ? "首帧" : "场地参考图"}；原因：${why.slice(0, 200)}`, usd: Math.round(usd * 100) / 100 });
+    logAction({ role: "admin", name }, { projectId: v.projectId, videoId, shotId, shotLabel: s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1} ${s.beat}`, action: "放行超限", detail: `${kind === "video" ? "视频" : kind === "frame" ? "首帧" : "场地参考图"}；原因：${why.slice(0, 200)}`, usd: Math.round(usd * 100) / 100 });
     return { result: true };
   } catch (e) {
     return fail(e);

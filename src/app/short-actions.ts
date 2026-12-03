@@ -909,11 +909,11 @@ export async function setVideoThemeAction(videoId: string, theme: string, themeT
 }
 
 /** 用户主动调整预算；不能低于已花费 */
-/** 改预算：降低随时可以；提高要管理员 PIN + 原因（规则和日志在 budget-change.ts） */
-export async function setBudgetAction(videoId: string, usd: number | null, reason = "", pin = "", bigOk = false): Promise<Result<StudioState>> {
+/** 改预算：降低随时可以；提高要写原因（规则和日志在 budget-change.ts） */
+export async function setBudgetAction(videoId: string, usd: number | null, reason = "", bigOk = false): Promise<Result<StudioState>> {
   try {
     const v = load(videoId);
-    await applyBudgetChange(v, usd, reason, pin, bigOk);
+    await applyBudgetChange(v, usd, reason, bigOk);
     refresh(v);
     return { result: state(videoId) };
   } catch (e) {

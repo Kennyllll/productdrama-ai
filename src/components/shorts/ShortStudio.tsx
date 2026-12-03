@@ -948,7 +948,7 @@ export function ShortStudio({
             defaultUsd={defaultBudget(live)}
             custom={v.budgetUsd !== null}
             busy={busy}
-            onSet={(n, reason, pin, bigOk) => act(() => setBudgetAction(v.id, n, reason, pin, bigOk), "预算已更新，已记进操作日志")}
+            onSet={(n, reason, bigOk) => act(() => setBudgetAction(v.id, n, reason, bigOk), "预算已更新，已记进操作日志")}
           />
           </details>
         </div>

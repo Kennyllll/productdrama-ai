@@ -19,7 +19,7 @@ export function consumeApproval(videoId: string, shotId: string, jobKind: string
   const r = d
     .prepare("SELECT id, actor, reason FROM approvals WHERE video_id = ? AND shot_id = ? AND job_kind = ? AND used_at IS NULL AND expires_at > ? AND ABS(usd - ?) < 0.005 ORDER BY created_at DESC LIMIT 1")
     .get(videoId, shotId, jobKind, new Date().toISOString(), usd) as { id: string; actor: string; reason: string } | undefined;
-  if (!r) throw new Error("超限要管理员放行：在审批框里输入管理员 PIN 并写原因（放行 15 分钟内有效，只能用一次）");
+  if (!r) throw new Error("超限要先放行：在审批框里选原因，点「放行这一次」（15 分钟内有效，只能用一次）");
   d.prepare("UPDATE approvals SET used_at = ? WHERE id = ?").run(new Date().toISOString(), r.id);
   return r;
 }
