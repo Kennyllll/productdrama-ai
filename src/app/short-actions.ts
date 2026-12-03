@@ -1463,7 +1463,7 @@ const runVideoCheck = (videoId: string, shotId: string, jobId: string, bytes: Bu
   withCheckLedger(videoId, shotId, "视频检查", () => videoCheck(videoId, shotId, jobId, bytes));
 
 /** T 形车把：看图 AI 标出握把和立管接头，平台按 3D 算立管该接在横杆哪一点，偏太多判错（看两遍取平均） */
-async function barCheck(v: ShortVideo, s: ShortShot, img: Buffer): Promise<string | null> {
+async function barCheck(v: ShortVideo, s: ShortShot, img: Buffer): Promise<{ issue: string | null; expected: number; seen: number; points: [number, number][][] } | null> {
   if (!s.layout?.bike || s.hook?.scene === "car" || !hasTBar(v.projectId)) return null;
   const want = handlebarOnScreen(s.layout, rigOf(v));
   const inFrame = (p: [number, number]) => p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1;
@@ -1473,7 +1473,9 @@ async function barCheck(v: ShortVideo, s: ShortShot, img: Buffer): Promise<strin
   const seen = (await Promise.all([locateHandlebar(img, name), locateHandlebar(img, name)])).filter((x) => x !== null);
   if (!seen.length) return null;
   const got = seen.reduce((n, p) => n + jointAlong(p.a, p.b, p.joint, width / height), 0) / seen.length;
-  return handlebarIssue(jointAlong(want.a, want.b, want.mid, s.layout.aspect || 9 / 16), got);
+  const expected = jointAlong(want.a, want.b, want.mid, s.layout.aspect || 9 / 16);
+  const r2 = (n: number) => Math.round(n * 1000) / 1000;
+  return { issue: handlebarIssue(expected, got), expected: r2(expected), seen: r2(got), points: seen.map((p) => [p.a, p.b, p.joint]) };
 }
 
 async function frameCheck(videoId: string, shotId: string, jobId: string, bytes: Buffer) {
@@ -1482,6 +1484,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
   const s0 = v0?.shots.find((x) => x.id === shotId);
   if (!v0 || !s0) return;
   let res: NonNullable<ShortShot["frameCheck"]>;
+  let bar: Awaited<ReturnType<typeof barCheck>> = null;
   if (!visionReady()) res = { jobId, pass: false, failed: true, issues: ["没做：设置里还没填 Gemini 或 Kimi Key"], at };
   else
     try {
@@ -1502,10 +1505,10 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         cadRender: await cadRenderFor(v0, s0),
         grayRender: await grayRenderFor(v0, s0),
       });
-      const bar = await barCheck(v0, s0, bytes).catch(() => null);
-      if (bar) {
-        r.issues.push(bar);
-        r.product = [...(r.product ?? []), bar];
+      bar = await barCheck(v0, s0, bytes).catch(() => null);
+      if (bar?.issue) {
+        r.issues.push(bar.issue);
+        r.product = [...(r.product ?? []), bar.issue];
         r.pass = false;
       }
       // 说没过却一条问题都没列：当成“没检查成”，让用户自己看，不显示“发现 0 个问题”
@@ -1516,6 +1519,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
   const v = getShortVideo(videoId);
   const s = v?.shots.find((x) => x.id === shotId);
   if (!v || !s || s.frameJobId !== jobId) return;
+  if (bar && !res.failed) res.bar = { expected: bar.expected, seen: bar.seen, points: bar.points };
   s.frameCheck = res;
   saveShortVideo(v);
 }

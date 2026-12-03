@@ -179,7 +179,7 @@ export interface ShortShot {
   videoJobId: string | null;
   checkNote: string;
   /** 首帧出图后的看图检查（对照提示词和 3D）；jobId 不是当前首帧就作废 */
-  frameCheck?: { jobId: string; pass: boolean; issues: string[]; at: string; failed?: boolean; /** 产品和实物不一致的问题（规则 #1：只有管理员能放行） */ product?: string[] };
+  frameCheck?: { jobId: string; pass: boolean; issues: string[]; at: string; failed?: boolean; /** 产品和实物不一致的问题（规则 #1：只有管理员能放行） */ product?: string[]; /** T 形车把量出来的：立管接头沿横杆的位置（0 = 画面左握把，1 = 右握把），points = 看图 AI 每遍标的左握把、右握把、接头 */ bar?: { expected: number; seen: number; points: [number, number][][] } };
   /** 视频出来后自动看：每 0.5 秒一帧对照产品照查变形 */
   videoCheck?: { jobId: string; pass: boolean; issues: string[]; at: string; failed?: boolean; note?: string };
   /** 视频出来后自动做的 Logo 锁定（shorts 服务器后台）；jobId 不是当前视频就作废。off = 管理员改回原版 */
