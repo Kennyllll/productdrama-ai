@@ -1990,12 +1990,23 @@ export function ShortStudio({
                         const bad = !!fc && !fc.pass && !fc.failed;
                         // 没做自动检查（没填 Gemini Key / 检查出错）：要用户自己对照产品照看过再通过
                         const unchecked = !fc || !!fc.failed;
+                        const recheck = async () => {
+                          if (!(await askConfirm("用最新规则重新看这张首帧，不重新出图。\n\nGemini 约 $0.01；Gemini 不能用时换 K3，约 $0.05–$0.15。\n\n确定吗？"))) return;
+                          setRechecking(s.id);
+                          apply(await recheckFrameAction(v.id, s.id));
+                          setRechecking(null);
+                        };
                         return (
                           <>
                             {bad && !fc?.product?.length ? null : gate(bad ? "frame_ok_force" : "frame_ok", bad ? (fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "首帧通过", s.stage === "frame_ready")}
                             {fc && (s.stage === "frame_ready" || s.stage === "frame_ok") ? (
                               fc.pass || (s.stage === "frame_ok" && !fc.failed) ? (
-                                <span className="self-center text-xs text-emerald-300">{fc.pass ? "看图检查通过：图和提示词、3D 对得上" : "首帧已通过：检查报的问题看过了，不影响视频"}</span>
+                                <>
+                                  <span className="self-center text-xs text-emerald-300">{fc.pass ? "看图检查通过：图和提示词、3D 对得上" : "首帧已通过：检查报的问题看过了，不影响视频"}</span>
+                                  <button type="button" className="rounded border border-white/20 px-2 py-0.5 text-[11px] text-white/70 hover:bg-white/10 disabled:opacity-40" disabled={busy || runBusy || rechecking === s.id} onClick={recheck}>
+                                    {rechecking === s.id ? "正在重新检查…" : "用最新规则重新检查"}
+                                  </button>
+                                </>
                               ) : (
                                 <div className={`w-full rounded border p-2 text-xs ${fc.failed ? "border-amber-400/40 text-amber-200" : "border-rose-400/50 bg-rose-400/5 text-rose-200"}`}>
                                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2005,11 +2016,7 @@ export function ShortStudio({
                                       className="rounded border border-white/20 px-2 py-0.5 text-[11px] text-white/80 hover:bg-white/10 disabled:opacity-40"
                                       disabled={busy || runBusy || rechecking === s.id}
                                       title="检查规则更新过：只重新看图，不重新出图；Gemini 约 $0.01，换 K3 约 $0.05–$0.10"
-                                      onClick={async () => {
-                                        setRechecking(s.id);
-                                        apply(await recheckFrameAction(v.id, s.id));
-                                        setRechecking(null);
-                                      }}
+                                      onClick={recheck}
                                     >
                                       {rechecking === s.id ? "正在重新检查…" : "用最新规则重新检查（$0.01–$0.10）"}
                                     </button>
