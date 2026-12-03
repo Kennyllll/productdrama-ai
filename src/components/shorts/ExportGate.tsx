@@ -76,11 +76,9 @@ export function ExportGate({
         <button className={primary} disabled={busy || blocked} onClick={() => go(false)}>
           正式导出 {count} 个版本
         </button>
-        {report.gaps.length || report.blocks.length ? (
-          <button className={ghost} disabled={busy || !hasAccepted} onClick={() => go(true)} title="只用已采用的镜头拼一条，看效果用，不能发布">
-            导出预览{report.gaps.length ? `（缺 ${report.gaps.length} 镜）` : ""}
-          </button>
-        ) : null}
+        <button className={ghost} disabled={busy || !hasAccepted} onClick={() => go(true)} title="只用已采用的镜头拼一条，看效果用，不能发布；在本机拼，不花钱">
+          导出预览{report.gaps.length ? `（缺 ${report.gaps.length} 镜）` : ""}
+        </button>
         <span className="text-xs text-neutral-400">{!hasAccepted ? "还没有采用的镜头，先采用至少一镜" : why ? "正式成片要先补齐上面的内容" : ""}</span>
         {err ? <span className="text-xs text-rose-300">{err}</span> : null}
       </div>
