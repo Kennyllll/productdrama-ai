@@ -2175,9 +2175,20 @@ export function ShortStudio({
                         const bad = !!vc && !vc.pass && !vc.failed;
                         const still = (s.issues ?? []).some((x) => x.status === "still");
                         const unchecked = (s.issues ?? []).some((x) => x.status === "open");
+                        const recheckVideo = async () => {
+                          if (!(await askConfirm("只看这段视频：抽几帧对照首帧和产品照，不重新出视频。\n\nGemini 约 $0.01；Gemini 不能用时换 K3，约 $0.02–$0.05。\n\n确定吗？"))) return;
+                          setRechecking(s.id);
+                          apply(await recheckVideoAction(v.id, s.id));
+                          setRechecking(null);
+                        };
                         return (
                           <>
                             {gate(bad || still ? "accept_force" : "accept", still ? "问题还在，仍然采用" : bad ? "我看过了，仍然采用" : vc && !vc.failed ? "采用" : "没自动检查：我逐秒看过了，采用", s.stage === "video_ready", unchecked)}
+                            {!vc && s.stage === "video_ready" ? (
+                              <button type="button" className={btn} disabled={busy || runBusy || rechecking === s.id} title="只看视频，不重新出视频" onClick={recheckVideo}>
+                                {rechecking === s.id ? "正在检查…" : "自动检查视频（约 $0.01–$0.05）"}
+                              </button>
+                            ) : null}
                             {vc && s.stage === "video_ready" ? (
                               vc.pass ? (
                                 <span className="self-center text-xs text-emerald-300">视频检查通过：每 0.5 秒对照产品照，没看到变形{vc.note ? `。${vc.note}` : ""}</span>
@@ -2190,13 +2201,9 @@ export function ShortStudio({
                                       className="rounded border border-white/20 px-2 py-0.5 text-[11px] text-white/80 hover:bg-white/10 disabled:opacity-40"
                                       disabled={busy || runBusy || rechecking === s.id}
                                       title="只重新看视频，不重新出视频"
-                                      onClick={async () => {
-                                        setRechecking(s.id);
-                                        apply(await recheckVideoAction(v.id, s.id));
-                                        setRechecking(null);
-                                      }}
+                                      onClick={recheckVideo}
                                     >
-                                      {rechecking === s.id ? "正在重新检查…" : "重新检查（约 $0.05）"}
+                                      {rechecking === s.id ? "正在重新检查…" : "重新检查（约 $0.01–$0.05）"}
                                     </button>
                                   </div>
                                   {vc.issues.map((x, i) => (
