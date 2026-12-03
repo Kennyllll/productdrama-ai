@@ -128,6 +128,8 @@ interface Pending {
   overLimit: boolean;
   quote: Quote | null;
   quoteErr?: string;
+  /** bar = 只重画首帧里的车把 */
+  fix?: "bar";
 }
 
 export function ShortStudio({
@@ -611,6 +613,7 @@ export function ShortStudio({
         pending.seconds,
         pending.reason,
         pending.overLimit,
+        pending.fix ?? "",
       );
       if (stale) return;
       if (r.error) setMsg({ tone: "err", text: r.error });
@@ -627,6 +630,7 @@ export function ShortStudio({
     pending?.seconds,
     pending?.reason,
     pending?.overLimit,
+    pending?.fix,
     quoteMissing,
     v.id,
   ]);
@@ -1289,8 +1293,9 @@ export function ShortStudio({
                 {label}
               </button>
             );
-            const open = (kind: JobKind, reason = "") =>
+            const open = (kind: JobKind, reason = "", fix?: "bar") =>
               setPending({
+                fix,
                 shotId: s.id,
                 kind,
                 seconds: kind === "video" ? s.genSeconds : 0,
@@ -2027,6 +2032,7 @@ export function ShortStudio({
                                       <div className="mt-1 space-y-1">
                                         <p className="font-semibold text-rose-100">车和实物不一样（规则 #1），不能直接通过</p>
                                         {tries < RULE1_MAX ? (
+                                          <>
                                           <button
                                             type="button"
                                             className={primary}
@@ -2039,6 +2045,17 @@ export function ShortStudio({
                                           >
                                             车不对，重出首帧（第 {tries + 1}/{RULE1_MAX} 次）
                                           </button>
+                                          {fc.bar && fc.product!.some((x) => x.startsWith("车把立管没接在横杆正中间")) ? (
+                                            <button
+                                              type="button"
+                                              className="ml-2 rounded border border-white/30 px-3 py-1 text-xs text-white hover:bg-white/10 disabled:opacity-40"
+                                              disabled={busy || runBusy || s.stage !== "frame_ready"}
+                                              onClick={() => open("frame", `${RULE1_REDO}：车把立管没接在横杆正中间，只重画车把这一块`, "bar")}
+                                            >
+                                              只重画车把（Seedream $0.04，第 {tries + 1}/{RULE1_MAX} 次）
+                                            </button>
+                                          ) : null}
+                                          </>
                                         ) : (
                                           <p className="text-rose-100">因为车不对已经重出了 {tries} 次，还是不对：别再花钱重出。换一个能看清产品的 3D 角度、补同角度的实物照，或者向工厂要 STEP</p>
                                         )}
@@ -2527,6 +2544,7 @@ export function ShortStudio({
                   p.reason,
                   p.overLimit,
                   p.quote!.costUsd,
+                  p.fix ?? "",
                 ),
               `#${shots.findIndex((s) => s.id === p.shotId) + 1} ${kindName(p.kind)}已开始生成，进度看这一镜和右下角`,
             );
@@ -2643,6 +2661,7 @@ function Approval({
         <h3 className="text-base font-semibold text-white">
           花钱审批 · 镜头 #{shotIndex} ·{" "}
           {kindName(pending.kind)}
+          {pending.fix === "bar" ? "（只重画车把）" : ""}
         </h3>
         {loss > 0 ? (
           <p className="rounded-md bg-amber-500/10 px-3 py-2 text-amber-200">
