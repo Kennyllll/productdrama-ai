@@ -292,7 +292,7 @@ export async function reviewKeyframe(o: { image: Buffer; productRef?: Buffer; zo
     `5. Both tires of the ${name} touch the ground with contact shadows, unless a person lifts it.`,
     "6. Human anatomy is correct (hands, fingers, limbs, faces), and adults and children are scaled correctly to each other and to the scene.",
     "7. The location reads as a real North American suburban setting consistent with the description.",
-    "8. No garbled text, watermarks, or logos and brand marks of other companies (e.g. a Nike swoosh on sneakers); only the product's own logo is allowed.",
+    "8. No garbled text, watermarks or extra logos on the product (brand logos on people's clothes or shoes are fine, never an issue).",
     "Before judging, look closely at every vehicle: count its visible wheels and check each wheel is a separate round wheel on its own axle (a motorcycle has exactly 2 wheels, front and rear; watch for an extra wheel hidden behind people or other objects).",
     'Return JSON only: {"vehicles": [{"name": string, "wheels": number, "ok": boolean, "problem": string}], "pass": boolean, "issues": string[]}. Each issue is ONE short sentence in Simplified Chinese naming the object and the problem (e.g. "摩托车有三个轮子"); include every vehicle problem in issues too. pass must be false if there is any issue.',
   ].join("\n");
@@ -408,7 +408,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
         ]
       : []),
     o.holiday === "none" ? "5. No holiday decorations, trees, gifts, bows or holiday outfits." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
-    `6. Must not appear: the person filming (body parts that the "person filming" line above allows at the frame edge, e.g. slipper toes or a hand, are correct and never an issue; a loose shoe or toy lying on the ground is a prop, not an extra person)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, and any logo or brand mark of another company (on clothes, shoes, toys, cars or signs, e.g. a Nike swoosh on sneakers); only the product's own logo is allowed.`,
+    `6. Must not appear: the person filming (body parts that the "person filming" line above allows at the frame edge, e.g. slipper toes or a hand, are correct and never an issue; a loose shoe or toy lying on the ground is a prop, not an extra person)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product (brand logos on people's clothes or shoes are fine, never an issue).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     `8. Framing like real phone ads: empty ground or floor below the lowest wheel or foot takes at most about ${o.groundMax ?? 20}% of the frame height; the ${name} (with its rider, if any) is not tiny; an adult next to the product is not shown full-length standing while the ${name} is a small object at their feet.`,
     o.productRefs?.length
@@ -447,7 +447,7 @@ export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]
         "1. In EVERY frame where the product is visible, compare it with the reference photo and with the first frame: count the wheels and how many are at the back; every part in the reference (baskets, seat and backrest, fender, pedals, handlebar) is still there; the two pedals stay at opposite ends of the crank (one up, one down, never level side by side); nothing melts, merges, bends, duplicates, disappears or changes size relative to the rest of the product; colors and logo stay the same.",
         "2. A part that is only hidden behind a person or cut by the frame edge is fine.",
         "3. People keep the same face, hair and clothes in every frame; nobody appears or vanishes; anatomy is correct.",
-        "4. No glowing spots, flashes, garbled text, watermarks, or logos of other companies (e.g. a Nike swoosh on shoes). Logo text: if the logo on the product is large enough to read in the first frame, it must read the same letters in every later frame; report it if the letters change or turn into gibberish (e.g. KRIDDO becoming PNDDS). If it is too small to read, do not judge it.",
+        "4. No glowing spots, flashes, garbled text or watermarks. Logo text: if the logo on the product is large enough to read in the first frame, it must read the same letters in every later frame; report it if the letters change or turn into gibberish (e.g. KRIDDO becoming PNDDS). If it is too small to read, do not judge it.",
         "5. If the product moves, it only moves forward: front wheel first, in the direction its front end points. Judge it against the ground and background (when the camera follows it, the background slides the opposite way). Report it if it rolls backward (rear wheels leading) or slides sideways.",
         "6. The product stays in view: report it if a hand, arm or person covers most of the product for 1 second or longer (for example the filming person's hand moving in front of it), or if the product leaves the frame.",
       ]
