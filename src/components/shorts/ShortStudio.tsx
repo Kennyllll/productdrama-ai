@@ -2517,6 +2517,7 @@ export function ShortStudio({
           loss={(() => { const cur = shots.find((x) => x.id === pending.shotId); return cur ? replaceLoss(st.jobs, cur, pending.kind) : 0; })()}
           projectId={v.projectId}
           videoId={v.id}
+          storyCheck={storyStale(v)}
           pending={pending}
           shotIndex={shots.findIndex((s) => s.id === pending.shotId) + 1}
           busy={busy}
@@ -2634,9 +2635,12 @@ function Approval({
   onCancel,
   onFix,
   onApprove,
+  storyCheck,
 }: {
   projectId: string;
   videoId: string;
+  /** 出图 / 视频前要先跑一次剧本对账（剧本改过才跑），这笔 K3 费用也要先告诉用户 */
+  storyCheck: boolean;
   /** 这一镜已有结果的花费：新的出来会替换它（旧的进回收站） */
   loss: number;
   pending: Pending;
@@ -2699,6 +2703,9 @@ function Approval({
             {row("本次费用", usd(q.costUsd), "text-amber-300 font-semibold")}
             {pending.kind === "frame"
               ? row("看图检查", "出图后自动看 1 次：对照提示词和 3D（Gemini 约 $0.01；Gemini 不能用时换 K3，约 $0.05–$0.10；另算）")
+              : null}
+            {storyCheck && (pending.kind === "frame" || pending.kind === "video")
+              ? row("生成前对账", "剧本改过，先用 K3 对账 1 次（约 $0.01–$0.03，另算）；没过就不出图，出图的钱不花")
               : null}
             {row("这是本镜第几次", `第 ${q.attempt} 次`)}
             {row("本镜累计（含本次）", usd(q.shotSpent + q.costUsd))}

@@ -37,7 +37,7 @@ export function storyBlock(v: V, shotId: string, kind: "frame" | "video" = "fram
   const s = v.shots.find((x) => x.id === shotId);
   const mine = v.storyCheck!.issues.filter((i) => i.shotId === shotId && (kind === "frame" || !s || !i.quote || s.motionPrompt.includes(i.quote) || s.caption.includes(i.quote)));
   if (!mine.length) return "";
-  return `剧本对账没过，这次没花钱：${mine.map((i) => `「${i.quote}」${i.why}`).join("；")}。${s && s.stage !== "draft" ? "先点「退回构图」，" : ""}再点「剧本对账」让 AI 自动改好`;
+  return `剧本对账没过，没出图，出图的钱没花（对账本身的 K3 费用已记账）：${mine.map((i) => `「${i.quote}」${i.why}`).join("；")}。${s && s.stage !== "draft" ? "先点「退回构图」，" : ""}再点「剧本对账」让 AI 自动改好`;
 }
 
 /** 收 K3 返回的问题：只留存在的镜头、认识的种类，原话和原因截短 */
