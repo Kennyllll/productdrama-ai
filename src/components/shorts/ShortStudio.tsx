@@ -2665,7 +2665,7 @@ function Approval({
         </h3>
         {loss > 0 ? (
           <p className="rounded-md bg-amber-500/10 px-3 py-2 text-amber-200">
-            新的{kindName(pending.kind)}出来后替换现在这张（{usd(loss)}），旧的进回收站，可以恢复。
+            新的{kindName(pending.kind)}出来后替换现在这张（现在这张花了 {usd(loss)}），旧的进回收站，可以恢复。
           </p>
         ) : null}
         {pending.kind === "video" ? (

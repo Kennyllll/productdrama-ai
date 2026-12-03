@@ -155,7 +155,9 @@ export function shotChecks(s: ShortShot, b: ShotBasis): string[] {
   if (pv) {
     if ((pv.kind === "head" || pv.kind === "rear") && /three-quarter|3\/4|side profile|侧前方|左前方|右前方/i.test(stripNeg(cam + "\n" + s.productNote))) out.push(`文字写侧面 / 3/4 角度，3D 是${VIEW_LABEL[pv.kind]}`);
     // “正对镜头斜前方”这类写法同时写了 3/4，按 3/4 算，不报
-    if (pv.kind !== "head" && /head-on|正对镜头/i.test(text) && !(pv.kind === "front34" && /three-quarter|3\/4|斜前方|侧前方/i.test(text))) out.push(`文字写车头正对镜头，3D 是${VIEW_LABEL[pv.kind]}`);
+    // 「车尾正对镜头」「背面对着镜头」说的是车尾，不算车头
+    const headText = text.replace(/(车尾|车后|尾部|背面|后面|后背)(正)?对(着)?镜头/g, " ");
+    if (pv.kind !== "head" && /head-on|正对镜头/i.test(headText) && !(pv.kind === "front34" && /three-quarter|3\/4|斜前方|侧前方/i.test(text))) out.push(`文字写车头正对镜头，3D 是${VIEW_LABEL[pv.kind]}`);
     if ((pv.kind === "head" || pv.kind === "rear") && /(KRIDDO|字标|logo)[^。.;；]{0,16}(可见|看得到|看得见|visible)/i.test(text)) out.push(`文字写能看到车架侧面的 KRIDDO 字标，3D 是${VIEW_LABEL[pv.kind]}，看不到侧面`);
   }
   const op = parseOpAt(b.operator, b.camH, b.outdoor);

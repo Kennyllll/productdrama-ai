@@ -52,3 +52,11 @@ test("画面里的人蹲着不算蹲着拍；机位栏写蹲着拍才报", () =>
   const t = { ...s, camera: "中景，蹲着拍" } as ShortShot;
   assert.equal(shotChecks(t, basisOf(t, null)).some((x) => x.includes("像站着拍")), true);
 });
+
+test("文字写「车尾正对镜头」不算车头正对；3D 是车尾时不报", () => {
+  const l = { ...autoLayout({ camera: "", description: "" }, 0), bike: [0, 0] as [number, number], bikeYaw: 0, camPos: [0, -1.1, 0.35] as [number, number, number], lookAt: [0, 0, 0.27] as [number, number, number] };
+  const s = { ...shot("镜头在三轮车正后方，车尾正对镜头", "none"), camera: "蹲在三轮车正后方拍，车尾正对镜头", layout: l } as ShortShot;
+  assert.equal(shotChecks(s, basisOf(s, null)).some((x) => x.includes("车头正对镜头")), false);
+  const t = { ...s, camera: "三轮车正对镜头" } as ShortShot;
+  assert.equal(shotChecks(t, basisOf(t, null)).some((x) => x.includes("车头正对镜头")), true);
+});
