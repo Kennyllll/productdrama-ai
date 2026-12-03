@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SetLayout } from "@/lib/production-repo";
 import { FIGURE_POSES, KB002_RIG, rideOf, type FigureSpec, type P3 } from "@/lib/figures";
-import { blockingText, stillMoment } from "@/lib/shorts-blocking";
+import { blockingText, PEDAL_RULE, stillMoment } from "@/lib/shorts-blocking";
 import { promptConflicts } from "@/lib/shorts-conflicts";
 
 const r = rideOf(KB002_RIG);
@@ -94,4 +94,11 @@ test("首帧只画动作第一刻：去掉 then 之后和来回转车把；车�
   assert.match(blockingText(l, KB002_RIG), /wiggling/);
   // 握车把的动作字多一点也认
   assert.ok(promptConflicts(shot(lay([fig({ action: "Ryan弯腰双手握住白色三轮车的黑色车把" })])), KB002_RIG).some((c) => c.msg.includes("手没碰到车把")));
+});
+
+test("脚踏规则：从正前/正后看一样高是正常的，只拦两个脚踏在同一处", () => {
+  assert.match(PEDAL_RULE, /180° apart/);
+  assert.match(PEDAL_RULE, /never both at the same spot/);
+  assert.match(PEDAL_RULE, /same height left and right is normal/);
+  assert.doesNotMatch(PEDAL_RULE, /never both at the same height/);
 });

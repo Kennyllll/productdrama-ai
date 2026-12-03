@@ -1412,7 +1412,7 @@ const SUNBURST_SQUEEZE: [RegExp, string][] = [
   [/^People \(the same real people in every shot of this family; match their age, height, hair and clothes; /, "People ("],
   [/, wearing [^.]*\./g, "."],
   [/ — use the product reference photos for its parts \(which way it faces comes only from the 3D blocking\): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts\./, ": parts, proportions, colors and logo exactly as in the real photos; which way it faces comes only from the 3D blocking."],
-  [/^Pedals: the two pedals sit at opposite ends of the crank, 180° apart: one pedal \(and the foot on it\) is up and forward, the other is down and back; never both at the same height side by side\./, "Pedals: exactly two, at opposite ends of the crank, never side by side."],
+  [new RegExp("^Pedals: " + PEDAL_RULE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\."), "Pedals: exactly two, at opposite ends of the crank, 180° apart."],
 ];
 
 /** 产品的车把 / 座椅接触点：模型页保存的为准；没保存时和 3D 页一样先用 KB002 的（3D 页会按模型尺寸估，服务器这边拿不到尺寸） */
