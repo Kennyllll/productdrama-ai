@@ -2703,7 +2703,9 @@ function Approval({
             {row("本次费用", usd(q.costUsd), "text-amber-300 font-semibold")}
             {pending.kind === "frame"
               ? row("看图检查", "出图后自动看 1 次：对照提示词和 3D（Gemini 约 $0.01；Gemini 不能用时换 K3，约 $0.05–$0.10；另算）")
-              : null}
+              : pending.kind === "video"
+                ? row("看图检查", "出视频后自动看 1 次：抽几帧对照首帧和产品照（约 $0.02，另算）")
+                : null}
             {storyCheck && (pending.kind === "frame" || pending.kind === "video")
               ? row("生成前对账", "剧本改过，先用 K3 对账 1 次（约 $0.01–$0.03，另算）；没过就不出图，出图的钱不花")
               : null}
