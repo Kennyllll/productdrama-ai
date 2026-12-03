@@ -19,3 +19,23 @@ export function handlebarIssue(expected: number, seen: number): string | null {
   const pct = (t: number) => Math.round(t * 100);
   return `车把立管没接在横杆正中间：按 3D，从画面左边的握把量起，立管应该接在横杆约 ${pct(expected)}% 的地方，图里在约 ${pct(seen)}%，两边把手不一样长`;
 }
+
+/** 手握在握把上：拳头中心不能比握把内侧端（黑色握把和横杆交界）更靠中间超过横杆长度的 5% */
+export const HAND_MARGIN = 0.05;
+
+/** 画面左、右两个握把有没有被手握住。inner = 两个握把的内侧端，fists = 标出的拳头（没碰车把为 null） */
+export function gripsHeld(a: Pt, b: Pt, inner: Pt[], fists: (Pt | null)[], aspect: number): [boolean, boolean] {
+  const t = (p: Pt) => jointAlong(a, b, p, aspect);
+  const [inL, inR] = inner.map(t).sort((x, y) => x - y);
+  const ts = fists.filter((p): p is Pt => !!p).map(t);
+  return [ts.some((x) => x <= inL + HAND_MARGIN), ts.some((x) => x >= inR - HAND_MARGIN)];
+}
+
+/** need = 3D 里放在握把上的手数 */
+export function handIssue(need: number, held: [boolean, boolean]): string | null {
+  const n = held.filter(Boolean).length;
+  if (need <= 0 || n >= Math.min(2, need)) return null;
+  if (need === 1) return "手没握在握把上：按 3D 有一只手该握在车把一头的握把上，图里两个握把都空着";
+  const empty = !held[0] && !held[1] ? "两个握把都" : !held[0] ? "画面左边的握把" : "画面右边的握把";
+  return `手没握在握把上：按 3D 两只手都该握在车把两头的握把上，图里${empty}空着（手握在中间的横杆上，或者没碰车把）`;
+}

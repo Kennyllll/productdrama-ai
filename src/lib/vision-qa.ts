@@ -234,13 +234,19 @@ export async function vehicleProblems(plate: Buffer): Promise<string[]> {
 }
 
 /** T 形车把：只在图里标出两个握把和立管接横杆的点（0–1 坐标），偏没偏由平台按 3D 算 */
-export async function locateHandlebar(image: Buffer, productName: string): Promise<{ a: [number, number]; b: [number, number]; joint: [number, number] } | null> {
+export async function locateHandlebar(image: Buffer, productName: string, hands = false): Promise<{ a: [number, number]; b: [number, number]; joint: [number, number]; inner?: [number, number][]; fists?: ([number, number] | null)[] } | null> {
   const prompt = [
     `Find the T-shaped handlebar of the ${productName || "product"} in this image: a crossbar with a grip at each end, and a stem that comes up from below and joins the crossbar.`,
     "Give image coordinates [x, y], each from 0 to 1000 (x from the left edge, y from the top edge):",
     "- grip_left / grip_right: the middle of each grip as seen in the image (where a hand holds it, even if a hand covers it);",
     "- joint: the exact point where the stem meets the crossbar.",
-    'If the crossbar or the joint cannot be seen clearly, set "visible" to false. Return JSON only: {"visible": boolean, "grip_left": [x, y], "grip_right": [x, y], "joint": [x, y]}.',
+    ...(hands
+      ? [
+          "- inner_left / inner_right: the inner end of each grip, where the grip stops and the bare crossbar begins (estimate it if a hand covers it);",
+          "- hand_left / hand_right: the middle of the fist of the hand holding the handlebar on that side, where it wraps the bar (null if no hand touches the handlebar on that side).",
+        ]
+      : []),
+    `If the crossbar or the joint cannot be seen clearly, set "visible" to false. Return JSON only: {"visible": boolean, "grip_left": [x, y], "grip_right": [x, y], "joint": [x, y]${hands ? ', "inner_left": [x, y], "inner_right": [x, y], "hand_left": [x, y] | null, "hand_right": [x, y] | null' : ""}}.`,
   ].join("\n");
   const d = (await generate([{ text: prompt }, await jpegPart(image, 1536)], 90_000)) as Record<string, unknown>;
   const pt = (v: unknown): [number, number] | null =>
@@ -248,7 +254,10 @@ export async function locateHandlebar(image: Buffer, productName: string): Promi
   const a = pt(d.grip_left);
   const b = pt(d.grip_right);
   const joint = pt(d.joint);
-  return d.visible === true && a && b && joint ? { a, b, joint } : null;
+  if (d.visible !== true || !a || !b || !joint) return null;
+  const il = pt(d.inner_left);
+  const ir = pt(d.inner_right);
+  return hands && il && ir ? { a, b, joint, inner: [il, ir], fists: [pt(d.hand_left), pt(d.hand_right)] } : { a, b, joint };
 }
 
 export async function locateSupport(o: { plate: Buffer; productName: string; productNote: string; description: string; sizeHint: string; cast?: boolean }): Promise<SupportSpot | { support: ""; intruders: string[]; box: null; lean: "away" }> {

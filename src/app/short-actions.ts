@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { AiError, chatJson } from "@/lib/ai/client";
 import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend } from "@/lib/vision-qa";
-import { handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
+import { gripsHeld, handIssue, handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
 import { barMaskPng, barPatchPlan, barPatchPrompt, pasteBarPatch, type MaskRect, type PatchBox } from "@/lib/bar-patch";
 import ffmpegPath from "ffmpeg-static";
 import os from "node:os";
@@ -73,7 +73,7 @@ import { basisOf, shotChecks, shotSync, TEXT_FIELDS, type ShotSync, type TextFie
 import { cleanCarDraft, cleanShotNotes, dropGlare, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
 import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
-import { blockingText, handlebarOnScreen, itemSight, PEDAL_MOTION, PEDAL_RULE } from "@/lib/shorts-blocking";
+import { blockingText, handContacts, handlebarOnScreen, itemSight, PEDAL_MOTION, PEDAL_RULE } from "@/lib/shorts-blocking";
 import path from "node:path";
 import sharp from "sharp";
 import {
@@ -1467,19 +1467,33 @@ const runVideoCheck = (videoId: string, shotId: string, jobId: string, bytes: Bu
   withCheckLedger(videoId, shotId, "视频检查", () => videoCheck(videoId, shotId, jobId, bytes));
 
 /** T 形车把：看图 AI 标出握把和立管接头，平台按 3D 算立管该接在横杆哪一点，偏太多判错（看两遍取平均） */
-async function barCheck(v: ShortVideo, s: ShortShot, img: Buffer): Promise<{ issue: string | null; expected: number; seen: number; points: [number, number][][] } | null> {
+async function barCheck(v: ShortVideo, s: ShortShot, img: Buffer): Promise<{ issue: string | null; handIssue: string | null; expected: number; seen: number; points: [number, number][][]; hands?: { inner: [number, number][]; fists: ([number, number] | null)[] }[] } | null> {
   if (!s.layout?.bike || s.hook?.scene === "car" || !hasTBar(v.projectId)) return null;
   const want = handlebarOnScreen(s.layout, rigOf(v));
   const inFrame = (p: [number, number]) => p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1;
   if (!want || !inFrame(want.a) || !inFrame(want.b)) return null;
   const { width = 9, height = 16 } = await sharp(img).metadata();
   const name = getProduct(v.projectId)?.name ?? "";
-  const seen = (await Promise.all([locateHandlebar(img, name), locateHandlebar(img, name)])).filter((x) => x !== null);
+  const layout = s.layout;
+  // 3D 里放在握把上的手数：标握把时顺便标拳头，平台量手是不是握在握把上（同一次调用，不多花钱）
+  const need = Math.min(2, (layout.figures ?? []).reduce((n, f) => n + handContacts(f, layout, rigOf(v)).filter((x) => x === "grip").length, 0));
+  const seen = (await Promise.all([locateHandlebar(img, name, need > 0), locateHandlebar(img, name, need > 0)])).filter((x) => x !== null);
   if (!seen.length) return null;
   const got = seen.reduce((n, p) => n + jointAlong(p.a, p.b, p.joint, width / height), 0) / seen.length;
   const expected = jointAlong(want.a, want.b, want.mid, s.layout.aspect || 9 / 16);
   const r2 = (n: number) => Math.round(n * 1000) / 1000;
-  return { issue: handlebarIssue(expected, got), expected: r2(expected), seen: r2(got), points: seen.map((p) => [p.a, p.b, p.joint]) };
+  const marked = seen.filter((p) => p.inner && p.fists);
+  // 每遍都量出同一个握把空着才报，少误报
+  const held = marked.map((p) => gripsHeld(p.a, p.b, p.inner!, p.fists!, width / height));
+  const hi = held.length ? handIssue(need, [held.some((h) => h[0]), held.some((h) => h[1])]) : null;
+  return {
+    issue: handlebarIssue(expected, got),
+    handIssue: hi,
+    expected: r2(expected),
+    seen: r2(got),
+    points: seen.map((p) => [p.a, p.b, p.joint]),
+    ...(marked.length ? { hands: marked.map((p) => ({ inner: p.inner!, fists: p.fists! })) } : {}),
+  };
 }
 
 async function frameCheck(videoId: string, shotId: string, jobId: string, bytes: Buffer) {
@@ -1515,6 +1529,10 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         r.product = [...(r.product ?? []), bar.issue];
         r.pass = false;
       }
+      if (bar?.handIssue) {
+        r.issues.push(bar.handIssue);
+        r.pass = false;
+      }
       // 说没过却一条问题都没列：当成“没检查成”，让用户自己看，不显示“发现 0 个问题”
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己对照产品照看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, product: r.product, at };
     } catch (e) {
@@ -1523,7 +1541,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
   const v = getShortVideo(videoId);
   const s = v?.shots.find((x) => x.id === shotId);
   if (!v || !s || s.frameJobId !== jobId) return;
-  if (bar && !res.failed) res.bar = { expected: bar.expected, seen: bar.seen, points: bar.points };
+  if (bar && !res.failed) res.bar = { expected: bar.expected, seen: bar.seen, points: bar.points, ...(bar.hands ? { hands: bar.hands } : {}) };
   s.frameCheck = res;
   saveShortVideo(v);
 }
