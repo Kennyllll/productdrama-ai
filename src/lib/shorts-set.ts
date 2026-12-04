@@ -154,7 +154,7 @@ export function moveText(l: SetLayout | null | undefined): string {
   const map: Record<SetMove["kind"], string> = {
     static: "Camera: locked off, no camera movement.",
     // 和 KB002 一样让视频模型自己出手持晃动（三脚架画面太僵、像渲染）；只写站在原地，防推近
-    handheld: "Camera: handheld phone held by a parent standing in one spot: light but clearly visible natural hand shake, small drifts and a slight tilt; not stabilized. They never walk forward or zoom, so people and product stay about the same size in frame.",
+    handheld: "Camera: handheld phone held by a parent who stays in one spot: light but clearly visible natural hand shake, small drifts and a slight tilt; not stabilized. They never walk forward or zoom, so people and product stay about the same size in frame.",
     push: `Camera: ${amt} slow push-in toward the subject.`,
     pull: `Camera: ${amt} slow pull-back away from the subject.`,
     orbitL: `Camera: ${amt} orbit to the left around the subject, keeping it centered.`,
