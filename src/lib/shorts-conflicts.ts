@@ -1,6 +1,6 @@
 // 生成前自查：文字 / 人偶动作栏和 3D 对不上的地方（免费，不调 AI）。审批框里列出来，用户确认后才能花钱。
 import type { SetLayout } from "@/lib/production-repo";
-import { figuresOf, type ProductRig } from "@/lib/figures";
+import { figureDims, figuresOf, type ProductRig } from "@/lib/figures";
 import type { Conflict, ShortShot } from "@/lib/shorts";
 import { handContacts } from "@/lib/shorts-blocking";
 import { BACK_CAM, FACE_RE, productView } from "@/lib/shorts-set";
@@ -45,6 +45,13 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
         fig: figs[k].id,
       });
   }
+  // 推车 / 扶车时人偶标的是「扶着」，但臀部被拉低成半蹲：也算蹲
+  const crouched = (f: (typeof figs)[number]) => {
+    if (f.pose === "crouch") return true;
+    const d = figureDims(f.kind, f.h);
+    const hip = f.custom?.hip?.[1];
+    return hip !== undefined && hip < 0.7 * (d.thigh + d.shin + d.ankle);
+  };
   figs.forEach((f, k) => {
     const who = `人偶${k + 1}·${f.kind === "adult" ? "大人" : "小孩"}`;
     const a = neg(f.action ?? "");
@@ -54,7 +61,7 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     const fig = (msg: string) => out.push({ msg, fix: "3d", fig: f.id });
     if (!ride && RIDE_ZH.test(own)) fig(`${who}的动作写「${f.action}」，3D 里没在产品上`);
     if (ride && /站|蹲/.test(a)) fig(`${who}的动作写「${f.action}」，3D 里是坐在产品上`);
-    if (!ride && /蹲/.test(a) && f.pose !== "crouch") fig(`${who}的动作写了蹲，3D 人偶不是蹲姿`);
+    if (!ride && /蹲/.test(a) && !crouched(f)) fig(`${who}的动作写了蹲，3D 人偶不是蹲姿`);
     if (!ride && /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit") fig(`${who}的动作写了坐，3D 人偶不是坐姿`);
     if (!ride && rig && l.bike) {
       const grips = handContacts(f, l, rig).filter((h) => h === "grip").length;

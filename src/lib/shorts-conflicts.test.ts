@@ -44,3 +44,11 @@ test("一键修复先改 3D：转车头、换蹲姿，动作文字不动；看�
   w.figures = [{ id: "a1", kind: "adult", pose: "stand", dx: 0.8, dy: 0, yaw: 0, action: "Ryan站在门口，看着 Leo 骑着三轮车过来" }] as never;
   assert.equal(promptConflicts({ layout: w, description: "", framePrompt: "", motionPrompt: "" }, null).some((c) => /没在产品上/.test(c.msg)), false);
 });
+
+test("推车的人偶标「扶着」、臀部拉低成半蹲：动作写蹲不报；站直的照报", () => {
+  const l = (hip?: number) =>
+    ({ ...rear(""), figures: [{ id: "r", kind: "adult", pose: "hold", h: 1.83, dx: 0.2, dy: 0.5, yaw: 0, action: "Ryan蹲在三轮车后面扶着矮靠背", ...(hip ? { custom: { hip: [0, hip, 0] } } : {}) }] }) as SetLayout;
+  const msg = (x: SetLayout) => promptConflicts({ layout: x, description: "", framePrompt: "", motionPrompt: "" }, null).map((c) => c.msg).join("|");
+  assert.doesNotMatch(msg(l(0.49)), /不是蹲姿/);
+  assert.match(msg(l()), /不是蹲姿/);
+});
