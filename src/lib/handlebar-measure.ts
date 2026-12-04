@@ -20,6 +20,9 @@ export function handlebarIssue(expected: number, seen: number): string | null {
   return `车把立管没接在横杆正中间：按 3D，从画面左边的握把量起，立管应该接在横杆约 ${pct(expected)}% 的地方，图里在约 ${pct(seen)}%，两边把手不一样长`;
 }
 
+/** 平台已按 3D 量过立管接头、在误差内：看图 AI 自己说的「立管没接正中、横杆歪」不算，以量出来的为准 */
+export const dropBarClaims = (issues: string[]) => issues.filter((x) => !/立管|横杆/.test(x));
+
 /** 手握在握把上：拳头中心不能比握把内侧端（黑色握把和横杆交界）更靠中间超过横杆长度的 5% */
 export const HAND_MARGIN = 0.05;
 

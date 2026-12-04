@@ -1305,7 +1305,7 @@ export function ShortStudio({
                 kind,
                 seconds: kind === "video" ? s.genSeconds : 0,
                 // 重做原因先按上次检查结果填好，用户看一眼就行
-                reason: reason || s.checkNote?.trim().slice(0, 160) || "上一版和 3D 构图对不上，重出一次",
+                reason: reason || s.checkNote?.trim().slice(0, 160) || (js.some((j) => j.kind === kind) ? "上一版和 3D 构图对不上，重出一次" : ""),
                 overLimit: false,
                 quote: null,
               });

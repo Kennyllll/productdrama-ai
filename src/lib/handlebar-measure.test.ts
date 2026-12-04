@@ -43,3 +43,8 @@ test("手握握把：拳头比握把内侧端更靠中间就算没握住（TC003
   assert.equal(handIssue(0, [false, false]), null);
   assert.match(handIssue(2, gripsHeld(a, b, inner, [null, null], 720 / 1273)) ?? "", /两个握把都空着/);
 });
+
+test("量过车把且在误差内：看图 AI 说立管没接正中、横杆歪的不算，其他问题照报", async () => {
+  const { dropBarClaims } = await import("@/lib/handlebar-measure");
+  assert.deepEqual(dropBarClaims(["立管未接在横杆正中，左右两段明显不等长，且横杆角度与灰模不一致。", "最低车轮以下的地面约占画面 33%，空地过多。"]), ["最低车轮以下的地面约占画面 33%，空地过多。"]);
+});

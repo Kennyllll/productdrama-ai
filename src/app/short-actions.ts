@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { AiError, chatJson } from "@/lib/ai/client";
 import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend } from "@/lib/vision-qa";
-import { gripsHeld, handIssue, handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
+import { dropBarClaims, gripsHeld, handIssue, handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
 import { barMaskPng, barPatchPlan, barPatchPrompt, pasteBarPatch, type MaskRect, type PatchBox } from "@/lib/bar-patch";
 import ffmpegPath from "ffmpeg-static";
 import os from "node:os";
@@ -1551,6 +1551,12 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         grayRender: await grayRenderFor(v0, s0),
       });
       bar = await barCheck(v0, s0, bytes).catch(() => null);
+      if (bar && !bar.issue && Number.isFinite(bar.seen)) {
+        const n = r.issues.length;
+        r.issues = dropBarClaims(r.issues);
+        r.product = r.product && dropBarClaims(r.product);
+        if (n && !r.issues.length) r.pass = true;
+      }
       if (bar?.issue) {
         r.issues.push(bar.issue);
         r.product = [...(r.product ?? []), bar.issue];
