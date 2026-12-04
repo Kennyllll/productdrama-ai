@@ -448,6 +448,8 @@ export interface Quote {
   remainingAfter: number;
   perSecondAfter: number;
   attempt: number;
+  /** 本镜这一种一共第几次（首帧换了构图后 attempt 从 1 重算，total 不重算） */
+  total: number;
   warnings: string[];
   /** 文字 / 动作栏和 3D 对不上（生成前自查）；非空时要用户确认看过才能批准 */
   conflicts: Conflict[];
@@ -532,6 +534,7 @@ export function quoteJob(q: QuoteInput): Quote {
     remainingAfter: r2(budget - videoSpent - costUsd),
     perSecondAfter,
     attempt,
+    total: sameKind.filter((j) => j.status !== "failed").length + 1,
     warnings,
     conflicts: [],
     blocked,

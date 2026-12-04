@@ -91,6 +91,7 @@ import {
   rule1Tries,
   RULE1_MAX,
   noProductShot,
+  compSavedAt,
 } from "@/lib/shorts";
 import { THEMES } from "@/lib/shorts-scenes";
 import { MOVES } from "@/lib/shorts-set";
@@ -1300,6 +1301,9 @@ export function ShortStudio({
             );
             // 先用这一种（首帧 / 视频）上次检查报的问题；「看过了可以接受」这类放行备注不是重做原因
             const redoGuess = (x: typeof s, k: JobKind) => {
+              // 首帧之后又改过 3D 构图：上次检查说的是旧构图，原因就是改了构图
+              const lastFrame = Math.max(0, ...js.filter((j) => j.kind === "frame").map((j) => Date.parse(j.createdAt)));
+              if (k === "frame" && compSavedAt(x.compFile) > lastFrame) return "改了 3D 构图后重出";
               const c = k === "video" ? x.videoCheck : k === "frame" ? x.frameCheck : undefined;
               if (c && !c.pass && !c.failed && c.issues.length) return c.issues.join("；").slice(0, 160);
               const n = x.checkNote?.trim() ?? "";
@@ -2743,7 +2747,7 @@ function Approval({
             {storyCheck && (pending.kind === "frame" || pending.kind === "video")
               ? row("生成前对账", "剧本改过，先用 K3 对账 1 次（约 $0.01–$0.03，另算）；没过就不出图，出图的钱不花")
               : null}
-            {row("这是本镜第几次", `第 ${q.attempt} 次`)}
+            {row("这是本镜第几次", q.total > q.attempt ? `第 ${q.total} 次（这一版构图第 ${q.attempt} 次）` : `第 ${q.attempt} 次`)}
             {row("本镜累计（含本次）", usd(q.shotSpent + q.costUsd))}
             {row(q.extraHook ? "这个开头累计（含本次）" : "本条视频累计（含本次）", usd(q.videoSpent + q.costUsd))}
             {row(

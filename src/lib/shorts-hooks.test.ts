@@ -116,6 +116,7 @@ test("首帧次数从这一版 3D 构图算起：换模型重存构图后，之�
   const base = { kind: "frame" as const, shot: b1, video: video([b1]), paramsHash: "new", unitUsd: 0.04, seconds: 0, reason: "", overLimit: false };
   const q = quoteJob({ ...base, jobs: [old(1), old(2)] });
   assert.equal(q.attempt, 1);
+  assert.equal(q.total, 3);
   assert.ok(!q.blocked.some((b) => b.includes("默认上限")), q.blocked.join("|"));
   const after = quoteJob({ ...base, jobs: [old(1), { ...old(3), id: "new-1", createdAt: new Date(at + 60_000).toISOString() }, { ...old(4), id: "new-2", createdAt: new Date(at + 120_000).toISOString() }], reason: "画面还不够好" });
   assert.equal(after.attempt, 3);
