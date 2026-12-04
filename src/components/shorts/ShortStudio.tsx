@@ -2086,6 +2086,19 @@ export function ShortStudio({
                                         >
                                           {plan.redo.length ? "一键解决：重出首帧（先弹框告诉你价格）" : "一键解决（免费）：这张可以用，通过"}
                                         </button>
+                                        {plan.redo.length ? (
+                                          <button
+                                            type="button"
+                                            className="ml-2 rounded border border-white/30 px-3 py-1 text-xs text-white hover:bg-white/10 disabled:opacity-40"
+                                            disabled={busy || runBusy}
+                                            onClick={async () => {
+                                              if (!(await askConfirm(`这几条你看过了，可以接受：\n· ${plan.redo.join("\n· ")}\n\n不重出，直接通过（免费）？`))) return;
+                                              act(() => shotStageAction(v.id, s.id, "frame_ok_force", `看过了可以接受：${plan.redo.join("；")}`.slice(0, 300)), "已通过（免费）");
+                                            }}
+                                          >
+                                            我看过了，可以接受，通过（免费）
+                                          </button>
+                                        ) : null}
                                         {plan.ignore.map((x, i) => (
                                           <p key={`ok${i}`} className="text-emerald-200">✓ 不用管：{x.issue}（{x.why}）</p>
                                         ))}
