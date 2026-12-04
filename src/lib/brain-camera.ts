@@ -156,18 +156,35 @@ export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; sm
 }
 
 /** 地上的道具（玩具、礼物盒）离镜头比产品近得多、又在画面里：挡在最前面 */
+const itemPts = (i: SceneItem): P3[] => [[i.x, i.y, i.z + i.h / 2], ...[i.z, i.z + i.h].flatMap((z) => [-1, 1].flatMap((u) => [-1, 1].map((v): P3 => [i.x + (u * i.w) / 2, i.y + (v * i.d) / 2, z])))];
+/** 一组点在画面里占的框（只算在相机前面的点），一个都看不见返回 null */
+function box(c: Cam, pts: P3[], m = 1.05): [number, number, number, number] | null {
+  const q = pts.map((p) => project(c, p)).filter((v): v is [number, number] => v !== null);
+  if (!q.length || !q.some((v) => Math.abs(v[0]) <= m && Math.abs(v[1]) <= m)) return null;
+  return [Math.min(...q.map((v) => v[0])), Math.max(...q.map((v) => v[0])), Math.min(...q.map((v) => v[1])), Math.max(...q.map((v) => v[1]))];
+}
+const overlaps = (a: [number, number, number, number], b: [number, number, number, number]) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
+
+/** 挡镜头的地上道具：离镜头很近、看得见；或者在画面里挡在产品、人前面 */
 function blockers(c: Cam, s: CamScene): SceneItem[] {
   if (!s.bike) return [];
-  const sl = Math.hypot(s.bike[0] - c.camPos[0], s.bike[1] - c.camPos[1]) || 1;
+  const dist = (x: number, y: number) => Math.hypot(x - c.camPos[0], y - c.camPos[1]);
+  const sl = dist(s.bike[0], s.bike[1]) || 1;
+  const targets = [
+    { d: sl, b: box(c, productPts(s)) },
+    ...s.people.map((p) => {
+      const d = dist(p.x, p.y) || 1;
+      const side = [-(p.y - c.camPos[1]) / d, (p.x - c.camPos[0]) / d];
+      return { d, b: box(c, [-0.22, 0.22].flatMap((k) => [0.05, p.h].map((z): P3 => [p.x + side[0] * k, p.y + side[1] * k, z]))) };
+    }),
+  ];
   return s.items.filter((i) => {
     if (isStructure(i) || i.h <= 0.06 || i.z > 1.2) return false;
-    const d = Math.hypot(i.x - c.camPos[0], i.y - c.camPos[1]);
-    const pts: P3[] = [[i.x, i.y, i.z + i.h / 2], ...[-1, 1].flatMap((u) => [-1, 1].map((v): P3 => [i.x + (u * i.w) / 2, i.y + (v * i.d) / 2, i.z + i.h]))];
-    const seen = pts.some((p) => {
-      const q = project(c, p);
-      return q !== null && Math.abs(q[0]) <= 1 && Math.abs(q[1]) <= 1;
-    });
-    return seen && d < 0.7 * sl;
+    const ib = box(c, itemPts(i));
+    if (!ib) return false;
+    const d = dist(i.x, i.y);
+    // 在人和产品前面挡着，或者紧贴在人和产品后面、画面里叠在一起，都算碍事
+    return d < 0.7 * sl || targets.some((t) => t.b && d < t.d + 0.6 && overlaps(ib, t.b));
   });
 }
 
@@ -184,6 +201,16 @@ export function moveProps(c: Cam, s: CamScene): { moves: { id: string; x: number
   for (const i of hits) {
     const lat = (i.x - c.camPos[0]) * side[0] + (i.y - c.camPos[1]) * side[1];
     let next: SceneItem[] | null = null;
+    // 先在房间里找离原地最近、完全出画面的空地
+    for (let r = 0.3; r <= 4 && !next; r = r2(r + 0.1))
+      for (let k = 0; k < 24 && !next; k++) {
+        const p: [number, number] = [r2(i.x + r * Math.cos((k * Math.PI) / 12)), r2(i.y + r * Math.sin((k * Math.PI) / 12))];
+        const cand = items.map((x) => (x.id === i.id ? { ...x, x: p[0], y: p[1] } : x));
+        if (wallBetween(p, 0.1, cand) || itemAt(p, 0.1, items.filter((x) => x.id !== i.id && !isStructure(x)))) continue;
+        if (free(p, i) && Math.hypot(p[0] - c.camPos[0], p[1] - c.camPos[1]) >= 0.8 && !box(c, itemPts(cand.find((x) => x.id === i.id)!))) next = cand;
+      }
+    // 房间太小找不到：往旁边挪到不挡就行
+    for (let pass = 1; pass < 2 && !next; pass++)
     for (const sg of lat >= 0 ? [1, -1] : [-1, 1]) {
       for (let k = 0.3; k <= 3 && !next; k = r2(k + 0.1)) {
         const p: [number, number] = [r2(i.x + side[0] * k * sg), r2(i.y + side[1] * k * sg)];

@@ -185,9 +185,13 @@ export function shape(i: SceneItem): THREE.Group {
       for (let x = -w / 2; x <= w / 2 + 1e-6; x += 0.25) part(g, m, x, 0, 0, 0.07, h, d);
       break;
     case "toy":
-      part(g, m, 0, 0.06, 0, w, h * 0.5, d * 0.6);
-      for (const sx of [-1, 1]) ball(g, mat([0.1, 0.1, 0.1]), sx * w * 0.35, 0.06, d * 0.3, 0.06);
-      ball(g, mat([0.7, 0.5, 0.3]), -w * 1.2, h * 0.5, 0, h * 0.45);
+      {
+        // 小车和皮球都在物件的长宽里：挪道具、查挡镜头按长宽算，画出来不能超出去
+        const r = Math.min(h * 0.45, w * 0.22, d / 2);
+        part(g, m, w * 0.22, 0.06, 0, w * 0.55, h * 0.5, d * 0.6);
+        for (const sx of [-1, 1]) ball(g, mat([0.1, 0.1, 0.1]), w * 0.22 + sx * w * 0.18, 0.06, d * 0.3, 0.06);
+        ball(g, mat([0.7, 0.5, 0.3]), -w * 0.5 + r, r, 0, r);
+      }
       break;
     default:
       part(g, m, 0, 0, 0, w, h, d);

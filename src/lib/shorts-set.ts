@@ -398,7 +398,7 @@ export function frameShot(l: SetLayout, minH = 0): Pick<SetLayout, "camPos" | "l
 
 /** 按分镜摆好人以后（还没保存过的镜头）：家长站着拍时，车和人都进画面，车离镜头至少 1.4 米、站着的大人至少 2 米；
  * 有人在离车远的地方（如坐在沙发上），机位换到车前面、隔着车拍过去，两边都拍得到 */
-export function fitPeople(l: SetLayout, len = 0.8, items: SceneItem[] = []): SetLayout {
+export function fitPeople(l: SetLayout, len = 0.8, items: SceneItem[] = [], orig: SetLayout = l): SetLayout {
   const figs = (l.figures ?? []).filter((f) => !f.onProduct);
   if (!figs.length || l.camPos[2] < 1.2) return l;
   const [bx, by] = l.bike ?? [0, 0];
@@ -467,7 +467,10 @@ export function fitPeople(l: SetLayout, len = 0.8, items: SceneItem[] = []): Set
       if (!best || ov < best.ov) best = { ov, l: out };
     }
   }
-  return best?.l ?? l;
+  if (best) return best.l;
+  // 房间小、这个焦段拍不全：换广一点的焦段再找（最广 28mm，仍是手机主摄的样子）
+  if (l.lens > 30) return fitPeople({ ...l, lens: l.lens >= 40 ? 35 : 28 }, len, items, orig);
+  return orig;
 }
 
 export function autoLayout(shot: { camera: string; description: string; operator?: string }, index: number): SetLayout {

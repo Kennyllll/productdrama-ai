@@ -351,7 +351,28 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
   if (items.length) {
     const b0 = out.bike ?? [0, 0];
     const stuck = out.figures.filter((f) => !f.onProduct && !String(f.pose).includes("sit") && !isCarry(f.pose) && !holdsGrip(f, out, rig) && blocked([b0[0] + f.dx, b0[1] + f.dy], items));
-    if (stuck.length) {
+    // 站进家具里的人在车跟前（推车、握车把）：人和车一起挪到空地，别的人原地不动
+    const near = stuck.filter((f) => Math.hypot(f.dx, f.dy) < 1);
+    if (near.length && out.bike) {
+      const keep = (o: [number, number]) => out.figures.map((f) => (f.onProduct || near.includes(f) ? f : { ...f, dx: r2(f.dx - o[0]), dy: r2(f.dy - o[1]) }));
+      const ok = (o: [number, number]) => {
+        const b: [number, number] = [b0[0] + o[0], b0[1] + o[1]];
+        return !blocked(b, items) && !wallBetween(b, 0.1, items) && near.every((f) => !blocked([b[0] + f.dx, b[1] + f.dy], items) && !wallBetween([b[0] + f.dx, b[1] + f.dy], 0.1, items));
+      };
+      let best: [number, number] | null = null;
+      for (let r = 0.2; r <= 1.6 && !best; r = r2(r + 0.2))
+        for (let k = 0; k < 16 && !best; k++) {
+          const o: [number, number] = [r2(r * Math.cos((k * Math.PI) / 8)), r2(r * Math.sin((k * Math.PI) / 8))];
+          if (ok(o)) best = o;
+        }
+      if (best) {
+        out = { ...out, bike: [r2(b0[0] + best[0]), r2(b0[1] + best[1])], figures: keep(best) };
+        notes.push(`${near.map((f) => figName(d.figures, f, members)).join("、")}站进了家具里：人和车一起挪到了空地`);
+      }
+    }
+    const still = out.bike ? stuck.filter((f) => blocked([(out.bike ?? b0)[0] + f.dx, (out.bike ?? b0)[1] + f.dy], items)) : stuck;
+    if (still.length) {
+      const stuck = still;
       let figs = out.figures;
       for (const f of stuck) {
         const spot = freeSpot({ ...out, figures: figs }, items, cam, f.id);
@@ -363,6 +384,8 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
   }
   return { doc: out, notes };
 }
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /* ---------- 场地物件 ---------- */
 
