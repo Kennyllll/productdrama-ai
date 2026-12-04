@@ -73,7 +73,7 @@ import { basisOf, shotChecks, shotSync, TEXT_FIELDS, type ShotSync, type TextFie
 import { cleanCarDraft, cleanShotNotes, dropGlare, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
 import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
-import { blockingText, handContacts, handlebarOnScreen, itemSight, PEDAL_MOTION, PEDAL_RULE, STEER_RULE } from "@/lib/shorts-blocking";
+import { blockingText, handContacts, handlebarOnScreen, itemSight, PEDAL_RULE } from "@/lib/shorts-blocking";
 import path from "node:path";
 import sharp from "sharp";
 import {
@@ -1166,7 +1166,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
 }
 
 const FRAME_STYLE: Record<string, string> = {
-  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions, not beaming at the camera. Flat everyday daylight, muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
+  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions, not beaming at the camera. Flat everyday daylight (no sunbeams, glowing windows or golden rim light), muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
   cinematic: "Vertical 9:16 cinematic film still, shot on cinema camera, motivated lighting, shallow depth of field, fine film grain. Photorealistic.",
 };
 
@@ -1432,7 +1432,6 @@ const SUNBURST_SQUEEZE: [RegExp, string][] = [
   [/ The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes/, ""],
   [/ In this shot the product is [^.]*\./, ""],
   [/Handlebar points straight ahead, square to the front wheel, not turned: its crossbar is parallel to the rear axle and the stem meets it at its middle\./, "Handlebar straight, not turned: crossbar parallel to the rear axle, stem joining it at its middle."],
-  [/ Handheld phone snapshot: [^.]*\./, ""],
   [/^3D BLOCKING \(authoritative: [^)]*\): /, "3D BLOCKING (authoritative, overrides anything below; whole-clip actions shown at their first moment): "],
   [/the simple shapes are only stand-ins \([^)]*\): draw them as natural real objects, never copy their geometric shapes;/, "the simple shapes stand in for real trees, houses and furniture: draw real ones;"],
   [/^People \(the same real people in every shot of this family; match their age, height, hair and clothes; /, "People ("],
@@ -1978,16 +1977,17 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   const au = soundPrompt(v, s, s.hook?.selfie ? selfieWho(v, s) : filmerText(v, s));
   const sp = specialText(v, s);
   const riding = (s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct);
-  const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `${PEDAL_RULE[0].toUpperCase()}${PEDAL_RULE.slice(1)}.${riding ? ` ${PEDAL_MOTION}` : ""}\n` : "";
-  const steer = `${s.layout?.bike && rigOf(v) && !still ? `${STEER_RULE}\n` : ""}${s.layout?.bike && noPushBar(v.projectId) ? `${NO_PUSH_BAR} Nothing grows out of it.\n` : ""}`;
+  const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `The two pedals stay 180° apart${riding ? " and go round in opposite directions" : ""}.\n` : "";
+  const steer = `${s.layout?.bike && rigOf(v) && !still ? "The handlebar, front wheel and front pedals turn together; the rear wheels never steer.\n" : ""}${s.layout?.bike && noPushBar(v.projectId) ? `${NO_PUSH_BAR} Nothing grows out of it.\n` : ""}`;
   // 骑向镜头时车越来越大、角度一直变，模型最容易画错结构：改成横着骑过画面
   const motion0 = dropGlare(s.motionPrompt.replace(/^English:\s*/i, ""));
   const motion = riding ? dropCameraMoves(motion0).replace(/\b(?:straight |directly )?(?:toward|towards|at|into) (?:the )?(?:camera|lens|viewer|parents|mom|dad|mommy|daddy|them)\b/gi, "slowly forward across the frame, front wheel first") : dropCameraMoves(motion0);
   const moving = !!s.layout?.move && s.layout.move.kind !== "static";
   const stay = still
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
-    : `The product keeps exactly the structure, parts, colors and proportions of the first frame in every frame: no part disappears, merges, bends or changes size. Printed text and the logo on the product keep exactly the same letters as in the first frame and never turn into other letters.${(s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct) ? " The clip starts exactly from the first frame: the rider is already sitting on the seat; never show anyone lifting, lowering or placing them onto it, or them climbing on. The rider pedals slowly and stays at about the same distance from the camera; the product keeps the same size in frame and never rides toward or past the camera. It only ever moves forward, front wheel first, in the direction its front end points; it never rolls backward or slides sideways." : ""}\n`;
-  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}Keep the product's shape, colors and logo exactly as in the first frame. ${still ? "Same place and lighting as the first frame throughout; no people appear." : "Same people, wardrobe, room and lighting as the first frame throughout; no new people appear."} Looks like real phone footage a parent shot for TikTok: natural speed, no slow motion, no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces keep changing with what happens (talking, laughing, reacting); nobody holds the same smile or pose."}${still || s.hook?.selfie ? "" : " People never look straight into the lens; when they talk to the person filming, they look just beside the phone."} No text overlays.${au ? `\n${au}` : ""}`;
+    : `The product keeps its exact shape, parts and logo in every frame.${riding ? " The rider is already seated and pedals slowly forward, front wheel first; never backward or toward the camera." : ""}
+`;
+  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : "Same people, wardrobe, room and lighting as the first frame throughout; no new people appear."} Looks like real phone footage a parent shot for TikTok: natural speed, no slow motion, no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally; nobody holds a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
 }
 
 interface Prepared {

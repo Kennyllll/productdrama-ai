@@ -147,8 +147,8 @@ export function moveText(l: SetLayout | null | undefined): string {
   const amt = m.amount > 0.66 ? "strong" : m.amount > 0.33 ? "moderate" : "slight";
   const map: Record<SetMove["kind"], string> = {
     static: "Camera: locked off, no camera movement.",
-    // 视频模型一听「手持」就自己推近、跟拍；晃动出片时由平台加（handheld.ts），这里只让它完全不动
-    handheld: "Camera: phone on a tripod, completely still for the whole clip: no zoom, no push-in, no pan, no drift; the last frame is framed exactly like the first frame.",
+    // 和 KB002 一样让视频模型自己出手持晃动（三脚架画面太僵、像渲染）；只写站在原地，防推近
+    handheld: "Camera: handheld phone held by a parent standing in one spot: light but clearly visible natural hand shake, small drifts and a slight tilt; not stabilized. They never walk forward or zoom, so people and product stay about the same size in frame.",
     push: `Camera: ${amt} slow push-in toward the subject.`,
     pull: `Camera: ${amt} slow pull-back away from the subject.`,
     orbitL: `Camera: ${amt} orbit to the left around the subject, keeping it centered.`,
@@ -160,7 +160,7 @@ export function moveText(l: SetLayout | null | undefined): string {
 }
 
 const CAMERA_MOVE =
-  /\b(push(es|ed|ing)?[- ]?in|pull(s|ed|ing)?[- ]?(back|out)|zoom(s|ed|ing)?|dolly|dollies|orbit(s|ed|ing)?|crane(s|d)?|tracking shot|camera (slowly |gently )?(moves|glides|drifts|circles|rotates|follows|rises|lowers|pushes|pulls|tracks|pans|tilts))\b/i;
+  /\b(push(es|ed|ing)?[- ]?in|pull(s|ed|ing)?[- ]?(back|out)|zoom(s|ed|ing)?|dolly|dollies|orbit(s|ed|ing)?|crane(s|d)?|tracking shot|(slight |light |gentle )?handheld( camera)?( shake| follow(ing)?)?|camera (follow|shake)s?|camera (slowly |gently )?(moves|glides|drifts|circles|rotates|follows|rises|lowers|pushes|pulls|tracks|pans|tilts))\b/i;
 
 /** 运镜只听「运镜」选项：动作文字里写的推近、环绕等删掉。两边打架时（镜头不让动又要推近），模型会让产品自己动 */
 export function dropCameraMoves(text: string): string {
@@ -188,7 +188,7 @@ export function layoutText(l: SetLayout): string {
   const d = [0, 1, 2].reduce((acc, k) => acc + (t[k] - l.camPos[k]) * (f[k] / fn), 0);
   const size = d < 1.2 ? "close-up" : d < 2 ? "medium close shot" : d < 3.2 ? "medium shot" : "wide shot";
   const h = l.camPos[2] < 0.6 ? "low angle near the floor" : l.camPos[2] > 1.7 ? "high angle looking down" : "eye level";
-  return [`Camera: ${Math.round(l.lens)}mm, ${size}, ${h}, about ${l.camPos[2].toFixed(1)} m above the floor, about ${d.toFixed(1)} m from the product.`, facingText(l), l.move?.kind === "handheld" ? "Handheld phone snapshot: horizon tilted a couple of degrees, framing slightly off-center, a touch of motion blur on fast-moving hands." : ""].filter(Boolean).join(" ");
+  return [`Camera: ${Math.round(l.lens)}mm, ${size}, ${h}, about ${l.camPos[2].toFixed(1)} m above the floor, about ${d.toFixed(1)} m from the product.`, facingText(l), l.move?.kind === "handheld" ? "Casual phone snapshot: horizon tilted a few degrees, framing a bit off-center." : ""].filter(Boolean).join(" ");
 }
 
 /** 本镜机位相对产品的角度，换算成 render_product.py 的参数（az -90 正前、0 左侧、90 正后、180 右侧） */

@@ -8,7 +8,7 @@ import ffmpegPath from "ffmpeg-static";
 import { bodyAss, hookAss } from "@/lib/hook-effects";
 import { hasClip, hookEffectOf, hookParts, hooksOf, shotCuts, shotSound, type ShortShot, type ShortVideo } from "@/lib/shorts";
 import { assetPath, listAssets } from "@/lib/repo";
-import { finalPath, videoDir } from "@/lib/shorts-repo";
+import { finalPath, getJob, videoDir } from "@/lib/shorts-repo";
 import { shotClipPath } from "@/lib/logo-lock";
 import { handheldFilters } from "@/lib/handheld";
 
@@ -111,7 +111,9 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
     for (const [k, c] of shotCuts(s).entries()) {
       const zoom = c.zoom > 1 ? [`scale=${Math.round(1080 * c.zoom / 2) * 2}:${Math.round(1920 * c.zoom / 2) * 2}`, "crop=1080:1920"] : [];
       const move = s.layout?.move;
-      const shake = move?.kind === "handheld" ? handheldFilters(`${s.id}-${k}`, move.amount) : [];
+      // 视频模型拿到的是「三脚架不动」时才由平台加晃动；拿到「手持」的已经自己晃了，不再叠一层
+      const stillGen = !!s.videoJobId && /tripod/.test(JSON.stringify(getJob(s.videoJobId) ?? {}));
+      const shake = move?.kind === "handheld" && stillGen ? handheldFilters(`${s.id}-${k}`, move.amount) : [];
       const vf = ["scale=1080:1920:force_original_aspect_ratio=increase", "crop=1080:1920", ...zoom, ...shake, "setsar=1", "fps=30"];
       const fx = hookEffectOf(hook?.hook);
       const ass = v.captions === false ? null : inHook.has(s.id) ? (fx && hook ? hookAss(fx, hook.caption, hookLen, hookT + at, { line: hook.hook?.line, cut: parts[0]?.useSeconds }) : null) : bodyAss(fx, s.caption, s.useSeconds, at);

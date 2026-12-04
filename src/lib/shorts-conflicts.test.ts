@@ -53,11 +53,12 @@ test("推车的人偶标「扶着」、臀部拉低成半蹲：动作写蹲不�
   assert.match(msg(l()), /不是蹲姿/);
 });
 
-test("手持微晃：视频提示词让镜头完全不动（晃动出片时平台加），不写手持、不许推近", () => {
+test("手持微晃：像 KB002 一样写手机拿在手里、有自然晃动；站在原地，不往前走、不变焦，不写三脚架", () => {
   const t = moveText({ ...rear(""), move: { kind: "handheld", amount: 0.5 } } as SetLayout);
-  assert.match(t, /completely still/);
-  assert.match(t, /no push-in/);
-  assert.doesNotMatch(t, /handheld|walk|follow/i);
+  assert.match(t, /handheld phone/);
+  assert.match(t, /hand shake/);
+  assert.match(t, /never walk forward or zoom/);
+  assert.doesNotMatch(t, /tripod|still|follow/i);
 });
 
 test("「嘴角翘起来」也算表情：镜头在车后面要报", () => {
