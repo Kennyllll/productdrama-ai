@@ -1978,7 +1978,7 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   const au = soundPrompt(v, s, s.hook?.selfie ? selfieWho(v, s) : filmerText(v, s));
   const sp = specialText(v, s);
   const riding = (s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct);
-  const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `The ${PEDAL_RULE}.${riding ? ` ${PEDAL_MOTION}` : ""}\n` : "";
+  const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `${PEDAL_RULE[0].toUpperCase()}${PEDAL_RULE.slice(1)}.${riding ? ` ${PEDAL_MOTION}` : ""}\n` : "";
   const steer = `${s.layout?.bike && rigOf(v) && !still ? `${STEER_RULE}\n` : ""}${s.layout?.bike && noPushBar(v.projectId) ? `${NO_PUSH_BAR} Nothing grows out of it.\n` : ""}`;
   // 骑向镜头时车越来越大、角度一直变，模型最容易画错结构：改成横着骑过画面
   const motion0 = dropGlare(s.motionPrompt.replace(/^English:\s*/i, ""));
