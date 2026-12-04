@@ -9,7 +9,7 @@ import { getRig } from "@/lib/product-rig-repo";
 import { findLocalProject } from "@/lib/repo";
 import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
 import { videoTheme } from "@/lib/shorts";
-import { autoLayout, BACK_CAM } from "@/lib/shorts-set";
+import { autoLayout, BACK_CAM, fitPeople } from "@/lib/shorts-set";
 import { castLayout, fillActions, seatsOf } from "@/lib/auto-cast";
 import { basisOf, shotChecks } from "@/lib/shorts-sync";
 import { activeItems, findTheme, type SceneItem } from "@/lib/shorts-scenes";
@@ -78,7 +78,11 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       members: (castOf(v.families, s.family ?? 1)?.members ?? []).filter((m) => !!s.hook?.selfie || m.id !== filmerId(v, s, castOf(v.families, s.family ?? 1)?.members)).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100, role: m.role, label: `${m.name}（${roleOf(m.role).label}，${(m.heightCm / 100).toFixed(2)} 米）` })),
     };
     // 没摆过、或摆过但一个人都没有（分镜写了人）：按分镜文字摆人
-    if (!s.layout?.figures?.length) stage[s.id].layout = castLayout(stage[s.id].layout, nameRoles(`${s.camera} ${s.description}`, stage[s.id].members ?? []), stage[s.id].members ?? [], stage[s.id].productLen, seatsOf(sceneItems[s.id]));
+    if (!s.layout?.figures?.length) {
+      const c = castLayout(stage[s.id].layout, nameRoles(`${s.camera} ${s.description}`, stage[s.id].members ?? []), stage[s.id].members ?? [], stage[s.id].productLen, seatsOf(sceneItems[s.id]));
+      // 没保存过的镜头：按摆好的人把机位拉开（存过的机位不动）
+      stage[s.id].layout = s.layout ? c : fitPeople(c);
+    }
     // 人偶「动作」栏空着就按分镜填好（没确认构图的镜头）
     if (s.stage === "draft") stage[s.id].layout = fillActions(stage[s.id].layout, s.description, stage[s.id].members ?? []);
     // 3D 地图截构图用的是 shots 里的布局：和编辑器用同一份（按分镜摆好的人），不然自动截出来的构图里没有人

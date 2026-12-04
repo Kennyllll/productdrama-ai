@@ -120,7 +120,7 @@ export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; sm
   // 特写本来就只拍产品的一部分：产品中心在画面里就不算裁掉
   const mid: [number, number, number] = [0, 1, 2].map((k) => pts.reduce((a, p) => a + p[k], 0) / (pts.length || 1)) as [number, number, number];
   if (!inFrame(c, pts, 1) && !(s.close && inFrame(c, [mid], 1))) out.push({ msg: "产品被画面裁掉了", ask: `产品被画面裁掉了：镜头拉远或换个角度，让整个产品完整入画；${keep}` });
-  else if ((productSpan(c, s) ?? 1) < SMALL) out.push({ msg: "产品在画面里太小", ask: `产品在画面里太小：镜头拉近一点或换焦段，让产品更大，但要完整入画；${keep}`, small: true });
+  else if ((productSpan(c, s) ?? 1) < smallOf(s)) out.push({ msg: "产品在画面里太小", ask: `产品在画面里太小：镜头拉近一点或换焦段，让产品更大，但要完整入画；${keep}`, small: true });
   else if (s.close && s.people.some((p) => inFrame(c, [[p.x, p.y, Math.max(0.3, p.h * 0.85)]], 1)) && (productSpan(c, s) ?? 1) < CLOSE)
     out.push({ msg: "特写拍到了整个人", ask: `这一镜是特写：镜头推近，只拍手和产品，人只露手或半边身子，产品完整入画；${keep}`, small: true });
   // 动作要看脸（笑、鼓掌），人在画面里头却被裁掉：出图会把头补全，和 3D 对不上
@@ -174,6 +174,9 @@ export function productSpan(c: Cam, s: CamScene): number | null {
   return Math.max(Math.max(...ys) - Math.min(...ys), (Math.max(...xs) - Math.min(...xs)) * (9 / 16));
 }
 const SMALL = 0.5;
+/** 画面里有人的正文镜头：像家长站着随手拍，产品占画面高度约 15% 就够，不为放大产品把人推到镜头跟前 */
+const SMALL_PEOPLE = 0.3;
+const smallOf = (s: CamScene) => (!s.close && s.people.length ? SMALL_PEOPLE : SMALL);
 /** 特写时产品至少占这么大 */
 const CLOSE = 0.85;
 
@@ -182,6 +185,7 @@ const CLOSE = 0.85;
 export function fitProduct(c0: Cam, s: CamScene, target = 0.6): { cam: Cam; note: string } | null {
   if (!s.bike) return null;
   if (s.close) target = Math.max(target, 0.9);
+  else if (s.people.length) target = Math.min(target, 0.36);
   const kept: P3[] = s.close
     ? []
     : s.people.flatMap((p) => ([[p.x, p.y, p.h * 0.5], [p.x, p.y, p.h * 0.85]] as P3[]).filter((q) => inFrame(c0, [q], 1)));
@@ -219,7 +223,7 @@ function fitToward(c0: Cam, s: CamScene, target: number, look: P3, kept: P3[], a
     if (!ok(n)) break;
     c = n;
   }
-  if (!ok(c) || span(c) < SMALL) return null;
+  if (!ok(c) || span(c) < smallOf(s)) return null;
   const note = [moved > 0 && `机位往产品推近 ${r2(moved)} 米`, c.lens !== lens0 && `焦段换成 ${c.lens}mm`].filter(Boolean).join("，") || aim;
   return { cam: c, note };
 }

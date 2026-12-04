@@ -393,11 +393,47 @@ export function frameShot(l: SetLayout, minH = 0): Pick<SetLayout, "camPos" | "l
   return { camPos: [rd(bx + ux * d), rd(by + uy * d), rd(camH)], lookAt: [bx, by, rd(z)] };
 }
 
+/** 按分镜摆好人以后（还没保存过的镜头）：家长站着拍时，车和人都进画面，车离镜头至少 1.4 米、站着的大人至少 2 米；
+ * 有人在离车远的地方（如坐在沙发上），机位换到车前面、隔着车拍过去，两边都拍得到 */
+export function fitPeople(l: SetLayout): SetLayout {
+  const figs = (l.figures ?? []).filter((f) => !f.onProduct);
+  if (!figs.length || l.camPos[2] < 1.2) return l;
+  const [bx, by] = l.bike ?? [0, 0];
+  const n0 = Math.hypot(l.camPos[0] - bx, l.camPos[1] - by);
+  let [ux, uy] = n0 > 1e-6 ? [(l.camPos[0] - bx) / n0, (l.camPos[1] - by) / n0] : [0, -1];
+  const far = figs.filter((f) => Math.hypot(f.dx, f.dy) > 1.2);
+  if (far.length) {
+    const cx = far.reduce((a, f) => a + f.dx, 0) / far.length;
+    const cy = far.reduce((a, f) => a + f.dy, 0) / far.length;
+    const n = Math.hypot(cx, cy);
+    const side = Math.sign(-cx * uy + cy * ux) || 1;
+    const a = (20 * Math.PI) / 180 * side;
+    const [px, py] = [-cx / n, -cy / n];
+    [ux, uy] = [px * Math.cos(a) - py * Math.sin(a), px * Math.sin(a) + py * Math.cos(a)];
+  }
+  const pts: [number, number][] = [[0, 0], ...figs.map((f) => [f.dx, f.dy] as [number, number])];
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const t = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  const tall = figs.filter((f) => f.kind === "adult" && f.pose !== "crouch" && f.pose !== "sit");
+  const hTan = (18 / l.lens) * 0.8;
+  for (let d = 1.2; d <= 3.6; d += 0.05) {
+    const c = [t[0] + ux * d, t[1] + uy * d];
+    const ok = pts.every(([px, py]) => {
+      const fwd = -(px - c[0]) * ux - (py - c[1]) * uy;
+      const lat = -(px - c[0]) * uy + (py - c[1]) * ux;
+      return fwd > 0.6 && Math.abs(lat) <= fwd * hTan;
+    }) && Math.hypot(c[0], c[1]) >= 1.4 && tall.every((f) => Math.hypot(f.dx - c[0], f.dy - c[1]) >= 2);
+    if (ok) return { ...l, camPos: [rd(bx + c[0]), rd(by + c[1]), l.camPos[2]], lookAt: [rd(bx + t[0]), rd(by + t[1]), l.lookAt[2]], source: `${l.source ?? ""}，机位按人的位置拉开` };
+  }
+  return l;
+}
+
 export function autoLayout(shot: { camera: string; description: string; operator?: string }, index: number): SetLayout {
   const t = `${shot.camera} ${shot.description}`;
   // 没写高低机位就按拍摄者姿势的手机高度（站着 1.5 米、蹲着 0.75 米……），和机位检查一致
   const op = parseOp(shot.operator);
-  const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 35] : has(t, /全景|远景|wide|establish/) ? [2.6, 24] : [1.6, 26];
+  const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 35] : has(t, /全景|远景|wide|establish/) ? [2.6, 24] : [2.4, 44];
   // 高低机位也只认机位栏（画面里「Emily 蹲在旁边」是人的动作，不是机位）
   const c = shot.camera;
   const camH = has(c, /低机位|低角度|地面|low angle|floor|蹲拍|蹲着拍/) ? 0.5 : has(c, /俯|top|high angle|overhead/) ? 2 : !op.custom ? poseOf(op.pose).camH : has(t, /pov|主观/) ? 1.4 : 1.1;
