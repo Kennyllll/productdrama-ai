@@ -351,7 +351,7 @@ export async function locateGeometry(o: { plate: Buffer; support: string; width:
 
 /** 规则 #1 逐零件比对看几遍图（多数票） */
 const PRODUCT_VOTES = 3;
-const FRAME_PARTS = "handlebar stem, handlebar crossbar, seat backrest (and any hole in it), front basket, rear basket, pedals and cranks, wheels (count and sizes), frame tube, front fender, logo, extra parts (anything the real product does not have, e.g. a tall parent push handle or push bar, a canopy; same = \"no\" if any is there)";
+const FRAME_PARTS = "handlebar stem, handlebar crossbar, seat backrest (its shape, its width compared with the seat, how high its top is compared with the handlebar, and any hole in it), front basket, rear basket, pedals and cranks, wheels (count and sizes), frame tube, front fender, logo, extra parts (anything the real product does not have, e.g. a tall parent push handle or push bar, a canopy; same = \"no\" if any is there)";
 
 /** 逐零件结果 → 违反规则 #1 的问题。看几遍图投票：同一个零件至少 minVotes 遍都说「看得清、明显不一样」才算，单次看图的误报和漏报互相抵消 */
 export function frameProductIssues(runs: unknown[], minVotes = Math.floor(runs.length / 2) + 1): string[] {

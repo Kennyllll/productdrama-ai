@@ -1318,7 +1318,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       out.push({
         text:
           modelFor(v.projectId, v.colorId)?.source === "fal"
-            ? "is a rough gray 3D model of the product from this shot's camera angle: use it ONLY for where it stands, its size, which side faces the camera and how the handlebar sits from this angle (where the stem meets the crossbar, the crossbar's angle), never mirrored or turned; its other shapes are approximate, parts come from the real photos"
+            ? "is a rough gray 3D model of the product from this shot's camera angle: use it ONLY for where it stands, its size, which side faces the camera and how the handlebar sits from this angle (where the stem meets the crossbar, the crossbar's angle), never mirrored or turned; its other shapes are approximate and partly wrong: never copy the shape of its seat, backrest, baskets, wheels or pedals; parts come from the real photos"
             : "is the exact factory 3D model of the product rendered from exactly this shot's camera angle: the product must have exactly this shape (every part, bend, hole, proportion and position as here) and face exactly this way, never mirrored or turned; where it is gray or plain, colors, materials and logo come from the real photos",
         file: () => angleRef(v, s),
       });
@@ -1341,7 +1341,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
       // 已发了这一面的照片：不再多发翻转图（翻转图上的字是反的，发两张出图就照抄成镜像字标）
       const sideOk = !!side && side.file !== ph?.file && !(side.mirrored && ph);
       if (side && sideOk) out.push({ text: "is a real side photo: copy every part exactly, including how the handlebar stem bends. Parts only: which way the product faces comes only from Image 1" + (side.mirrored ? ` ${MIRROR_TXT}` : ""), src: side.file, file: async () => side.file });
-      if (seat) out.push({ text: "is a real seat close-up: copy the backrest and its hole", src: assetPath(seat), file: async () => assetPath(seat) });
+      if (seat) out.push({ text: "is a real seat close-up: copy the seat's width and the backrest's exact shape, width, height and hole; never thin it into a narrow loop or make it taller", src: assetPath(seat), file: async () => assetPath(seat) });
       // 发了翻转图：字标特写编上号，写明字必须照它正着写
       const logo = photos.find((a) => /logo|字标/i.test(a.angle));
       if (logo && (ph?.mirrored || (sideOk && side?.mirrored))) out.push({ text: LOGO_TXT, src: assetPath(logo), file: async () => assetPath(logo) });
