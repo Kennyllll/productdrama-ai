@@ -267,7 +267,7 @@ export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, bo
 }
 
 /** 动作写了推车（不是推人）：人站到车后面、双手扶靠背推 */
-export const PUSH_RE = /推(?:着|动)?(?:三轮车|自行车|平衡车|小车|车|产品|座椅|靠背)|(?:后方|后面|背后)(?:轻轻|慢慢)?地?推/;
+export const PUSH_RE = /推(?:着|动|出)?(?:三轮车|自行车|平衡车|小车|车|产品|座椅|靠背)|把[^，。；,.;]{0,30}(?:三轮车|自行车|平衡车|小车|车|产品)[^，。；,.;]{0,6}推|(?:后方|后面|背后)(?:轻轻|慢慢)?地?推/;
 /** 写了推车、手还没放到车上的人（拖过手的不动） */
 export const needsPusher = (d: Pick<StagePose, "figures" | "bike">) => (d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && !f.custom?.handL && PUSH_RE.test(f.action ?? "")) : []);
 

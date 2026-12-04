@@ -183,6 +183,8 @@ test("动作写了从后面推三轮车：人站到车后面、双手扶靠背�
   assert.match(notes.join(), /推车：已站到车后面/);
   assert.deepEqual(normalizeStage(n, rig).notes, []);
   assert.equal(needsPusher(doc([fig({ kind: "adult", action: "Emily 蹲在 Leo 旁边，轻轻推了他一下" })])).length, 0);
+  assert.equal(needsPusher(doc([fig({ kind: "adult", action: "Ryan从画面右侧把系着红色蝴蝶结的白色三轮车慢慢推到 Leo 面前停下" })])).length, 1);
+  assert.equal(needsPusher(doc([fig({ kind: "adult", action: "Daniel从车库推出平衡车" })])).length, 1);
 });
 
 test("推车的人手放在靠背上：提示词写推车、不写「手没碰车」", () => {

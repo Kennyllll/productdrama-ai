@@ -430,18 +430,19 @@ export function fitPeople(l: SetLayout, len = 0.8, items: SceneItem[] = [], orig
   ];
   // 谁也不挡谁：站在旁边的人和车、人和人在画面里左右要错开（骑车的人在车上不算）
   // 按身宽算：大人半宽 0.25 米、小孩 0.18 米、车半宽约 0.3 倍车长；在画面里左右重叠就算挡住
-  const bodies: { p: [number, number, number]; w: number }[] = [
+  // 手放在车上的人（推车、握车把）本来就贴着车：站在车后面和车叠着没关系，挡在车前面才算
+  const bodies: { p: [number, number, number]; w: number; touch?: boolean }[] = [
     { p: [bx, by, 0.3], w: 0.3 * len },
-    ...figs.map((f) => ({ p: [bx + f.dx, by + f.dy, 0.5 * H(f)] as [number, number, number], w: f.kind === "adult" ? 0.25 : 0.18 })),
+    ...figs.map((f) => ({ p: [bx + f.dx, by + f.dy, 0.5 * H(f)] as [number, number, number], w: f.kind === "adult" ? 0.25 : 0.18, touch: !!f.custom?.handL && Math.hypot(f.dx, f.dy) < 1 })),
   ];
   const apart = (cam: Pick<SetLayout, "camPos" | "lookAt" | "lens">) => {
     const q = bodies.map((b) => {
       const s = project(cam, b.p);
       const dist = Math.hypot(b.p[0] - cam.camPos[0], b.p[1] - cam.camPos[1]) || 1;
-      return s ? { x: s[0], half: b.w / (dist * (18 / cam.lens)) } : null;
+      return s ? { x: s[0], half: b.w / (dist * (18 / cam.lens)), dist, touch: b.touch } : null;
     });
     let ov = 0;
-    for (let a = 0; a < q.length; a++) for (let b = a + 1; b < q.length; b++) if (q[a] && q[b]) ov += Math.max(0, (q[a]!.half + q[b]!.half) * 0.9 - Math.abs(q[a]!.x - q[b]!.x));
+    for (let a = 0; a < q.length; a++) for (let b = a + 1; b < q.length; b++) if (q[a] && q[b] && !(a === 0 && q[b]!.touch && q[b]!.dist > q[0]!.dist)) ov += Math.max(0, (q[a]!.half + q[b]!.half) * 0.9 - Math.abs(q[a]!.x - q[b]!.x));
     return ov;
   };
   // 完全不挡的机位找不到：用挡得最少的那个
