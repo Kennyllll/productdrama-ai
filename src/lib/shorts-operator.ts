@@ -81,7 +81,7 @@ export function defaultOperator(s: { camera?: string; description?: string }, i:
   const pose = /低机位|低角度|地面|蹲|low angle|floor/.test(t) ? "crouch" : "stand";
   const kid = /孩子|女儿|儿子|宝宝|小孩|child|kid|toddler|boy|girl/.test(t);
   const out = /户外|室外|车道|院子|后院|公园|人行道|outdoor|driveway|yard|park|sidewalk/.test(t);
-  if (!CLOSE_UP.test(s.camera ?? "") && WANTS_HAND.test(t)) return `${pose}+hand=${i % 4 === 1 ? "point" : "reach"}`;
+  if (!CLOSE_UP.test(s.camera ?? "") && ((kid && i % 2 === 1) || WANTS_HAND.test(t))) return `${pose}+hand=${i % 4 === 1 ? "point" : "reach"}`;
   if (!kid && out) return `${pose}+shadow`;
   return pose;
 }
