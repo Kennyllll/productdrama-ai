@@ -1960,7 +1960,7 @@ function scenePromptOf(me: NonNullable<ReturnType<typeof shotScene>>, withLayout
     withLayout ? sceneLayoutTxt(me.sc.outdoor) : "",
     me.sc.outdoor
       ? "Vertical 9:16 ordinary smartphone photo of this empty outdoor place, taken at adult eye level, natural everyday daylight, real lived-in neighborhood, not a showroom or 3D render."
-      : "Vertical 9:16 ordinary smartphone photo of an empty room, taken at adult eye level from the open side of the room, everyday indoor light, lived-in but tidy, real home, not a showroom or 3D render.",
+      : `Vertical 9:16 ordinary smartphone photo of an empty room, taken at adult eye level from the open side of the room, everyday indoor light${/daylight|daytime|natural light/i.test(me.sc.description) ? ", all lamps switched off" : ""}, lived-in but tidy, real home, not a showroom or 3D render.`,
     sceneText(me.sc, me.ver, me.sh),
     me.sc.special.trim() ? `Special requirements (must follow): ${me.sc.special.trim()}` : "",
     "Nobody in the photo: no people, no hands, no pets. No bicycles, balance bikes or ride-on toys. No cardboard boxes, shipping boxes or packaging. No text, logos or watermarks.",

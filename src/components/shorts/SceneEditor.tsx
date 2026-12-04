@@ -218,7 +218,7 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
                       setMsg(`场地参考图生成中…（$${q.costUsd.toFixed(2)}）关掉页面也不会重复扣费`);
                       const r = await runJobAction(videoId, shot.code, "scene", 0, reason, false, q.costUsd);
                       setQ(null);
-                      setMsg(r.error ? `⚠ ${r.error}（未完成的任务在工作台里「继续等待」，不要重复提交）` : "场地参考图已生成");
+                      setMsg(r.error ? `⚠ ${r.error}（未完成的任务在工作台里「继续等待」，不要重复提交）` : "已提交，正在生成（约 1 分钟），出好后刷新页面就能看到照片");
                       router.refresh();
                     })
                   }
