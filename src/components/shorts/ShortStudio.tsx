@@ -1298,6 +1298,13 @@ export function ShortStudio({
                 {label}
               </button>
             );
+            // 先用这一种（首帧 / 视频）上次检查报的问题；「看过了可以接受」这类放行备注不是重做原因
+            const redoGuess = (x: typeof s, k: JobKind) => {
+              const c = k === "video" ? x.videoCheck : k === "frame" ? x.frameCheck : undefined;
+              if (c && !c.pass && !c.failed && c.issues.length) return c.issues.join("；").slice(0, 160);
+              const n = x.checkNote?.trim() ?? "";
+              return n && !/^(看过了|一键解决|管理员)/.test(n) ? n.slice(0, 160) : k === "video" ? "" : "上一版和 3D 构图对不上，重出一次";
+            };
             const open = (kind: JobKind, reason = "", fix?: "bar") =>
               setPending({
                 fix,
@@ -1305,7 +1312,7 @@ export function ShortStudio({
                 kind,
                 seconds: kind === "video" ? s.genSeconds : 0,
                 // 重做原因先按上次检查结果填好，用户看一眼就行
-                reason: reason || (js.some((j) => j.kind === kind) ? s.checkNote?.trim().slice(0, 160) || "上一版和 3D 构图对不上，重出一次" : ""),
+                reason: reason || (js.some((j) => j.kind === kind) ? redoGuess(s, kind) : ""),
                 overLimit: false,
                 quote: null,
               });

@@ -482,7 +482,7 @@ export async function checkMoveDirection(frames: { t: number; img: Buffer }[]): 
   const prompt = [
     "These are 3 frames of one phone clip in time order (first, middle, last). Answer about the tricycle (or other ride-on product) only.",
     'facing: which way its FRONT (front wheel and handlebar) points in the image: "left", "right", "toward" (the camera), "away", or "unclear".',
-    'moved: how the tricycle itself moved over the ground from the first to the last frame. Judge it against fixed things (houses, poles, mailboxes, trees, lines and cracks on the ground), not against the frame edges: if the camera pans to follow it, the background slides the opposite way, so the tricycle moved opposite to the background. One of "left", "right", "toward", "away", "none", "unclear".',
+    'moved: how the tricycle itself moved over the ground from the first to the last frame. First look at how fixed things shift between the frames (houses, poles, trees, furniture, rug patterns, toys and lines on the floor), then judge the tricycle against them, never against the frame edges. If it moved less than about one wheel width against them, answer "none": if the camera pans to follow it, the background slides the opposite way, so the tricycle moved opposite to the background. One of "left", "right", "toward", "away", "none", "unclear".',
     'Return JSON only: {"facing": string, "moved": string}.',
   ].join("\n");
   const parts: Part[] = [{ text: prompt }];
