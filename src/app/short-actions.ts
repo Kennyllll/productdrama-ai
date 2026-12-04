@@ -148,7 +148,7 @@ function productText(projectId: string, checks = false): string {
 
 /** 产品资料里没写有推杆：大人推车时生图 / 视频会照「常见三轮车」加一根推杆，得写明没有 */
 const noPushBar = (projectId: string) => !/推杆|推把|push (handle|bar)|parent handle/i.test(productText(projectId));
-const NO_PUSH_BAR = "The product has no parent push handle or push bar.";
+const NO_PUSH_BAR = "No push handle or push bar on the product.";
 
 const hasPackaging = (projectId: string) => listAssets(projectId).some((a) => a.kind === "packaging_photo");
 function requirePackaging(projectId: string, templateId: string) {
@@ -1216,7 +1216,7 @@ const stillOf = async (v: ShortVideo, shot: ShortShot) => {
 /** 和本镜产品朝向最接近的真实产品照（按上传时标的角度），让出图照着实物画零件 */
 const MIRROR_TXT = "This photo is the product's other side flipped left-to-right (both sides are built the same): copy its shapes only; any lettering on it reads backwards, so write the logo normally as on the logo close-up.";
 const LOGO_TXT = "is the real logo close-up: the lettering on the product must read exactly like this, left to right, never mirrored, even where a flipped photo above shows it backwards.";
-const NO_EXTRA = "Add nothing to the product that is not in its real photos: no extra badges, emblems, reflectors, lights, stickers or text; surfaces that are plain in the photos stay plain.";
+const NO_EXTRA = "Add nothing to the product that is not in its real photos: no extra parts such as a push handle, and no extra badges, emblems, reflectors, lights, stickers or text; plain surfaces stay plain.";
 const mirrorFile = (f: string) => path.join(path.dirname(f), `mirror-${path.basename(f)}`);
 
 /** 有角度的实物照；产品左右一样时，左/右面的照片再翻转一份当另一面 */
@@ -1423,6 +1423,8 @@ function castPortraits(v: ShortVideo, s: ShortShot): RefPart[] {
 const FRAME_PROMPT_LIMIT = 4900;
 /** Sunburst 用：删掉或缩短别处已经写过的句子（意思不变） */
 const SUNBURST_SQUEEZE: [RegExp, string][] = [
+  [new RegExp(NO_EXTRA.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "Add nothing not in its real photos (no extra push handle, badges, emblems, reflectors, lights, stickers or text); plain surfaces stay plain."],
+  [/ \(where the stem meets the crossbar, the crossbar's angle\)/, ""],
   [
     / Ignore its product \(it may be drawn wrong\): draw the product only from the real photos\. Do not copy its framing: who is in frame, where they stand, the camera angle and distance, product size and the way the product faces all follow Image 1 and the shot text\. Anyone in that frame who is not in Image 1 stays out of this picture\./,
     " Everything else (product, framing, camera, who is in frame) comes only from Image 1 and the real photos.",
@@ -1431,7 +1433,7 @@ const SUNBURST_SQUEEZE: [RegExp, string][] = [
   [/ In this shot the product is [^.]*\./, ""],
   [/Handlebar points straight ahead, square to the front wheel, not turned: its crossbar is parallel to the rear axle and the stem meets it at its middle\./, "Handlebar straight, not turned: crossbar parallel to the rear axle, stem joining it at its middle."],
   [/ Handheld phone snapshot: [^.]*\./, ""],
-  [/^3D BLOCKING \(authoritative: [^)]*\): /, "3D BLOCKING (authoritative, overrides anything below): "],
+  [/^3D BLOCKING \(authoritative: [^)]*\): /, "3D BLOCKING (authoritative, overrides anything below; whole-clip actions shown at their first moment): "],
   [/the simple shapes are only stand-ins \([^)]*\): draw them as natural real objects, never copy their geometric shapes;/, "the simple shapes stand in for real trees, houses and furniture: draw real ones;"],
   [/^People \(the same real people in every shot of this family; match their age, height, hair and clothes; /, "People ("],
   [/, wearing [^.]*\./g, "."],
@@ -1826,9 +1828,8 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     ]),
     // 产品朝向在下面 3D 摆位里写了，机位这段不重复
     s.layout ? layoutText(s.layout).replace(/\s*Product orientation \([^)]*\):[^.]*\./, "") : "",
-    s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt; an action that takes the whole clip is shown at its first moment): ${blockingText(s.layout, rigOf(v), true)}` : "",
+    s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt; whole-clip actions are shown at their first moment): ${blockingText(s.layout, rigOf(v), true)}` : "",
     s.layout?.bike && rigOf(v)?.footY !== undefined ? `Pedals: ${PEDAL_RULE}.` : "",
-    s.layout?.bike && noPushBar(v.projectId) ? NO_PUSH_BAR : "",
     castText(v, s),
     me ? sceneText(me.sc, me.ver, me.sh, s.layout ? itemSight(s.layout) : undefined) : "",
     me ? sceneVariation(v, s, me.sc.outdoor) : "",
@@ -1891,6 +1892,13 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     if (out.length <= FRAME_PROMPT_MAX) break;
     const k = parts.findIndex((x) => re.test(x));
     if (k >= 0) parts.splice(k, 1);
+    out = build();
+  }
+  // 还超：去掉次要的半句（杂物举例、产品反光），场地照片已经定了房间里有什么
+  for (const cut of [/ everyday clutter \([^)]*\),/, / Matte, even light on the product: [^.]*\./]) {
+    if (out.length <= FRAME_PROMPT_MAX) break;
+    const k = parts.findIndex((x) => cut.test(x));
+    if (k >= 0) parts[k] = parts[k].replace(cut, "");
     out = build();
   }
   // 还超：产品结构从后往前一句句删，字标、立管弯这些最容易画错的句子留到最后

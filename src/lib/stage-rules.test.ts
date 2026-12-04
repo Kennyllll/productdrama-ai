@@ -192,7 +192,7 @@ test("推车的人手放在靠背上：提示词写推车、不写「手没碰�
   const d = doc([fig({ id: "r", kind: "adult", pose: "hold", dx: 0.29, dy: 0.5, yaw: -150, h: 1.83, action: "Ryan在后方轻轻推三轮车" }), fig({ id: "l", onProduct: true, pose: "ride", action: "Leo坐在座椅上蹬脚踏" })]);
   const n = normalizeStage(d, rig, [], [1.58, -0.28]).doc;
   const t = blockingText({ lens: 50, camPos: [1.58, -0.28, 1.5], lookAt: [0, 0, 0.27], bike: [0, 0], bikeYaw: 0, figures: n.figures } as never, rig);
-  assert.match(t, /pushing it from behind/);
+  assert.match(t, /bending down \(knees bent\)[^.]*hands on the low seat back, pushing it/);
   assert.doesNotMatch(t, /hands not touching/);
 });
 

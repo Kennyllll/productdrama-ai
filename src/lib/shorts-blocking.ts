@@ -173,11 +173,11 @@ function bodyFacts(f: FigureSpec, l: SetLayout, rig: ProductRig | null | undefin
   // 站着却把手伸到很低的地方（比如扶矮靠背）：写明弯腰，不然生图会让人站直、给车加一根推杆够手
   const H = figureDims(f.kind, f.h).H;
   const low = !!rig && !!l.bike && (["handL", "handR"] as const).some((k) => f.custom?.[k] && toThree(f, l, rig, j[k])[1] < 0.42 * H);
-  const base = pose === "sit" ? "sitting on the ground" : pose === "crouch" ? "crouching" : low ? "bent over at the waist with knees bent, reaching down" : "standing";
+  const base = pose === "sit" ? "sitting on the ground" : pose === "crouch" ? "crouching" : low ? "bending down (knees bent)" : "standing";
   const feet = pose === "sit" ? "" : up === 0 ? " with both feet on the ground" : up === 1 ? " with one foot lifted off the ground" : " with both feet off the ground";
   const hands = handContacts(f, l, rig);
   const g = hands.filter((h) => h === "grip").length;
-  const touch = g === 2 ? "both hands on the end grips of the handlebar, not the bar between" : g === 1 ? "one hand on an end grip of the handlebar" : hands.includes("back") ? `${hands.every((h) => h === "back") ? "both hands" : "one hand"} on the back of the product's seat, pushing it from behind (hands off the handlebar and off the rider)` : hands.includes("seat") ? "one hand on the product's seat" : "";
+  const touch = g === 2 ? "both hands on the end grips of the handlebar, not the bar between" : g === 1 ? "one hand on an end grip of the handlebar" : hands.includes("back") ? `${hands.every((h) => h === "back") ? "both hands" : "one hand"} on the low seat back, pushing it (hands off the handlebar and rider)` : hands.includes("seat") ? "one hand on the product's seat" : "";
   return [base + feet, touch].filter(Boolean).join(", ");
 }
 
