@@ -1432,6 +1432,13 @@ const SUNBURST_SQUEEZE: [RegExp, string][] = [
   [/^People \(the same real people in every shot of this family; match their age, height, hair and clothes; /, "People ("],
   [/, wearing [^.]*\./g, "."],
   [/ — use the product reference photos for its parts \(which way it faces comes only from the 3D blocking\): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts\./, ": parts, proportions, colors and logo exactly as in the real photos; which way it faces comes only from the 3D blocking."],
+  // 场地照片、车把特写、字标图的说明各缩成一句：意思不变，Sunburst 字数才放得下场地照片这一张
+  [/is the approved reference photo of this location with nobody in it, taken from about this shot's direction: [^]*?which parts show depends on the camera in Image 1\./, "is the approved empty photo of this location from about this direction: match its architecture, materials, colors and light; what shows depends on Image 1's camera."],
+  [/is the approved reference photo of this location with nobody in it, taken from a different direction than this shot: copy only its architecture, materials, colors and lighting\./, "is the approved empty photo of this location from another direction: copy only its architecture, materials, colors and light."],
+  [/is a close-up of the T-shaped handlebar cut from a real photo taken from straight (behind|in front of) the product: the stem meets the crossbar exactly at its middle, both halves the same length\. Copy only this handlebar shape; which way it points comes from the 3D blocking/, "is a real close-up of the T-shaped handlebar from straight $1: the stem meets the crossbar at its middle. Copy only its shape; its direction comes from the 3D blocking"],
+  [/is the brand logo artwork: the lettering on the product reads exactly like this, never mirrored/, "is the brand logo artwork, never mirrored"],
+  [/, no catalog styling, no perfect symmetry\./, ", no perfect symmetry."],
+  [/Photorealistic, not staged, no cinematic grading\./, "Photorealistic, no cinematic grading."],
   [new RegExp("^Pedals: " + PEDAL_RULE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\."), "Pedals: exactly two, at opposite ends of the crank, 180° apart."],
 ];
 
