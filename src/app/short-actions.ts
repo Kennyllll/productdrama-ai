@@ -14,7 +14,7 @@ import { keyFromPath, putFile, readFile, storageKey } from "@/lib/storage";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { AiError, chatJson } from "@/lib/ai/client";
-import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend } from "@/lib/vision-qa";
+import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend, realismRefJob } from "@/lib/vision-qa";
 import { dropBarClaims, gripsHeld, handIssue, handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
 import { barMaskPng, barPatchPlan, barPatchPrompt, pasteBarPatch, type MaskRect, type PatchBox } from "@/lib/bar-patch";
 import ffmpegPath from "ffmpeg-static";
@@ -61,7 +61,7 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, T_BAR_RE, handlebarSource, handlebarRefText } from "@/lib/shorts-set";
+import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, T_BAR_RE, handlebarSource, handlebarRefText, camKind } from "@/lib/shorts-set";
 import { findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -1423,7 +1423,6 @@ function castPortraits(v: ShortVideo, s: ShortShot): RefPart[] {
 const FRAME_PROMPT_LIMIT = 4900;
 /** Sunburst 用：删掉或缩短别处已经写过的句子（意思不变） */
 const SUNBURST_SQUEEZE: [RegExp, string][] = [
-  [/ Casual phone snapshot: [^.]*\./, ""],
   [/ This photo shows the product's ([^:]*): copy only its parts, colors and logo, never which way it faces\./, " It shows the $1: parts only, never its facing."],
   [/is a real close-up of the product \([^)]*\): /, "is a real close-up of the product: "],
   [new RegExp(NO_EXTRA.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "Add nothing not in its real photos (no extra push handle, badges, emblems, reflectors, lights, stickers or text); plain surfaces stay plain."],
@@ -1531,6 +1530,14 @@ async function barCheck(v: ShortVideo, s: ShortShot, img: Buffer): Promise<{ iss
   };
 }
 
+/** 真实感对照图：设置 realism_ref 指定的一张已采用首帧（像 KB002 那种随手拍）；没设就不比 */
+function realismRefBytes(): Buffer | undefined {
+  const id = realismRefJob();
+  const j = id ? getJob(id) : null;
+  const f = j && jobFilePath(j);
+  return f && fs.existsSync(f) ? fs.readFileSync(f) : undefined;
+}
+
 async function frameCheck(videoId: string, shotId: string, jobId: string, bytes: Buffer) {
   const at = new Date().toISOString();
   const v0 = getShortVideo(videoId);
@@ -1557,6 +1564,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         ...(await checkRefs(v0, s0)),
         cadRender: await cadRenderFor(v0, s0),
         grayRender: await grayRenderFor(v0, s0),
+        realismRef: realismRefBytes(),
       });
       bar = await barCheck(v0, s0, bytes).catch(() => null);
       if (bar && !bar.issue && Number.isFinite(bar.seen)) {
@@ -1841,7 +1849,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), true, !!shotScene(v, s)?.sc.outdoor),
     s.hook?.selfie ? "" : "Nobody looks into the lens: each person's eyes are on the product, their hands or another person.",
     s.productNote.trim()
-      ? `Product: ${p?.name || "the product"} — use the product reference photos for its parts (which way it faces comes only from the 3D blocking): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "structure" && !f.needsConfirmation)?.value.trim() || p?.bible.find((f) => f.key === "geometry" && !f.needsConfirmation)?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
+      ? `Product: ${p?.name || "the product"} — use the product reference photos for its parts (which way it faces comes only from the 3D blocking): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "pitfalls" && !f.needsConfirmation)?.value.trim() || p?.bible.find((f) => f.key === "structure" && !f.needsConfirmation)?.value.trim() || p?.bible.find((f) => f.key === "geometry" && !f.needsConfirmation)?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
       : "",
     colorText(v),
     needsComposite(s.compositeNote) ? "Any screen, projection or printed graphic on the product is left plain/blank; it will be composited later." : "",
@@ -2159,8 +2167,16 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
     const ap = angleRefPath(v, s);
     if (modelPrecision(modelFor(v.projectId, v.colorId)) !== "none" && ap) out.push({ name: "同角度产品图", ok: fs.existsSync(ap), fix: "recap" });
     out.push({ name: "产品照", ok: (await productRefFiles(v.projectId, v.colorId)).length > 0 });
-    const len = framePromptOf(v, s).length;
-    out.push({ name: `提示词 ${len} 字`, ok: len <= frameLimit(frameModelOf(s).id) });
+    const fp = framePromptOf(v, s);
+    out.push({ name: `提示词 ${fp.length} 字`, ok: fp.length <= frameLimit(frameModelOf(s).id) });
+    if (!s.hook?.selfie && findTemplate(v.templateId).look !== "cinematic") {
+      out.push({ name: "随手拍那句在提示词里", ok: /Handheld phone snapshot/.test(fp) });
+      const body = v.shots.filter((x) => !x.hook && !x.endCard && x.layout);
+      if (body.length >= 2 && body.includes(s)) {
+        out.push({ name: "拍法有变化（站着拍 / 蹲低拍 / 特写混着用）", ok: new Set(body.map((x) => camKind(x.layout!))).size >= 2 });
+        out.push({ name: "至少一镜露出拍的人（手、影子或脚尖）", ok: body.some((x) => operatorShows(x.operator, x.layout)) });
+      }
+    }
     return out;
   } catch {
     return [];

@@ -141,6 +141,12 @@ export const lerpLayout = (a: SetLayout, b: SetLayout, t: number): SetLayout => 
 };
 
 /** 写进视频提示词的运镜（英文） */
+/** 拍法粗分：低机位（蹲 / 坐地拍）、特写、站着拍；一条视频全是同一种就像固定机位 */
+export function camKind(l: SetLayout): "low" | "close" | "stand" {
+  if (l.camPos[2] < 1) return "low";
+  return /\bclose-up\b/.test(layoutText(l)) ? "close" : "stand";
+}
+
 export function moveText(l: SetLayout | null | undefined): string {
   const m = l?.move;
   if (!m) return "";
@@ -188,7 +194,7 @@ export function layoutText(l: SetLayout): string {
   const d = [0, 1, 2].reduce((acc, k) => acc + (t[k] - l.camPos[k]) * (f[k] / fn), 0);
   const size = d < 1.2 ? "close-up" : d < 2 ? "medium close shot" : d < 3.2 ? "medium shot" : "wide shot";
   const h = l.camPos[2] < 0.6 ? "low angle near the floor" : l.camPos[2] > 1.7 ? "high angle looking down" : "eye level";
-  return [`Camera: ${Math.round(l.lens)}mm, ${size}, ${h}, about ${l.camPos[2].toFixed(1)} m above the floor, about ${d.toFixed(1)} m from the product.`, facingText(l), l.move?.kind === "handheld" ? "Casual phone snapshot: horizon tilted a few degrees, framing a bit off-center." : ""].filter(Boolean).join(" ");
+  return [`Camera: ${Math.round(l.lens)}mm, ${size}, ${h}, about ${l.camPos[2].toFixed(1)} m above the floor, about ${d.toFixed(1)} m from the product.`, facingText(l), l.move?.kind === "handheld" ? "Handheld phone snapshot: horizon tilted a couple of degrees, framing slightly off-center, a touch of motion blur on fast-moving hands." : ""].filter(Boolean).join(" ");
 }
 
 /** 本镜机位相对产品的角度，换算成 render_product.py 的参数（az -90 正前、0 左侧、90 正后、180 右侧） */

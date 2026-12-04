@@ -54,6 +54,12 @@ function getBrainKey(): string {
 }
 
 /** Gemini 或大脑 Kimi 有一个能用，就能自动检查 */
+/** 真实感对照图（gen_jobs 的 id），存在 settings.realism_ref */
+export function realismRefJob(): string | null {
+  const row = getDb().prepare("SELECT value FROM settings WHERE key = 'realism_ref'").get() as { value: string } | undefined;
+  return row?.value.trim() || null;
+}
+
 export function visionReady(): boolean {
   return !!getVisionKey() || !!getBrainKey();
 }
@@ -373,7 +379,7 @@ export function frameProductIssues(runs: unknown[], minVotes = Math.floor(runs.l
 }
 
 /** 短视频首帧：对照提示词和 3D 摆位看图，只报明显看得出的不一致 */
-export async function reviewShortFrame(o: { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; filmer?: string; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer }): Promise<VisionReview> {
+export async function reviewShortFrame(o: { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; filmer?: string; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer }): Promise<VisionReview> {
   const name = o.productName || "product";
   const prompt = o.car
     ? [
@@ -387,7 +393,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
         'Return JSON only: {"pass": boolean, "issues": string[]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "画面里出现了三轮车").',
       ].join("\n")
     : [
-    "You check a generated first frame of a TikTok product video against what it was supposed to show. Only report real, clearly visible problems; no style opinions.",
+    `You check a generated first frame of a TikTok product video against what it was supposed to show. Only report real, clearly visible problems; no style opinions${o.realismRef ? " except item 10" : ""}.`,
     `Product: ${name} (${o.productFacts}).`,
     `Image prompt that was used: ${o.framePrompt}`,
     `Shot description (Chinese): ${o.description}`,
@@ -421,6 +427,9 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     `8. Framing like a parent's phone video: empty ground or floor below the lowest wheel or foot takes at most about ${o.groundMax ?? 20}% of the frame height; the ${name} (with its rider, if any) is not tiny; an adult next to the product is not shown full-length standing while the ${name} is a small object at their feet.`,
     "9. Nobody looks straight into the lens.",
+    o.realismRef
+      ? '10. Realism: the LAST image is a real phone photo a parent took (different place, people and product; use it only for how real footage looks). The still must look just as much like an ordinary candid phone snapshot. Report, as issues starting with "真实感：", only clear signs it looks like an ad, catalog shot or AI render: sunbeams, glowing windows or golden rim light; a showroom-clean room; perfectly centered, symmetric framing; model-like posing or everyone beaming; waxy, plastic or airbrushed skin; an over-sharp HDR look. Never report that its content differs from that reference.'
+      : "",
     o.productRefs?.length
       ? 'Return JSON only: {"pass": boolean, "issues": string[], "parts": [{"part": string, "expect": string, "seen": string, "visible": "clear" | "partly" | "hidden", "same": "yes" | "no" | "unsure", "note": string}]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"); product part differences go only in "parts", whose "note" is one short Simplified Chinese sentence saying what differs (empty if same is "yes").'
       : 'Return JSON only: {"pass": boolean, "issues": string[], "product": string[]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"). "product" repeats only the issues where the product itself differs from the real product (a part missing, extra, bent, reshaped, resized or moved); a part hidden by a person or the frame edge is not an issue.',
@@ -430,6 +439,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
   if (o.cadRender && !o.car) parts.push({ text: `Exact factory CAD render of the ${name} from this shot's camera angle:` }, await jpegPart(o.cadRender, 1024));
   else if (o.grayRender && !o.car) parts.push({ text: `Rough gray 3D model of the ${name} from this shot's camera angle (only for how the handlebar sits):` }, await jpegPart(o.grayRender, 1024));
   for (const [i, r] of refs.entries()) parts.push({ text: `Reference photo ${i + 1} of the real ${name}${o.refNotes?.[i] ? ` (${o.refNotes[i]})` : ""}:` }, await jpegPart(r, 1024));
+  if (o.realismRef && !o.car) parts.push({ text: "Real phone photo by a parent, for realism only (item 10):" }, await jpegPart(o.realismRef, 768));
   type Raw = { pass?: unknown; issues?: unknown; product?: unknown; parts?: unknown };
   const perPart = !!o.productRefs?.length && !o.cadRender && !o.car;
   const [data, ...more] = (await Promise.all(Array.from({ length: perPart ? PRODUCT_VOTES : 1 }, () => generate(parts, 120_000)))) as Raw[];
