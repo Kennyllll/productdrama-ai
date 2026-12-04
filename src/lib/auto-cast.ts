@@ -47,6 +47,13 @@ export function ownText(text: string, name: string, members: { name: string }[])
       if (!sep.trim()) break;
       k += sep.length;
     }
+    // 前面还没有主语、句首也不是人名（「暖灯下 Emily 坐在地毯边」）：小句里只出现一个家人，就算他的
+    const inside = lead.length || roleOnly || subj.length ? [] : names.filter((x) => c.toLowerCase().includes(x));
+    if (inside.length === 1) {
+      subj = inside;
+      if (inside[0] === me) out.push(c.slice(c.toLowerCase().indexOf(me) + me.length).trim());
+      continue;
+    }
     if (lead.length) subj = lead;
     else if (roleOnly || THING.test(c.slice(k))) {
       // 只写「爸爸」没写名字、或者说的是车 / 镜头：认不出是谁，不算任何人的

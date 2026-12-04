@@ -113,3 +113,8 @@ test("nameRoles：只写爸爸妈妈时换成家人名字，已写名字和「Le
   assert.equal(nameRoles("Leo的爸爸在旁边", ms), "Leo的爸爸在旁边");
   assert.equal(nameRoles("爸爸Ryan推车", ms), "爸爸Ryan推车");
 });
+
+test("guessFilmer：「Ryan 跟在后面拍」就是 Ryan 拿手机", () => {
+  const ms = [{ id: "r", name: "Ryan", age: 34, role: "dad" as const }, { id: "e", name: "Emily", age: 32, role: "mom" as const }];
+  assert.equal(guessFilmer("Emily 夸了一句，Ryan 跟在后面拍。", ms), "r");
+});

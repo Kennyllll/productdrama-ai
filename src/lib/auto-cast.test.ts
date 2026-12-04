@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionFromText, awayFromCam, castLayout, fillActions, clearOfProduct, seatsOf } from "@/lib/auto-cast";
+import { actionFromText, awayFromCam, castLayout, ownText, fillActions, clearOfProduct, seatsOf } from "@/lib/auto-cast";
 import type { FigureSpec } from "@/lib/figures";
 import { autoLayout } from "@/lib/shorts-set";
 
@@ -165,4 +165,9 @@ test("castLayout：写了坐在沙发上的人坐到沙发上，不坐地上", (
   assert.equal(e.pose, "sit");
   assert.ok(Math.abs(e.dy - 2.4) < 0.01 && e.custom?.hip?.[1] === 0.45);
   assert.equal(e.yaw, 180);
+});
+
+test("ownText：句首不是人名、小句里只有一个家人，也算他的动作", () => {
+  const ms = [{ name: "Emily" }, { name: "Leo" }];
+  assert.equal(ownText("同一家人换到客厅，暖灯下 Emily 坐在地毯边，Leo 骑过来", "Emily", ms), "坐在地毯边");
 });
