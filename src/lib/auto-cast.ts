@@ -109,7 +109,7 @@ export function castLayout(l: SetLayout, text: string, members: CastMember[], le
     const lat = w[0] * head[1] - w[1] * head[0];
     // 车身外缘（椭圆）+ 人的身位：蹲着膝盖往前伸约 0.4 米
     const edge = 1 / Math.hypot(along / halfL, lat / halfW);
-    const d = edge + ({ crouch: 0.6, point: 0.3, hold: 0.25 }[pose as string] ?? 0.4) + (m.kind === "adult" ? 0.05 : 0) + 0.15 * Math.floor(k / 2);
+    const d = edge + ({ crouch: 0.6, point: 0.3, hold: 0.25, sit: 0.9 }[pose as string] ?? 0.4) + (m.kind === "adult" ? 0.05 : 0) + 0.15 * Math.floor(k / 2);
     k++;
     const dx = r2(w[0] * d);
     const dy = r2(w[1] * d);
@@ -118,8 +118,8 @@ export function castLayout(l: SetLayout, text: string, members: CastMember[], le
   return { ...l, figures, figure: true, source: `${l.source ?? "自动摆位"}，按分镜文字放了 ${figures.length} 个人` };
 }
 
-/** 人偶中心离产品外缘至少多远（米）：蹲 / 坐膝盖往前伸；扶 / 伸手 / 指要贴近产品 */
-const MARGIN: Partial<Record<string, number>> = { crouch: 0.55, sit: 0.55, hold: 0.25, reach: 0.25, point: 0.3 };
+/** 人偶中心离产品外缘至少多远（米）：蹲膝盖往前伸，坐地上腿伸直约 0.8 米；扶 / 伸手 / 指要贴近产品 */
+const MARGIN: Partial<Record<string, number>> = { crouch: 0.55, sit: 0.85, hold: 0.25, reach: 0.25, point: 0.3 };
 const GAP = 0.45;
 
 /** 人撞进产品里、两个人叠在一起：沿原方向挪到产品外、彼此分开（骑着 / 拿着产品的人不动） */
