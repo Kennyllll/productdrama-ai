@@ -651,7 +651,8 @@ export function StageEditor({
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const itemsChanged = !same(doc.items, init.current.items);
   const poseOf = (d: Doc) => [d.figures, d.bike, d.bikeYaw, d.bikeLift, d.bikePitch, d.bikeRoll, d.bikeGround];
-  const layoutChanged = !same(poseOf(doc), poseOf(init.current));
+  // 平台自动摆的（这一镜还没存过摆位）：没再拖也要存，不然只存了挪道具，人和车没存进本镜
+  const layoutChanged = (!!auto && !ro && !locked) || !same(poseOf(doc), poseOf(init.current));
   /** 按这个姿势让产品最低点刚好贴地（算模型转过以后的包围盒） */
   const groundLift = (pitch: number, roll: number) => {
     const b = bikeRef.current;
@@ -700,7 +701,7 @@ export function StageEditor({
         notes.push("产品接触点已保存（这个产品所有镜头共用）");
       }
       if (itemsChanged) {
-        const c = await sceneConflictsAction(scene.id, doc.items);
+        const c = await sceneConflictsAction(scene.id, doc.items, scene.v);
         if (c.error) return setMsg(`⚠ ${c.error}`);
         if (c.result?.length && !await askConfirm(`这些已锁定镜头的画面里能看到被改动的物件（它们继续用旧版本，不受影响，但新旧画面会对不上）：\n${c.result.join("\n")}\n\n仍然存成新版本吗？`)) return setMsg(notes.join("；") || "家具改动没有保存");
         const r = await saveSceneVersionAction(scene.id, doc.items, `摆放界面修改（基于 v${scene.v}）`, undefined, locked ? undefined : { videoId, shotId: shotCode });

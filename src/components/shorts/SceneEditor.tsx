@@ -73,7 +73,7 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
     start(async () => {
       if (!edit) return;
       setMsg("");
-      const c = await sceneConflictsAction(sc.id, edit);
+      const c = await sceneConflictsAction(sc.id, edit, ver.v);
       if (c.error) return setMsg(`⚠ ${c.error}`);
       if (c.result?.length && !await askConfirm(`这些已锁定镜头的画面里能看到被改动的物件（它们继续用旧版本，不受影响，但新旧画面会对不上）：\n${c.result.join("\n")}\n\n仍然存成新版本吗？取消后可以改用「另存为新场地」。`)) return;
       const r = await saveSceneVersionAction(sc.id, edit, `修改（基于 v${ver.v}）`, meta, locked ? undefined : { videoId, shotId: shot.code });

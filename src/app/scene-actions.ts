@@ -55,17 +55,23 @@ export async function setShotSceneAction(
 }
 
 /** 场地已锁定镜头里看得到、却被改动的物件（存新版本前提醒） */
-export async function sceneConflictsAction(sceneId: string, items: SceneItem[]): Promise<Result<string[]>> {
+/** baseV：这次是在哪个版本上改的；只提醒这次改动的物件（以前版本之间的差别那些镜头早就有了） */
+export async function sceneConflictsAction(sceneId: string, items: SceneItem[], baseV?: number): Promise<Result<string[]>> {
   try {
     const sc = getScene(sceneId);
     if (!sc) throw new Error("场地不存在");
     const clean = cleanItems(items);
     const out: string[] = [];
+    const base = baseV === undefined ? null : cleanItems(versionOf(sc, baseV).items);
+    const same = (a: SceneItem, b?: SceneItem) => !!b && JSON.stringify(a) === JSON.stringify(b);
+    const touched = base ? new Set(base.filter((o) => !same(o, clean.find((x) => x.id === o.id))).map((o) => o.id)) : null;
     // 场地所有产品共用：别的产品里锁定的镜头也要提醒
     for (const v of listLocalProjects().flatMap((p) => listShortVideos(p.id))) {
       v.shots.forEach((s, i) => {
         if (!s.scene || s.scene.id !== sc.id || s.stage === "draft" || !s.layout) return;
-        out.push(...visibleChanges(versionOf(sc, s.scene.v).items, clean, [{ label: `${v.title} #${i + 1}`, theme: s.scene.theme, cam: s.layout.camPos, look: s.layout.lookAt, lens: s.layout.lens }]));
+        // 只看这次改动的物件，而且那一镜用的版本里也有它（没有的那一镜本来就看不到）
+        const own = versionOf(sc, s.scene.v).items.filter((o) => !touched || touched.has(o.id));
+        out.push(...visibleChanges(own, clean, [{ label: `${v.title} #${i + 1}`, theme: s.scene.theme, cam: s.layout.camPos, look: s.layout.lookAt, lens: s.layout.lens }]));
       });
     }
     return { result: out };
