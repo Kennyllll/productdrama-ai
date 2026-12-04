@@ -78,7 +78,8 @@ export const opNoHand = (op: string | undefined) => opString({ ...parseOp(op), h
 /** 正文镜头默认露一点拍摄者，像家长随手拍：低机位就蹲着；有孩子的镜头隔一镜伸手 / 指（分镜写了手也伸），特写不伸手（会盖住画面）；户外只拍产品的镜头露影子 */
 export function defaultOperator(s: { camera?: string; description?: string }, i: number): string {
   const t = `${s.camera ?? ""} ${s.description ?? ""}`.toLowerCase();
-  const pose = /低机位|低角度|地面|蹲|low angle|floor/.test(t) ? "crouch" : "stand";
+  // 拍的人蹲不蹲只看机位栏（画面里「Ryan 蹲在旁边」是出镜的人蹲）
+  const pose = /低机位|低角度|地面|蹲|low angle|floor/i.test(s.camera ?? "") ? "crouch" : "stand";
   const kid = /孩子|女儿|儿子|宝宝|小孩|child|kid|toddler|boy|girl/.test(t);
   const out = /户外|室外|车道|院子|后院|公园|人行道|outdoor|driveway|yard|park|sidewalk/.test(t);
   if (!CLOSE_UP.test(s.camera ?? "") && ((kid && i % 2 === 1) || WANTS_HAND.test(t))) return `${pose}+hand=${i % 4 === 1 ? "point" : "reach"}`;

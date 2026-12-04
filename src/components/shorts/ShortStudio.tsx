@@ -1185,12 +1185,12 @@ export function ShortStudio({
                     : null
               }
             />
-            {st.jobs.some((j) => j.status !== "failed") || shots.length ? null : (
+            {st.jobs.some((j) => j.status !== "failed") ? null : (
               <button
                 className={btn}
                 disabled={busy || !aiReady || !v.conceptId}
                 onClick={async () => {
-                  if (await askConfirm(`按选中的创意写分镜。\n\n${TEXT_COST}`)) act(() => aiShotsAction(v.id), "已生成分镜");
+                  if (await askConfirm(`${shots.length ? "按选中的创意重写全部分镜，现在的分镜和没保存的 3D 会被换掉。" : "按选中的创意写分镜。"}\n\n${TEXT_COST}`)) act(() => aiShotsAction(v.id), "已生成分镜");
                 }}
               >
                 {shots.length ? "按选中创意重出分镜" : "按选中创意出分镜"}
