@@ -337,7 +337,7 @@ export const PRESET_FAMILIES: FamilyData[] = [
 /** 预置成员（按 id）：老数据迁移时补每人的节日衣服 */
 export const presetMember = (id: string) => PRESET_FAMILIES.flatMap((f) => f.members).find((m) => m.id === id);
 
-const FILMING = "(举着?手机|拿着?手机|用手机|在拍|拍摄|拍下|拍照|录像|录视频|拍(?:着)?(?=[，。,.；;！!]|$))";
+const FILMING = "(举着?手机|拿着?手机|接过手机|拿起手机|用手机|在拍|拍摄|拍下|拍照|录像|录视频|拍(?:着)?(?=[，。,.；;！!]|$))";
 const escRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const ROLE_WORDS: Partial<Record<MemberRole, string>> = { dad: "爸爸|父亲", mom: "妈妈|母亲", son: "儿子", daughter: "女儿", grandma: "奶奶|外婆|姥姥", grandpa: "爷爷|外公|姥爷" };

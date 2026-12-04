@@ -101,6 +101,7 @@ test("没设拍摄者：按分镜推断谁拍", () => {
   assert.equal(guessFilmer("Daniel推出车，Aiko和Kai站在车道上，Kai笑着拍手", ms), "g");
   assert.equal(guessFilmer("Kai骑车，Keiko鼓掌，Aiko指着Kai", ms), "d");
   assert.equal(guessFilmer("Daniel、Aiko、Kai、Keiko一起", ms), undefined);
+  assert.equal(guessFilmer("Kai骑进客厅，Keiko夸他。Daniel 接过手机，蹲低跟在后面拍", ms), "d");
   assert.equal(filmerId({}, { description: "Kai骑车，Keiko鼓掌，Aiko指着Kai" }, ms), "d");
   assert.equal(filmerId({ filmer: "none" }, { description: "Kai骑车" }, ms), undefined);
   assert.equal(filmerId({}, { description: "Kai骑车", hook: { selfie: true } }, ms), undefined);
