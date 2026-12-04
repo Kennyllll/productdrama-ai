@@ -362,7 +362,13 @@ export const finalSeconds = (v: Pick<ShortVideoData, "shots">) => {
   const h = hooksOf(v)[0];
   return bodyOf(v).reduce((s, x) => s + x.useSeconds, 0) + (h ? hookParts(v, h).reduce((s, x) => s + x.useSeconds, 0) : 0);
 };
-export const defaultBudget = (v: Pick<ShortVideoData, "shots">) => Math.round(finalSeconds(v) * MAX_USD_PER_SECOND * 100) / 100;
+/** 默认预算按生成秒数算：检查自动剪短某一镜，不会把预算一起减掉 */
+const budgetSeconds = (v: Pick<ShortVideoData, "shots">) => {
+  const h = hooksOf(v)[0];
+  const secs = (x: Pick<ShortShot, "genSeconds" | "useSeconds">) => Math.max(x.genSeconds || 0, x.useSeconds);
+  return bodyOf(v).reduce((s, x) => s + secs(x), 0) + (h ? hookParts(v, h).reduce((s, x) => s + secs(x), 0) : 0);
+};
+export const defaultBudget = (v: Pick<ShortVideoData, "shots">) => Math.round(budgetSeconds(v) * MAX_USD_PER_SECOND * 100) / 100;
 export const budgetOf = (v: Pick<ShortVideoData, "shots" | "budgetUsd">) => v.budgetUsd ?? defaultBudget(v);
 
 /** 严格顺序：正文前面的镜头都采用了才能做这一镜（开头不受限制，也不挡正文）。返回挡住它的镜头序号（1 起），没有挡住返回 0 */
