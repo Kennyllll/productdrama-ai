@@ -63,6 +63,7 @@ export const demoProduct: Product = {
     { key: "color-main", label: "主色", value: "示例：活力橙", needsConfirmation: true },
     { key: "color-sub", label: "辅色", value: "示例：深灰", needsConfirmation: true },
     { key: "geometry", label: "关键几何", value: "示例：三轮结构、T 型把手", needsConfirmation: true },
+    { key: "pitfalls", label: "最容易画错的地方（出图只强调这几处，可不填）", value: "", needsConfirmation: true },
     { key: "material", label: "材质", value: "示例：铝合金车架 + PU 轮", needsConfirmation: true },
     { key: "logo", label: "Logo 位置", value: "示例：踏板前端", needsConfirmation: true },
     { key: "size", label: "尺寸", value: "需用户提供（照片无法准确推断）", needsConfirmation: true },
