@@ -147,7 +147,7 @@ export function moveText(l: SetLayout | null | undefined): string {
   const amt = m.amount > 0.66 ? "strong" : m.amount > 0.33 ? "moderate" : "slight";
   const map: Record<SetMove["kind"], string> = {
     static: "Camera: locked off, no camera movement.",
-    handheld: "Camera: handheld phone held by a parent nearby, light but clearly visible hand shake with small drifts and re-framing as they follow the action, slight tilt; not stabilized, no gimbal smoothness; the camera never zooms or pushes in.",
+    handheld: "Camera: handheld phone held by a parent nearby, light but clearly visible hand shake with small drifts, slight tilt; not stabilized, no gimbal smoothness; the person filming stands in one place and never walks, so the camera stays at the same distance; it never zooms or pushes in.",
     push: `Camera: ${amt} slow push-in toward the subject.`,
     pull: `Camera: ${amt} slow pull-back away from the subject.`,
     orbitL: `Camera: ${amt} orbit to the left around the subject, keeping it centered.`,

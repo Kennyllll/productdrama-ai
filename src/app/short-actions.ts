@@ -146,6 +146,10 @@ function productText(projectId: string, checks = false): string {
     .join("\n");
 }
 
+/** 产品资料里没写有推杆：大人推车时生图 / 视频会照「常见三轮车」加一根推杆，得写明没有 */
+const noPushBar = (projectId: string) => !/推杆|推把|push (handle|bar)|parent handle/i.test(productText(projectId));
+const NO_PUSH_BAR = "The product has no parent push handle or push bar.";
+
 const hasPackaging = (projectId: string) => listAssets(projectId).some((a) => a.kind === "packaging_photo");
 function requirePackaging(projectId: string, templateId: string) {
   if (findTemplate(templateId).needsPackaging && !hasPackaging(projectId)) throw new Error("开箱视频要先在产品页上传真实包装照片，包装不让 AI 编");
@@ -1822,8 +1826,9 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     ]),
     // 产品朝向在下面 3D 摆位里写了，机位这段不重复
     s.layout ? layoutText(s.layout).replace(/\s*Product orientation \([^)]*\):[^.]*\./, "") : "",
-    s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt): ${blockingText(s.layout, rigOf(v), true)}` : "",
+    s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt; an action that takes the whole clip is shown at its first moment): ${blockingText(s.layout, rigOf(v), true)}` : "",
     s.layout?.bike && rigOf(v)?.footY !== undefined ? `Pedals: ${PEDAL_RULE}.` : "",
+    s.layout?.bike && noPushBar(v.projectId) ? NO_PUSH_BAR : "",
     castText(v, s),
     me ? sceneText(me.sc, me.ver, me.sh, s.layout ? itemSight(s.layout) : undefined) : "",
     me ? sceneVariation(v, s, me.sc.outdoor) : "",
@@ -1966,14 +1971,14 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   const sp = specialText(v, s);
   const riding = (s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct);
   const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `The ${PEDAL_RULE}.${riding ? ` ${PEDAL_MOTION}` : ""}\n` : "";
-  const steer = s.layout?.bike && rigOf(v) && !still ? `${STEER_RULE}\n` : "";
+  const steer = `${s.layout?.bike && rigOf(v) && !still ? `${STEER_RULE}\n` : ""}${s.layout?.bike && noPushBar(v.projectId) ? `${NO_PUSH_BAR} Nothing grows out of it.\n` : ""}`;
   // 骑向镜头时车越来越大、角度一直变，模型最容易画错结构：改成横着骑过画面
   const motion0 = dropGlare(s.motionPrompt.replace(/^English:\s*/i, ""));
   const motion = riding ? dropCameraMoves(motion0).replace(/\b(?:straight |directly )?(?:toward|towards|at|into) (?:the )?(?:camera|lens|viewer|parents|mom|dad|mommy|daddy|them)\b/gi, "slowly forward across the frame, front wheel first") : dropCameraMoves(motion0);
   const moving = !!s.layout?.move && s.layout.move.kind !== "static";
   const stay = still
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
-    : `The product keeps exactly the structure, parts, colors and proportions of the first frame in every frame: no part disappears, merges, bends or changes size. Printed text and the logo on the product keep exactly the same letters as in the first frame; when the camera moves closer they only get bigger and sharper, never turn into other letters.${(s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct) ? " The clip starts exactly from the first frame: the rider is already sitting on the seat; never show anyone lifting, lowering or placing them onto it, or them climbing on. The rider pedals slowly and stays at about the same distance from the camera; the product keeps the same size in frame and never rides toward or past the camera. It only ever moves forward, front wheel first, in the direction its front end points; it never rolls backward or slides sideways." : ""}\n`;
+    : `The product keeps exactly the structure, parts, colors and proportions of the first frame in every frame: no part disappears, merges, bends or changes size. Printed text and the logo on the product keep exactly the same letters as in the first frame and never turn into other letters.${(s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct) ? " The clip starts exactly from the first frame: the rider is already sitting on the seat; never show anyone lifting, lowering or placing them onto it, or them climbing on. The rider pedals slowly and stays at about the same distance from the camera; the product keeps the same size in frame and never rides toward or past the camera. It only ever moves forward, front wheel first, in the direction its front end points; it never rolls backward or slides sideways." : ""}\n`;
   return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}Keep the product's shape, colors and logo exactly as in the first frame. ${still ? "Same place and lighting as the first frame throughout; no people appear." : "Same people, wardrobe, room and lighting as the first frame throughout; no new people appear."} Looks like real phone footage a parent shot for TikTok: natural speed, no slow motion, no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces keep changing with what happens (talking, laughing, reacting); nobody holds the same smile or pose."}${still || s.hook?.selfie ? "" : " People never look straight into the lens; when they talk to the person filming, they look just beside the phone."} No text overlays.${au ? `\n${au}` : ""}`;
 }
 

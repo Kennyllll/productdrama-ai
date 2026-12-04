@@ -170,7 +170,10 @@ function bodyFacts(f: FigureSpec, l: SetLayout, rig: ProductRig | null | undefin
   const j = jointsOf(f, rig);
   const lift = figureDims(f.kind, f.h).ankle + 0.08;
   const up = [j.footL, j.footR].filter((q) => q[1] > lift).length;
-  const base = pose === "sit" ? "sitting on the ground" : pose === "crouch" ? "crouching" : "standing";
+  // 站着却把手伸到很低的地方（比如扶矮靠背）：写明弯腰，不然生图会让人站直、给车加一根推杆够手
+  const H = figureDims(f.kind, f.h).H;
+  const low = !!rig && !!l.bike && (["handL", "handR"] as const).some((k) => f.custom?.[k] && toThree(f, l, rig, j[k])[1] < 0.42 * H);
+  const base = pose === "sit" ? "sitting on the ground" : pose === "crouch" ? "crouching" : low ? "bent over at the waist with knees bent, reaching down" : "standing";
   const feet = pose === "sit" ? "" : up === 0 ? " with both feet on the ground" : up === 1 ? " with one foot lifted off the ground" : " with both feet off the ground";
   const hands = handContacts(f, l, rig);
   const g = hands.filter((h) => h === "grip").length;
