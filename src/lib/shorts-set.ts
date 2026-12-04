@@ -4,6 +4,8 @@ import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
 import { cleanFigures } from "@/lib/figures";
 import { parseOp, poseOf } from "@/lib/shorts-operator";
 import { productPts, project } from "@/lib/brain-camera";
+import { itemAt, wallBetween } from "@/lib/stage-rules";
+import type { SceneItem } from "@/lib/shorts-scenes";
 
 type V3 = [number, number, number];
 const box = (lo: V3, hi: V3, rgb: V3): SetProp => ({ lo, hi, rgb });
@@ -396,7 +398,7 @@ export function frameShot(l: SetLayout, minH = 0): Pick<SetLayout, "camPos" | "l
 
 /** 按分镜摆好人以后（还没保存过的镜头）：家长站着拍时，车和人都进画面，车离镜头至少 1.4 米、站着的大人至少 2 米；
  * 有人在离车远的地方（如坐在沙发上），机位换到车前面、隔着车拍过去，两边都拍得到 */
-export function fitPeople(l: SetLayout, len = 0.8): SetLayout {
+export function fitPeople(l: SetLayout, len = 0.8, items: SceneItem[] = []): SetLayout {
   const figs = (l.figures ?? []).filter((f) => !f.onProduct);
   if (!figs.length || l.camPos[2] < 1.2) return l;
   const [bx, by] = l.bike ?? [0, 0];
@@ -426,12 +428,24 @@ export function fitPeople(l: SetLayout, len = 0.8): SetLayout {
     ...figs.flatMap((f) => [[bx + f.dx, by + f.dy, 0.05], [bx + f.dx, by + f.dy, head(f)]] as [number, number, number][]),
     ...riders.map((f) => [bx, by, 0.75 * H(f)] as [number, number, number]),
   ];
+  // 谁也不挡谁：站在旁边的人和车、人和人在画面里左右要错开（骑车的人在车上不算）
+  const bodies: [number, number, number][] = [[bx, by, 0.3], ...figs.map((f) => [bx + f.dx, by + f.dy, 0.5 * H(f)] as [number, number, number])];
+  const apart = (cam: Pick<SetLayout, "camPos" | "lookAt" | "lens">) => {
+    const q = bodies.map((p) => project(cam, p));
+    for (let a = 0; a < q.length; a++) for (let b = a + 1; b < q.length; b++) if (q[a] && q[b] && Math.abs(q[a]![0] - q[b]![0]) < 0.22) return false;
+    return true;
+  };
+  for (const deg of [0, 20, -20, 40, -40, 60, -60])
   for (let d = 1.2; d <= 3.6; d += 0.05) {
-    const c = [t[0] + ux * d, t[1] + uy * d];
+    const a = (deg * Math.PI) / 180;
+    const [vx, vy] = [ux * Math.cos(a) - uy * Math.sin(a), ux * Math.sin(a) + uy * Math.cos(a)];
+    const c = [t[0] + vx * d, t[1] + vy * d];
     if (Math.hypot(c[0], c[1]) < 1.4 || !tall.every((f) => Math.hypot(f.dx - c[0], f.dy - c[1]) >= 2)) continue;
+    const at: [number, number] = [bx + c[0], by + c[1]];
+    if (items.length && (wallBetween(at, l.camPos[2], items) || itemAt(at, l.camPos[2], items))) continue;
     for (const z of [l.lookAt[2], 0.6, 0.8]) {
-      const cam = { camPos: [bx + c[0], by + c[1], l.camPos[2]] as [number, number, number], lookAt: [bx + t[0], by + t[1], z] as [number, number, number], lens: l.lens };
-      if (need.every((p) => {
+      const cam = { camPos: [at[0], at[1], l.camPos[2]] as [number, number, number], lookAt: [bx + t[0], by + t[1], z] as [number, number, number], lens: l.lens };
+      if (apart(cam) && need.every((p) => {
         const q = project(cam, p);
         return q !== null && Math.abs(q[0]) <= 0.92 && Math.abs(q[1]) <= 0.92;
       })) return { ...l, camPos: [rd(cam.camPos[0]), rd(cam.camPos[1]), l.camPos[2]], lookAt: [rd(cam.lookAt[0]), rd(cam.lookAt[1]), rd(z)], source: `${l.source ?? ""}，机位按人的位置拉开` };

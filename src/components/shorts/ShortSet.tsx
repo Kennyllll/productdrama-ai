@@ -36,6 +36,8 @@ export interface StageProps {
   backCam?: boolean;
   /** 场地和文字对不上（服务端算好） */
   sceneWarn?: string;
+  /** 没保存过的镜头：服务端已按固定顺序摆好（挪开的道具、说明） */
+  auto?: { moves: { id: string; x: number; y: number }[]; note: string };
 }
 import type { CastOption } from "@/lib/families";
 import { activeItems, type Scene, type SceneItem } from "@/lib/shorts-scenes";
@@ -345,6 +347,7 @@ export function ShortSet({
               productLen={st.productLen}
               noProduct={st.noProduct}
               fresh={st.fresh}
+              auto={st.auto}
               closeUp={st.closeUp}
               backCam={st.backCam}
               glbUrl={glbUrl}

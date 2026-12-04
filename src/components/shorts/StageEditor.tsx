@@ -111,12 +111,15 @@ export function StageEditor({
   productLen = 0.8,
   noProduct = false,
   fresh = false,
+  auto,
   closeUp = false,
   backCam = false,
 }: {
   /** 分镜写了「无产品」（比如结尾 Logo）：不查产品大小 */
   noProduct?: boolean;
   fresh?: boolean;
+  /** 服务端已一次摆好：打开时只套上挪开的道具，其余自动修都不跑（按钮还能手动点） */
+  auto?: { moves: { id: string; x: number; y: number }[]; note: string };
   closeUp?: boolean;
   /** 机位栏写了从后面 / 侧后方拍：不自动把车头转向镜头 */
   backCam?: boolean;
@@ -1091,6 +1094,14 @@ export function StageEditor({
   // 打开就查：旧摆位里人撞进产品 / 叠在一起，自动挪开（不保存，用户看一眼再点保存）；后台自动存构图时不动
   useEffect(() => {
     if (ro || locked || noProduct || !docRef.current.bike) return;
+    if (auto) {
+      if (auto.moves.length) commit((x) => ({ ...x, items: x.items.map((i) => {
+        const p = auto.moves.find((q) => q.id === i.id);
+        return p ? { ...i, x: p.x, y: p.y } : i;
+      }) }));
+      if (auto.note) setNote(`${auto.note}${auto.moves.length ? "；道具挪动保存时会存成场地新版本，别的镜头不受影响" : ""}`);
+      return;
+    }
     if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length || needsHolder(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG) || needsPusher(docRef.current).length || needsGripper(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG).length) commit((x) => x);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shotCode, locked, ro]);
@@ -1099,7 +1110,7 @@ export function StageEditor({
   const nearKey = problems.map((p) => p.near).filter(Boolean).join(",");
   useEffect(() => {
     const d = docRef.current;
-    if (!nearKey || ro || locked || !d.bike) return;
+    if (!nearKey || ro || locked || !d.bike || auto) return;
     const r = awayFromCam(d.figures, [camNow.camPos[0] - d.bike[0], camNow.camPos[1] - d.bike[1]], nearKey.split(","), d.bikeYaw, productLen);
     if (!r.moved.length) return;
     commit((x) => ({ ...x, figures: r.figures }));
@@ -1148,7 +1159,7 @@ export function StageEditor({
   // 道具挡在镜头最前面：打开就自动把机位绕开（不保存，用户看一眼再点保存）
   const propHit = problems.some((p) => p.msg.includes("挡在画面最前面"));
   useEffect(() => {
-    if (!propHit || ro || locked) return;
+    if (!propHit || ro || locked || auto) return;
     const moved = shoveProps();
     if (moved) return setNote((n) => [n, moved].filter(Boolean).join("；"));
     const d = dodgeProps({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
@@ -1160,7 +1171,7 @@ export function StageEditor({
   // 要看脸的人头被裁掉：打开就自动拉远 / 换短焦段（不保存，用户看一眼再点保存）
   const headCut = problems.some((p) => p.heads);
   useEffect(() => {
-    if (!headCut || ro || locked) return;
+    if (!headCut || ro || locked || auto) return;
     const d = fitHeads({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
     if (!d) return;
     onBrainCam?.(d.cam);
@@ -1169,7 +1180,7 @@ export function StageEditor({
   }, [headCut, shotCode]);
   // 骑车的人写了表情、镜头却在车后面只拍到后背：打开就把车头转向镜头（不保存，用户看一眼再点保存）
   useEffect(() => {
-    if (ro || locked || !doc.bike) return;
+    if (ro || locked || !doc.bike || auto) return;
     const at = { ...layout, bike: doc.bike, bikeYaw: doc.bikeYaw, camPos: camNow.camPos, lookAt: camNow.lookAt };
     const fx = faceFix(productView(at), backCam, doc.figures);
     if (fx === "side") {
@@ -1184,7 +1195,7 @@ export function StageEditor({
   }, [shotCode, locked]);
   // 没保存过的镜头：产品太小先免费自动放大（不保存，用户看一眼再点保存）
   useEffect(() => {
-    if (!fresh || ro || locked || noProduct) return;
+    if (!fresh || ro || locked || noProduct || auto) return;
     if (problems.some((p) => p.small)) autoFit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shotCode]);

@@ -9,7 +9,9 @@ import { getRig } from "@/lib/product-rig-repo";
 import { findLocalProject } from "@/lib/repo";
 import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
 import { videoTheme } from "@/lib/shorts";
-import { autoLayout, BACK_CAM, fitPeople } from "@/lib/shorts-set";
+import { autoLayout, BACK_CAM } from "@/lib/shorts-set";
+import { autoStage } from "@/lib/auto-stage";
+import { KB002_RIG } from "@/lib/figures";
 import { castLayout, fillActions, seatsOf } from "@/lib/auto-cast";
 import { basisOf, shotChecks } from "@/lib/shorts-sync";
 import { activeItems, findTheme, type SceneItem } from "@/lib/shorts-scenes";
@@ -80,11 +82,16 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
     // 没摆过、或摆过但一个人都没有（分镜写了人）：按分镜文字摆人
     if (!s.layout?.figures?.length) {
       const c = castLayout(stage[s.id].layout, nameRoles(`${s.camera} ${s.description}`, stage[s.id].members ?? []), stage[s.id].members ?? [], stage[s.id].productLen, seatsOf(sceneItems[s.id]));
-      // 没保存过的镜头：按摆好的人把机位拉开（存过的机位不动）
-      stage[s.id].layout = s.layout ? c : fitPeople(c, stage[s.id].productLen);
+      stage[s.id].layout = c;
     }
     // 人偶「动作」栏空着就按分镜填好（没确认构图的镜头）
     if (s.stage === "draft") stage[s.id].layout = fillActions(stage[s.id].layout, s.description, stage[s.id].members ?? []);
+    // 没保存过的镜头：平台按固定顺序一次摆好（人 → 机位 → 拍头 → 挪道具），3D 页打开时直接用，不再各自改
+    if (!s.layout && s.stage === "draft" && !carIds.has(s.id)) {
+      const a = autoStage(stage[s.id].layout, { rig: (base ? getRig(base.id) : null) ?? KB002_RIG, items: sceneItems[s.id], members: stage[s.id].members ?? [], len: stage[s.id].productLen ?? 0.8, close: Boolean(stage[s.id].closeUp), backCam: Boolean(stage[s.id].backCam), noProduct: Boolean(stage[s.id].noProduct) });
+      stage[s.id].layout = a.layout;
+      stage[s.id].auto = { moves: a.moves, note: a.notes.join("；") };
+    }
     // 3D 地图截构图用的是 shots 里的布局：和编辑器用同一份（按分镜摆好的人），不然自动截出来的构图里没有人
     const cast = stage[s.id].layout;
     if (!s.layout) shots[i].original = cast;
