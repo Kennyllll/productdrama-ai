@@ -61,8 +61,8 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
-import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, SCENE_LAYOUT_TXT, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, T_BAR_RE, handlebarSource, handlebarRefText } from "@/lib/shorts-set";
-import { findTheme, sceneText } from "@/lib/shorts-scenes";
+import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, T_BAR_RE, handlebarSource, handlebarRefText } from "@/lib/shorts-set";
+import { findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
 import type { Scene } from "@/lib/shorts-scenes";
@@ -1352,12 +1352,13 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
   const place = cands.find((x) => me && sceneId(x) === me.sc.id && (shotScene(v, x)?.sh.theme ?? "") === me.sh.theme);
   const people = cands.find((x) => famOf(x) === famOf(s));
   // 定好的场地照片：前面没有同一场地的镜头，或者那一镜朝另一边拍（背景对不上），都发它管背景
+  const refV = me ? sceneRefVersion(me.sc, me.ver) : null;
   const sceneRef = () => {
-    if (!me?.ver.refJobId) return;
+    if (!refV?.refJobId) return;
     out.push({
-      text: sceneRefText(me.ver.refCam, s.layout),
+      text: sceneRefText(refV.refCam, s.layout),
       file: async () => {
-        const j = getJob(me.ver.refJobId!);
+        const j = getJob(refV.refJobId!);
         const f = j && jobFilePath(j);
         return f && fs.existsSync(f) ? f : null;
       },
@@ -1920,7 +1921,7 @@ function sceneComp(v: ShortVideo, s: ShortShot): string | null {
 
 function scenePromptOf(me: NonNullable<ReturnType<typeof shotScene>>, withLayout = false): string {
   return [
-    withLayout ? SCENE_LAYOUT_TXT : "",
+    withLayout ? sceneLayoutTxt(me.sc.outdoor) : "",
     me.sc.outdoor
       ? "Vertical 9:16 ordinary smartphone photo of this empty outdoor place, taken at adult eye level, natural everyday daylight, real lived-in neighborhood, not a showroom or 3D render."
       : "Vertical 9:16 ordinary smartphone photo of an empty room, taken at adult eye level from the open side of the room, everyday indoor light, lived-in but tidy, real home, not a showroom or 3D render.",
@@ -2030,7 +2031,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   }
   // 场地还没定场地照片：每镜背景会各画各的，先定一张（所有产品共用这个场地）
   const place = kind === "frame" ? shotScene(v, s) : null;
-  if (place && !place.ver.refJobId) {
+  if (place && !sceneRefVersion(place.sc, place.ver)) {
     quote.sceneRef = place.sc.name;
     quote.blocked.push(`「${place.sc.name}」还没定场地照片：不定的话每一镜的背景会画得不一样。先点下面的按钮定一张`);
   }

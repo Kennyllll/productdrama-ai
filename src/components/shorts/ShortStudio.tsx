@@ -1831,7 +1831,7 @@ export function ShortStudio({
                 {(() => {
                   const r = running[s.id];
                   if (!r) return null;
-                  const name = r.kind === "video" ? "视频" : "首帧";
+                  const name = kindName(r.kind);
                   if (r.error)
                     return (
                       <div className="mt-3 rounded-lg border border-rose-400/50 bg-rose-500/10 p-3 text-sm text-rose-100">
@@ -1855,7 +1855,9 @@ export function ShortStudio({
                     r.step === "prep"
                       ? r.kind === "video"
                         ? "第 1 步：上传首帧"
-                        : "第 1 步：按机位渲染产品角度图、上传参考图（免费，约 1–2 分钟）"
+                        : r.kind === "scene"
+                          ? "第 1 步：渲染 3D 场地图、上传（免费）"
+                          : "第 1 步：按机位渲染产品角度图、上传参考图（免费，约 1–2 分钟）"
                       : lj?.status === "submitting"
                         ? `第 2 步：提交给 ${model}`
                         : `第 2 步：${model} 生成中`;
@@ -2490,7 +2492,7 @@ export function ShortStudio({
 
       <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
         {Object.entries(running).filter(([id]) => shots.some((x) => x.id === id)).map(([id, r]) => {
-          const label = `#${shots.findIndex((x) => x.id === id) + 1} ${r.kind === "video" ? "视频" : "首帧"}`;
+          const label = `#${shots.findIndex((x) => x.id === id) + 1} ${kindName(r.kind)}`;
           return (
             <button
               key={id}
@@ -2515,7 +2517,7 @@ export function ShortStudio({
               }}
             >
               #{shots.findIndex((x) => x.id === done.shotId) + 1}{" "}
-              {done.kind === "video" ? "视频" : "首帧"}好了 · 去检查
+              {kindName(done.kind)}好了 · 去检查
             </button>
             <button onClick={() => setDone(null)} aria-label="关闭">
               ×

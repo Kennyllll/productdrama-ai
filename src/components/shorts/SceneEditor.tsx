@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { aiSceneAction, createSceneAction, saveSceneVersionAction, sceneConflictsAction, setShotSceneAction } from "@/app/scene-actions";
 import { quoteJobAction, runJobAction } from "@/app/short-actions";
 import type { Quote } from "@/lib/shorts";
-import { findItemType, ITEM_TYPES, newItem, sceneBounds, THEMES, type Scene, type SceneItem, type ShotScene } from "@/lib/shorts-scenes";
+import { findItemType, ITEM_TYPES, newItem, sceneBounds, sceneRefVersion, THEMES, type Scene, type SceneItem, type ShotScene } from "@/lib/shorts-scenes";
 
 export interface ShotBinding {
   code: string;
@@ -27,6 +27,7 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
   const [pending, start] = useTransition();
   const sc = scenes.find((s) => s.id === shot.scene.id) ?? scenes[0];
   const ver = sc.versions.find((v) => v.v === shot.scene.v) ?? sc.versions[sc.versions.length - 1];
+  const refV = sceneRefVersion(sc, ver);
   const latestV = sc.versions[sc.versions.length - 1].v;
   const [family, setFamily] = useState(shot.family);
   const [special, setSpecial] = useState(shot.special);
@@ -106,7 +107,7 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
       {/* 共用场景库：看照片选场地（所有产品共用），没定场地照片的标出来 */}
       <div className="flex gap-2 overflow-x-auto pb-1">
         {scenes.map((x) => {
-          const ref = x.versions[x.versions.length - 1].refJobId;
+          const ref = x.versions.some((y) => y.refJobId);
           return (
             <button
               key={x.id}
@@ -160,19 +161,19 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
         </button>
       </label>
       <p className="text-xs text-neutral-500">
-        家庭：同一家庭沿用演员和服装；换成另一个家庭时，旧演员的画面不当参考，只保持同一个产品。回到用过的场地会参考该场地最后一个已采用镜头；全新场地{ver.refJobId ? "用它的空场景参考图" : "只靠描述和 3D 模型（可选生成 $0.10 空场景参考图）"}。
+        家庭：同一家庭沿用演员和服装；换成另一个家庭时，旧演员的画面不当参考，只保持同一个产品。回到用过的场地会参考该场地最后一个已采用镜头；全新场地{refV ? "用它的空场景参考图" : "只靠描述和 3D 模型（可选生成 $0.10 空场景参考图）"}。
       </p>
 
       <div className="flex flex-wrap items-start gap-3 border-t border-white/10 pt-3">
-        {ver.refJobId ? (
+        {refV ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={`/api/shorts/${ver.refJobId}`} alt="空场景参考图" className="h-40 rounded border border-white/10" />
+          <img src={`/api/shorts/${refV.refJobId}`} alt="空场景参考图" className="h-40 rounded border border-white/10" />
         ) : null}
         <div className="flex-1 space-y-1">
           <b className="text-white">空场景参考图</b>
           <p className="text-xs text-neutral-400">
-            {ver.refJobId
-              ? `已有${ver.refFromV ? `（来自 v${ver.refFromV}，模型改过之后可能对不上）` : `（v${ver.v}）`}：这个场地还没有已采用镜头时，首帧用它锁住装修风格。`
+            {refV
+              ? `已有${refV.v !== ver.v ? `（来自 v${refV.v}，只挪了道具的版本共用这张）` : ver.refFromV ? `（来自 v${ver.refFromV}，模型改过之后可能对不上）` : `（v${ver.v}）`}：这个场地还没有已采用镜头时，首帧用它锁住装修风格。`
               : "可选：按场地模型、描述和主题生成一张没人的房间照片，第一镜就锁住装修风格。不生成就只靠描述和 3D 模型。"}
           </p>
           {!q ? (

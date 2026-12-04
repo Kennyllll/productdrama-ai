@@ -539,5 +539,7 @@ export function sceneRefText(ref: CamDir | null | undefined, cam: CamDir | null 
   return d <= 60 ? SCENE_REF_SAME : SCENE_REF_OTHER;
 }
 
-export const SCENE_LAYOUT_TXT =
-  "Image 1 is a rough 3D blocking of this same place seen from this photo's camera: keep its viewpoint and exactly its left-right arrangement of the house, garage door, driveway, lawns, trees and furniture; turn the simple shapes into real ones (a green ball on a trunk is an ordinary leafy tree, a box is a house or furniture). Leave out the mannequins and the small product in it completely.";
+export const sceneLayoutTxt = (outdoor: boolean) =>
+  outdoor
+    ? "Image 1 is a rough 3D blocking of this same place seen from this photo's camera: keep its viewpoint and exactly its left-right arrangement of the house, garage door, driveway, lawns, trees and furniture; turn the simple shapes into real ones (a green ball on a trunk is an ordinary leafy tree, a box is a house or furniture). Leave out the mannequins and the small product in it completely."
+    : "Image 1 is a rough 3D blocking of this same room seen from this photo's camera: keep its viewpoint and exactly its left-right arrangement of the walls, window, door and furniture; turn the simple shapes into real ones (a box is a piece of furniture). Leave out the mannequins and the small product in it completely.";

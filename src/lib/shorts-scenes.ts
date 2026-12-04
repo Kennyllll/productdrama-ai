@@ -362,3 +362,10 @@ export function presetScenes(): { name: string; description: string; outdoor: bo
     },
   ];
 }
+
+/** 这个版本用哪张场地照片：自己有就用自己的；没有就用最近一个有照片的版本（版本之间只挪了道具，房间是同一个） */
+export function sceneRefVersion(sc: Pick<Scene, "versions">, ver: Pick<SceneVersion, "v" | "refJobId">): SceneVersion | null {
+  if (ver.refJobId) return sc.versions.find((x) => x.v === ver.v) ?? null;
+  const has = sc.versions.filter((x) => x.refJobId);
+  return has.sort((a, b) => Math.abs(a.v - ver.v) - Math.abs(b.v - ver.v) || a.v - b.v)[0] ?? null;
+}
