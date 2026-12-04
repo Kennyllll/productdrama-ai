@@ -1166,7 +1166,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
 }
 
 const FRAME_STYLE: Record<string, string> = {
-  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions, not beaming at the camera. Flat everyday daylight (no sunbeams, glowing windows or golden rim light), muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
+  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions, not beaming at the camera. Flat everyday daylight, no sunbeams or golden rim light, muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
   cinematic: "Vertical 9:16 cinematic film still, shot on cinema camera, motivated lighting, shallow depth of field, fine film grain. Photorealistic.",
 };
 
@@ -1423,6 +1423,9 @@ function castPortraits(v: ShortVideo, s: ShortShot): RefPart[] {
 const FRAME_PROMPT_LIMIT = 4900;
 /** Sunburst 用：删掉或缩短别处已经写过的句子（意思不变） */
 const SUNBURST_SQUEEZE: [RegExp, string][] = [
+  [/ Casual phone snapshot: [^.]*\./, ""],
+  [/ This photo shows the product's ([^:]*): copy only its parts, colors and logo, never which way it faces\./, " It shows the $1: parts only, never its facing."],
+  [/is a real close-up of the product \([^)]*\): /, "is a real close-up of the product: "],
   [new RegExp(NO_EXTRA.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "Add nothing not in its real photos (no extra push handle, badges, emblems, reflectors, lights, stickers or text); plain surfaces stay plain."],
   [/ \(where the stem meets the crossbar, the crossbar's angle\)/, ""],
   [
