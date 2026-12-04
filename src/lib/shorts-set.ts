@@ -3,6 +3,7 @@
 import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
 import { cleanFigures } from "@/lib/figures";
 import { parseOp, poseOf } from "@/lib/shorts-operator";
+import { productPts, project } from "@/lib/brain-camera";
 
 type V3 = [number, number, number];
 const box = (lo: V3, hi: V3, rgb: V3): SetProp => ({ lo, hi, rgb });
@@ -395,7 +396,7 @@ export function frameShot(l: SetLayout, minH = 0): Pick<SetLayout, "camPos" | "l
 
 /** 按分镜摆好人以后（还没保存过的镜头）：家长站着拍时，车和人都进画面，车离镜头至少 1.4 米、站着的大人至少 2 米；
  * 有人在离车远的地方（如坐在沙发上），机位换到车前面、隔着车拍过去，两边都拍得到 */
-export function fitPeople(l: SetLayout): SetLayout {
+export function fitPeople(l: SetLayout, len = 0.8): SetLayout {
   const figs = (l.figures ?? []).filter((f) => !f.onProduct);
   if (!figs.length || l.camPos[2] < 1.2) return l;
   const [bx, by] = l.bike ?? [0, 0];
@@ -416,15 +417,25 @@ export function fitPeople(l: SetLayout): SetLayout {
   const ys = pts.map((p) => p[1]);
   const t = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
   const tall = figs.filter((f) => f.kind === "adult" && f.pose !== "crouch" && f.pose !== "sit");
-  const hTan = (18 / l.lens) * 0.8;
+  // 要进画面的点：产品外框 8 个角，每个人的脚和头（坐着 / 蹲着头低一些）
+  const H = (f: (typeof figs)[number]) => f.h ?? (f.kind === "adult" ? 1.7 : 1);
+  const head = (f: (typeof figs)[number]) => (f.pose === "sit" ? 0.55 : f.pose === "crouch" ? 0.6 : 0.92) * H(f);
+  const riders = (l.figures ?? []).filter((f) => f.onProduct);
+  const need = [
+    ...productPts({ bike: [bx, by], bikeYaw: l.bikeYaw ?? 0, len, h: 0.6, items: [], people: [] }),
+    ...figs.flatMap((f) => [[bx + f.dx, by + f.dy, 0.05], [bx + f.dx, by + f.dy, head(f)]] as [number, number, number][]),
+    ...riders.map((f) => [bx, by, 0.75 * H(f)] as [number, number, number]),
+  ];
   for (let d = 1.2; d <= 3.6; d += 0.05) {
     const c = [t[0] + ux * d, t[1] + uy * d];
-    const ok = pts.every(([px, py]) => {
-      const fwd = -(px - c[0]) * ux - (py - c[1]) * uy;
-      const lat = -(px - c[0]) * uy + (py - c[1]) * ux;
-      return fwd > 0.6 && Math.abs(lat) <= fwd * hTan;
-    }) && Math.hypot(c[0], c[1]) >= 1.4 && tall.every((f) => Math.hypot(f.dx - c[0], f.dy - c[1]) >= 2);
-    if (ok) return { ...l, camPos: [rd(bx + c[0]), rd(by + c[1]), l.camPos[2]], lookAt: [rd(bx + t[0]), rd(by + t[1]), l.lookAt[2]], source: `${l.source ?? ""}，机位按人的位置拉开` };
+    if (Math.hypot(c[0], c[1]) < 1.4 || !tall.every((f) => Math.hypot(f.dx - c[0], f.dy - c[1]) >= 2)) continue;
+    for (const z of [l.lookAt[2], 0.6, 0.8]) {
+      const cam = { camPos: [bx + c[0], by + c[1], l.camPos[2]] as [number, number, number], lookAt: [bx + t[0], by + t[1], z] as [number, number, number], lens: l.lens };
+      if (need.every((p) => {
+        const q = project(cam, p);
+        return q !== null && Math.abs(q[0]) <= 0.92 && Math.abs(q[1]) <= 0.92;
+      })) return { ...l, camPos: [rd(cam.camPos[0]), rd(cam.camPos[1]), l.camPos[2]], lookAt: [rd(cam.lookAt[0]), rd(cam.lookAt[1]), rd(z)], source: `${l.source ?? ""}，机位按人的位置拉开` };
+    }
   }
   return l;
 }
@@ -433,7 +444,7 @@ export function autoLayout(shot: { camera: string; description: string; operator
   const t = `${shot.camera} ${shot.description}`;
   // 没写高低机位就按拍摄者姿势的手机高度（站着 1.5 米、蹲着 0.75 米……），和机位检查一致
   const op = parseOp(shot.operator);
-  const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 35] : has(t, /全景|远景|wide|establish/) ? [2.6, 24] : [2.4, 44];
+  const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 50] : has(t, /全景|远景|wide|establish/) ? [2.7, 35] : [2.4, 44];
   // 高低机位也只认机位栏（画面里「Emily 蹲在旁边」是人的动作，不是机位）
   const c = shot.camera;
   const camH = has(c, /低机位|低角度|地面|low angle|floor|蹲拍|蹲着拍/) ? 0.5 : has(c, /俯|top|high angle|overhead/) ? 2 : !op.custom ? poseOf(op.pose).camH : has(t, /pov|主观/) ? 1.4 : 1.1;

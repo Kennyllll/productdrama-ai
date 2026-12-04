@@ -148,21 +148,57 @@ export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; sm
     else if (d < Math.min(1.2, 0.7 * sl) && seen)
       out.push({ msg: `${p.name} 离镜头太近，在画面前面显得很大`, ask: `${p.name} 离镜头太近：把 ${p.name} 挪到产品旁边或后面；产品和机位保持原样`, near: p.id ?? p.name });
   }
-  // 地上的道具（玩具、礼物盒）离镜头比产品近得多、又在画面里：挡在最前面
-  for (const i of s.items) {
-    if (isStructure(i) || i.h <= 0.06 || i.z > 1.2) continue;
+  for (const i of blockers(c, s)) {
+    const name = itemLabel(i, s.items);
+    out.push({ msg: `${name}离镜头太近，挡在画面最前面`, ask: `${name}挡在镜头前面：换个角度或把机位挪开，让${name}不在画面最前面；产品保持原样` });
+  }
+  return out;
+}
+
+/** 地上的道具（玩具、礼物盒）离镜头比产品近得多、又在画面里：挡在最前面 */
+function blockers(c: Cam, s: CamScene): SceneItem[] {
+  if (!s.bike) return [];
+  const sl = Math.hypot(s.bike[0] - c.camPos[0], s.bike[1] - c.camPos[1]) || 1;
+  return s.items.filter((i) => {
+    if (isStructure(i) || i.h <= 0.06 || i.z > 1.2) return false;
     const d = Math.hypot(i.x - c.camPos[0], i.y - c.camPos[1]);
     const pts: P3[] = [[i.x, i.y, i.z + i.h / 2], ...[-1, 1].flatMap((u) => [-1, 1].map((v): P3 => [i.x + (u * i.w) / 2, i.y + (v * i.d) / 2, i.z + i.h]))];
     const seen = pts.some((p) => {
       const q = project(c, p);
       return q !== null && Math.abs(q[0]) <= 1 && Math.abs(q[1]) <= 1;
     });
-    if (seen && d < Math.min(1.2, 0.7 * sl)) {
-      const name = itemLabel(i, s.items);
-      out.push({ msg: `${name}离镜头太近，挡在画面最前面`, ask: `${name}挡在镜头前面：换个角度或把机位挪开，让${name}不在画面最前面；产品保持原样` });
+    return seen && d < Math.min(1.2, 0.7 * sl);
+  });
+}
+
+/** 道具挡在镜头最前面：机位不动，把道具往旁边挪到画面外（不出墙、不碰产品和人）；挪不开返回 null */
+export function moveProps(c: Cam, s: CamScene): { moves: { id: string; x: number; y: number }[]; note: string } | null {
+  const hits = blockers(c, s);
+  if (!hits.length || !s.bike) return null;
+  const fl = Math.hypot(c.lookAt[0] - c.camPos[0], c.lookAt[1] - c.camPos[1]) || 1;
+  const side = [(c.lookAt[1] - c.camPos[1]) / fl, -(c.lookAt[0] - c.camPos[0]) / fl];
+  let items = s.items;
+  const moves: { id: string; x: number; y: number }[] = [];
+  const free = (p: [number, number], i: SceneItem) =>
+    Math.hypot(p[0] - s.bike![0], p[1] - s.bike![1]) >= s.len / 2 + Math.max(i.w, i.d) / 2 + 0.3 && s.people.every((q) => Math.hypot(p[0] - q.x, p[1] - q.y) >= 0.5);
+  for (const i of hits) {
+    const lat = (i.x - c.camPos[0]) * side[0] + (i.y - c.camPos[1]) * side[1];
+    let next: SceneItem[] | null = null;
+    for (const sg of lat >= 0 ? [1, -1] : [-1, 1]) {
+      for (let k = 0.3; k <= 3 && !next; k = r2(k + 0.1)) {
+        const p: [number, number] = [r2(i.x + side[0] * k * sg), r2(i.y + side[1] * k * sg)];
+        const cand = items.map((x) => (x.id === i.id ? { ...x, x: p[0], y: p[1] } : x));
+        if (wallBetween(p, 0.1, cand)) break;
+        if (free(p, i) && !blockers(c, { ...s, items: cand }).some((b) => b.id === i.id)) next = cand;
+      }
+      if (next) break;
     }
+    if (!next) return null;
+    items = next;
+    const m = items.find((x) => x.id === i.id)!;
+    moves.push({ id: i.id, x: m.x, y: m.y });
   }
-  return out;
+  return { moves, note: `${[...new Set(hits.map((i) => itemLabel(i, s.items)))].join("、")}挡在镜头前面，已挪到画面外（机位不动）` };
 }
 
 /** 产品在竖屏里占多大（竖向 0–2 = 全高；横向按 9:16 折算），在相机后面返回 null */

@@ -81,7 +81,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
     if (!s.layout?.figures?.length) {
       const c = castLayout(stage[s.id].layout, nameRoles(`${s.camera} ${s.description}`, stage[s.id].members ?? []), stage[s.id].members ?? [], stage[s.id].productLen, seatsOf(sceneItems[s.id]));
       // 没保存过的镜头：按摆好的人把机位拉开（存过的机位不动）
-      stage[s.id].layout = s.layout ? c : fitPeople(c);
+      stage[s.id].layout = s.layout ? c : fitPeople(c, stage[s.id].productLen);
     }
     // 人偶「动作」栏空着就按分镜填好（没确认构图的镜头）
     if (s.stage === "draft") stage[s.id].layout = fillActions(stage[s.id].layout, s.description, stage[s.id].members ?? []);

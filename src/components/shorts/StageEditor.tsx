@@ -12,7 +12,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { saveProductRigAction, saveSceneVersionAction, sceneConflictsAction } from "@/app/scene-actions";
 import { saveShortLayoutAction } from "@/app/short-actions";
-import { camProblems, checkCam, fitProduct, fitHeads, dodgeProps } from "@/lib/brain-camera";
+import { camProblems, checkCam, fitProduct, fitHeads, dodgeProps, moveProps } from "@/lib/brain-camera";
 import { awayFromCam, clearOfProduct } from "@/lib/auto-cast";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
@@ -1120,7 +1120,19 @@ export function StageEditor({
     setBrainMsg(`平台已自动放大产品（免费）：${r.note}。还没保存，不满意点「撤销」`);
     if (brainBox.current) brainBox.current.open = true;
   };
+  /** 道具挡镜头：先把道具挪开（机位不动），挪不开再转机位 */
+  const shoveProps = () => {
+    const m = locked ? null : moveProps({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
+    if (!m) return null;
+    commit((x) => ({ ...x, items: x.items.map((i) => {
+      const p = m.moves.find((q) => q.id === i.id);
+      return p ? { ...i, x: p.x, y: p.y } : i;
+    }) }));
+    return `${m.note}；保存时会存成场地新版本，别的镜头不受影响`;
+  };
   const autoFix = () => {
+    const moved = shoveProps();
+    if (moved) return setBrainMsg(`平台已自动修好（免费）：${moved}。还没保存，不满意点「撤销」`);
     const d = dodgeProps({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
     if (d) {
       onBrainCam?.(d.cam);
@@ -1137,6 +1149,8 @@ export function StageEditor({
   const propHit = problems.some((p) => p.msg.includes("挡在画面最前面"));
   useEffect(() => {
     if (!propHit || ro || locked) return;
+    const moved = shoveProps();
+    if (moved) return setNote((n) => [n, moved].filter(Boolean).join("；"));
     const d = dodgeProps({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
     if (!d) return;
     onBrainCam?.(d.cam);
