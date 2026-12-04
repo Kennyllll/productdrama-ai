@@ -105,3 +105,11 @@ test("没设拍摄者：按分镜推断谁拍", () => {
   assert.equal(filmerId({ filmer: "none" }, { description: "Kai骑车" }, ms), undefined);
   assert.equal(filmerId({}, { description: "Kai骑车", hook: { selfie: true } }, ms), undefined);
 });
+
+test("nameRoles：只写爸爸妈妈时换成家人名字，已写名字和「Leo 的爸爸」不动", async () => {
+  const { nameRoles } = await import("@/lib/families");
+  const ms = [{ name: "Ryan", role: "dad" as const }, { name: "Emily", role: "mom" as const }, { name: "Leo", role: "son" as const }];
+  assert.equal(nameRoles("爸爸扶着靠背，妈妈 Emily 在看", ms), "Ryan扶着靠背，妈妈 Emily 在看");
+  assert.equal(nameRoles("Leo的爸爸在旁边", ms), "Leo的爸爸在旁边");
+  assert.equal(nameRoles("爸爸Ryan推车", ms), "爸爸Ryan推车");
+});

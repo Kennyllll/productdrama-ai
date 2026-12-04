@@ -104,7 +104,7 @@ import { auditJobEnd, auditStage, auditSubmit, gateOverLimit, recordExport, tras
 import { getRig } from "@/lib/product-rig-repo";
 import { castOf, getFamily, portraitPath } from "@/lib/families-repo";
 import { familyWord, leftovers, mapCast, swapText, type Swap, type TemplateCastMember } from "@/lib/template-retarget";
-import { memberKind, memberText, filmerId, portraitFor, type FamilyMember } from "@/lib/families";
+import { memberKind, memberText, filmerId, nameRoles, portraitFor, type FamilyMember } from "@/lib/families";
 import { fillActions } from "@/lib/auto-cast";
 import { fitFigureActions, promptConflicts } from "@/lib/shorts-conflicts";
 
@@ -934,7 +934,15 @@ function zhPrompts(s: ShortShot): { framePrompt: string; motionPrompt: string } 
   return { framePrompt: frame.slice(0, 2000), motionPrompt: (s.motionPrompt.trim() && !s.motionPrompt.includes(s.description) ? s.motionPrompt : s.description).slice(0, 1000) };
 }
 
-async function ensureEnglish(texts: string[]): Promise<string[]> {
+const billOf = (v: ShortVideo, what: string) => ({ projectId: v.projectId, shotCode: v.title, what });
+
+/** 写创意 / 分镜时能用的场地（场景库）：AI 只能从里面挑 */
+function placeList(v: ShortVideo) {
+  const scenes = ensureScenes(v.projectId, listShortVideos(v.projectId));
+  return { scenes, text: scenes.map((x) => `${x.name}（${x.outdoor ? "户外" : "室内"}，${x.description}）`).join("；") };
+}
+
+async function ensureEnglish(texts: string[], bill?: { projectId: string; shotCode?: string; what: string }): Promise<string[]> {
   const idx = texts.map((t, i) => (CJK.test(t) ? i : -1)).filter((i) => i >= 0);
   if (!idx.length) return texts;
   const { data } = await chatJson({
@@ -943,6 +951,7 @@ async function ensureEnglish(texts: string[]): Promise<string[]> {
     maxTokens: 2000,
     thinking: false,
     timeoutMs: 120_000,
+    bill: bill && { ...bill, what: "字幕翻成英文" },
   });
   const out = (data as { captions?: unknown[] })?.captions;
   const next = [...texts];
@@ -966,8 +975,9 @@ export async function aiConceptsAction(videoId: string): Promise<Result<StudioSt
     const { system, user } = shortConceptPrompt(t, productText(v.projectId), v.brief, others, {
       cast: fam ? `${fam.name}：${fam.members.map((m) => `${m.name}（${m.role}）`).join("、")}` : undefined,
       holiday: th.theme === "custom" ? th.themeText || "自定义节日" : findTheme(th.theme).label,
+      places: placeList(v).text,
     });
-    const { data } = await chatJson({ system, user, maxTokens: 8000, thinking: false, timeoutMs: 180_000 });
+    const { data } = await chatJson({ system, user, maxTokens: 8000, thinking: false, timeoutMs: 180_000, bill: billOf(v, "写创意") });
     const list = (data as { concepts?: Partial<ShortConcept>[] })?.concepts;
     if (!Array.isArray(list) || !list.length) throw new AiError("AI 没有返回创意，请重试");
     v.concepts = list.slice(0, 5).map((c) => ({
@@ -980,7 +990,7 @@ export async function aiConceptsAction(videoId: string): Promise<Result<StudioSt
       people: str(c.people, 400),
       why: str(c.why, 300),
     }));
-    const caps = await ensureEnglish(v.concepts.flatMap((c) => [c.hookCaption, c.ctaCaption]));
+    const caps = await ensureEnglish(v.concepts.flatMap((c) => [c.hookCaption, c.ctaCaption]), billOf(v, ""));
     v.concepts.forEach((c, i) => {
       c.hookCaption = caps[i * 2];
       c.ctaCaption = caps[i * 2 + 1];
@@ -1005,17 +1015,26 @@ export async function aiShotsAction(videoId: string): Promise<Result<StudioState
     const t = findTemplate(v.templateId);
     const fam = castOf(v.families, 1);
     const cast = fam ? `${fam.name}：${fam.members.map((m) => `${m.name}（${m.role}）`).join("、")}` : "";
-    const { system, user } = shortShotsPrompt(t, productText(v.projectId), c, v.resolution, t.look, cast);
-    const { data } = await chatJson({ system, user, maxTokens: 12_000, thinking: false, timeoutMs: 240_000 });
+    const places = placeList(v);
+    const { system, user } = shortShotsPrompt(t, productText(v.projectId), c, v.resolution, t.look, cast, places.text);
+    const { data } = await chatJson({ system, user, maxTokens: 12_000, thinking: false, timeoutMs: 240_000, bill: billOf(v, "写分镜") });
     const list = (data as { shots?: Partial<ShortShot>[] })?.shots;
     if (!Array.isArray(list) || !list.length) throw new AiError("AI 没有返回分镜，请重试");
     v.shots = list.slice(0, 8).map((s, i) => cleanShot({ ...s, id: undefined, hook: i === 0 ? { name: "原版" } : undefined }));
+    // 每镜按 AI 选的场地绑场景库；分镜里的「爸爸」「妈妈」换成家人名字
+    const th = videoTheme(v);
+    v.shots.forEach((s, i) => {
+      const sc = places.scenes.find((x) => x.name === str((list[i] as { place?: unknown })?.place, 40).trim());
+      const full = sc ? getScene(sc.id) : null;
+      if (full) s.scene = themedScene(full, full.versions[full.versions.length - 1].v, th.theme, th.themeText);
+      if (fam) s.description = nameRoles(s.description, fam.members);
+    });
     v.shots.forEach((s, i) => {
       if (i > 0 && !s.operator) s.operator = defaultOperator(s, i);
     });
     v.hooksReady = true;
     v.exportHooks = [];
-    const caps = await ensureEnglish(v.shots.map((s) => s.caption));
+    const caps = await ensureEnglish(v.shots.map((s) => s.caption), billOf(v, ""));
     v.shots.forEach((s, i) => (s.caption = caps[i]));
     v.room = guessRoom(c.setting);
     bindScenes(v);
@@ -2619,7 +2638,7 @@ async function runStoryCheck(videoId: string, all = false) {
       issues = dropIgnored(parseStoryIssues(d.issues, v), v.storyIgnore);
       const rw = storyRewrites(d.rewrites, v, issues, all);
       if (!issues.length || !rw.length || round >= 2) break;
-      const caps = await ensureEnglish(rw.map((r) => r.fields.caption ?? v.shots.find((s) => s.id === r.shotId)!.caption));
+      const caps = await ensureEnglish(rw.map((r) => r.fields.caption ?? v.shots.find((s) => s.id === r.shotId)!.caption), billOf(v, ""));
       rw.forEach((r, k) => {
         const s = v.shots.find((x) => x.id === r.shotId)!;
         Object.assign(s, r.fields, { caption: caps[k] });
@@ -3128,7 +3147,7 @@ export async function retargetTextAction(videoId: string): Promise<Result<{ note
       if (Array.isArray(d.notes)) d.notes.filter((n): n is string => typeof n === "string" && !!n.trim()).slice(0, 3).forEach((n) => notes.push(`#${i + 1} ${n.trim().slice(0, 120)}`));
       return typeof d.caption === "string" && d.caption.trim() && productWords.test(s.caption) ? d.caption.trim().slice(0, 160) : s.caption;
     });
-    const en = await ensureEnglish(caps);
+    const en = await ensureEnglish(caps, billOf(v, ""));
     v.shots.forEach((s, i) => {
       s.caption = en[i];
       s.textBasis = basisOf(s, placeOf(v, s));

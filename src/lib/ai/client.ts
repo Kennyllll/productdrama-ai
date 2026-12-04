@@ -1,5 +1,6 @@
 // OpenAI 兼容的 Chat Completions 适配器（当前接 DeepSeek）。仅服务端调用，错误转为中文提示，不记录 Key。
-import type { AiModel, AiUsage } from "@/lib/ai/models";
+import { usageUsd, type AiModel, type AiUsage } from "@/lib/ai/models";
+import { addLedgerEntry } from "@/lib/shorts-repo";
 import { deepseekBalance } from "@/lib/ai/balance";
 import { getAiSettings } from "@/lib/ai/settings";
 
@@ -29,6 +30,8 @@ export async function chatJson(opts: {
   model?: AiModel;
   thinking?: boolean;
   timeoutMs?: number;
+  /** 记进项目费用页：哪个项目、哪条视频、做什么 */
+  bill?: { projectId: string; shotCode?: string; what: string };
 }): Promise<{ data: unknown; usage: AiUsage }> {
   const s = getAiSettings();
   if (!s.apiKey) throw new AiError("还没填 DeepSeek Key（AI 写创意、剧本用它）：到左边「设置」→ DeepSeek 填好再点");
@@ -65,8 +68,12 @@ export async function chatJson(opts: {
 
   const body = (await res.json().catch(() => null)) as {
     choices?: { message?: { content?: string }; finish_reason?: string }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
+    usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number };
   } | null;
+  const usage: AiUsage = { promptTokens: body?.usage?.prompt_tokens ?? 0, completionTokens: body?.usage?.completion_tokens ?? 0, cacheHitTokens: body?.usage?.prompt_cache_hit_tokens ?? 0 };
+  // 只要调用成功就扣了钱：先记账，再看内容能不能用
+  if (opts.bill && usage.promptTokens + usage.completionTokens > 0)
+    addLedgerEntry({ projectId: opts.bill.projectId, shotCode: opts.bill.shotCode ?? "", kind: "text", model, usd: usageUsd(model, usage), note: `DeepSeek 写文字 · ${opts.bill.what}（${usage.promptTokens} 入 / ${usage.completionTokens} 出 token）` });
   const choice = body?.choices?.[0];
   if (choice?.finish_reason === "length") throw new AiError("模型输出被截断，请重试");
   const content = choice?.message?.content?.trim();
@@ -78,8 +85,5 @@ export async function chatJson(opts: {
   } catch {
     throw new AiError("模型返回的不是有效 JSON，请重试");
   }
-  return {
-    data,
-    usage: { promptTokens: body?.usage?.prompt_tokens ?? 0, completionTokens: body?.usage?.completion_tokens ?? 0 },
-  };
+  return { data, usage };
 }

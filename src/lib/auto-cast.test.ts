@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionFromText, awayFromCam, castLayout, fillActions, clearOfProduct } from "@/lib/auto-cast";
+import { actionFromText, awayFromCam, castLayout, fillActions, clearOfProduct, seatsOf } from "@/lib/auto-cast";
 import type { FigureSpec } from "@/lib/figures";
 import { autoLayout } from "@/lib/shorts-set";
 
@@ -156,4 +156,13 @@ test("机位高低、车头只看机位栏；写了蹲优先蹲姿", () => {
   ];
   const c = castLayout(l, t5, fam as never, 0.8);
   assert.equal(c.figures!.find((f) => f.memberId === "emily")?.pose, "crouch");
+});
+
+test("castLayout：写了坐在沙发上的人坐到沙发上，不坐地上", () => {
+  const base = { lens: 26, camPos: [0, -1.6, 1.35] as [number, number, number], lookAt: [0, 0, 0.35] as [number, number, number], bike: [0, 0] as [number, number], aspect: 9 / 16, source: "" };
+  const l = castLayout(base, "Leo骑着三轮车过来，Emily坐在沙发上夸他", [{ id: "e", name: "Emily", kind: "adult" }, { id: "l", name: "Leo", kind: "child" }], 0.8, seatsOf([{ type: "sofa", x: 0, y: 2.55, yaw: 0 }]));
+  const e = l.figures!.find((f) => f.memberId === "e")!;
+  assert.equal(e.pose, "sit");
+  assert.ok(Math.abs(e.dy - 2.4) < 0.01 && e.custom?.hip?.[1] === 0.45);
+  assert.equal(e.yaw, 180);
 });

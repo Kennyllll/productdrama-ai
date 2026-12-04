@@ -1,5 +1,5 @@
 // 正文镜头还没在 3D 里摆过：按分镜文字里点到名字的家庭成员自动放人偶。骑车的小孩骑上去，其他人站在产品两边、略靠后，不挡镜头
-import { isCarry, type FigureKind, type FigureSpec } from "@/lib/figures";
+import { isCarry, type FigureKind, type FigureSpec, type PoseTargets } from "@/lib/figures";
 import type { SetLayout } from "@/lib/production-repo";
 
 export interface CastMember {
@@ -60,7 +60,13 @@ export function ownText(text: string, name: string, members: { name: string }[])
 
 const KID_ON = /脚踏|踩上|蹬/;
 
-export function castLayout(l: SetLayout, text: string, members: CastMember[], len = 0.8): SetLayout {
+/** 场地里能坐的家具（沙发、椅子、长椅）：分镜写「坐在沙发上」的人坐到上面，不坐地上 */
+export interface Seat { x: number; y: number; yaw: number }
+const SEAT_TYPES = new Set(["sofa", "armchair", "chair", "bench"]);
+export const seatsOf = (items: { type: string; x: number; y: number; yaw?: number }[] = []): Seat[] => items.filter((i) => SEAT_TYPES.has(i.type)).map((i) => ({ x: i.x, y: i.y, yaw: i.yaw ?? 0 }));
+const SEATED: PoseTargets = { hip: [0, 0.45, -0.05], lean: 0.1, handL: [0.2, 0.5, 0.2], handR: [-0.2, 0.5, 0.2], footL: [0.15, 0.08, 0.45], footR: [-0.15, 0.08, 0.45] };
+
+export function castLayout(l: SetLayout, text: string, members: CastMember[], len = 0.8, seats: Seat[] = []): SetLayout {
   if (l.figures?.length) return l;
   const low = text.toLowerCase();
   const named = members.filter((m) => m.name.trim() && low.includes(m.name.trim().toLowerCase())).slice(0, 4);
@@ -82,6 +88,12 @@ export function castLayout(l: SetLayout, text: string, members: CastMember[], le
     const who = { memberId: m.id, ...(m.h ? { h: m.h } : {}) };
     if (m === rider) return { id, kind: m.kind, pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0, ...who };
     const near = (re: string) => new RegExp(re, "i").test(ownText(text, m.name, members));
+    if (seats.length && near("坐(?:在)?(?:沙发|椅子|长椅|单人沙发)")) {
+      const st = seats.reduce((a, b) => (Math.hypot(a.x - bx, a.y - by) <= Math.hypot(b.x - bx, b.y - by) ? a : b));
+      const sy = (st.yaw * Math.PI) / 180;
+      const f = [Math.sin(sy), -Math.cos(sy)];
+      return { id, kind: m.kind, pose: "sit", onProduct: false, dx: r2(st.x - bx + f[0] * 0.15), dy: r2(st.y - by + f[1] * 0.15), yaw: Math.round((Math.atan2(f[0], f[1]) * 180) / Math.PI), custom: SEATED, ...who };
+    }
     // 指着 → 指向；扶 / 推着 / 握 → 双手扶；蹲 / 写了谁的手 → 蹲下（手够得着低处）
     const pose = near("蹲") ? "crouch" : near("指") ? "point" : near("扶|推|握|抓") ? "hold" : near("坐在(?!车|平衡车|座)|坐着") ? "sit" : near("蹲|的手|弯腰") ? "crouch" : "stand";
     const t = (slots[k] * Math.PI) / 180;

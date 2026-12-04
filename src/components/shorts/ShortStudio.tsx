@@ -8,6 +8,8 @@ import { ExportHistory } from "@/components/admin/ExportHistory";
 import { OverLimitApproval } from "@/components/admin/OverLimitApproval";
 import { replaceLoss, shotsSpend } from "@/lib/spend";
 import { askConfirm, askPrompt } from "@/components/ConfirmHost";
+
+const TEXT_COST = "调用 DeepSeek 文字模型 2 次（写 + 把字幕翻成英文），约 $0.01，不出图、不出视频，费用记在费用页。\n\n确定吗？";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { fmtWait } from "@/components/shorts/JobPill";
 import { RunProgress } from "@/components/shorts/RunProgress";
@@ -1112,12 +1114,13 @@ export function ShortStudio({
               !aiReady ||
               (shots.length > 0 && st.jobs.some((j) => j.status !== "failed"))
             }
-            onClick={() =>
+            onClick={async () => {
+              if (!(await askConfirm(`用 AI 写 4 个创意。\n\n${TEXT_COST}`))) return;
               act(async () => {
                 const s = await saveShortVideoAction(v.id, { brief });
                 return s.error ? s : aiConceptsAction(v.id);
-              }, "已生成创意")
-            }
+              }, "已生成创意");
+            }}
           >
             {busy ? "…" : v.concepts.length ? "重新出创意" : "AI 出 4 个创意"}
           </button>
@@ -1136,7 +1139,7 @@ export function ShortStudio({
                   // 点一个创意就直接出分镜；已有分镜先问一次（会整份重写）
                   if (!aiReady || st.jobs.some((j) => j.status !== "failed") || (v.conceptId === c.id && shots.length))
                     return act(() => saveShortVideoAction(v.id, { conceptId: c.id }));
-                  if (shots.length && !(await askConfirm(`换成「${c.title}」会按这个创意重写全部分镜（约 $0.01），要换吗？`))) return;
+                  if (!(await askConfirm(shots.length ? `换成「${c.title}」会按这个创意重写全部分镜。\n\n${TEXT_COST}` : `按「${c.title}」写分镜。\n\n${TEXT_COST}`))) return;
                   act(async () => {
                     const r = await saveShortVideoAction(v.id, { conceptId: c.id });
                     return r.error ? r : aiShotsAction(v.id);
@@ -1186,7 +1189,9 @@ export function ShortStudio({
               <button
                 className={btn}
                 disabled={busy || !aiReady || !v.conceptId}
-                onClick={() => act(() => aiShotsAction(v.id), "已生成分镜")}
+                onClick={async () => {
+                  if (await askConfirm(`按选中的创意写分镜。\n\n${TEXT_COST}`)) act(() => aiShotsAction(v.id), "已生成分镜");
+                }}
               >
                 {shots.length ? "按选中创意重出分镜" : "按选中创意出分镜"}
               </button>

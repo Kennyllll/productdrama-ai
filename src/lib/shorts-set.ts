@@ -382,9 +382,12 @@ export function frameShot(l: SetLayout, minH = 0): Pick<SetLayout, "camPos" | "l
   }
   // 旁边的人中心进画面就行（按横向偏移算，站在车后面的人不用拉远）：真实广告里大人常只露半边身子、手和腿
   const half = Math.max(0.45, ...figs.filter((f) => !f.onProduct).map((f) => Math.abs(f.dx * uy - f.dy * ux)));
-  const d = Math.max(0.6, h / (0.5 * 2 * tan), half / (18 / l.lens));
+  let d = Math.max(0.6, h / (0.5 * 2 * tan), half / (18 / l.lens));
   // 拍的人站着时手机不会低于胸口（minH）
   const camH = Math.max(minH, Math.min(l.camPos[2], 1.4));
+  // 家长站着拍、旁边有站着的大人：离那个大人至少 1.7 米，从头到膝盖都进画面，不在镜头前显得特别大
+  const tall = camH >= 1.2 ? figs.filter((f) => !f.onProduct && f.kind === "adult" && f.pose !== "crouch" && f.pose !== "sit") : [];
+  while (d < 4 && tall.some((f) => Math.hypot(ux * d - f.dx, uy * d - f.dy) < 1.7)) d += 0.05;
   const off = Math.atan((0.85 - 0.5) * 2 * tan);
   const z = Math.min(camH, Math.max(0.2, camH - d * Math.tan(Math.atan(camH / d) - off)));
   return { camPos: [rd(bx + ux * d), rd(by + uy * d), rd(camH)], lookAt: [bx, by, rd(z)] };

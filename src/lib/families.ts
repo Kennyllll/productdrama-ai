@@ -340,11 +340,25 @@ export const presetMember = (id: string) => PRESET_FAMILIES.flatMap((f) => f.mem
 const FILMING = "(举着?手机|拿着?手机|用手机|在拍|拍摄|拍下|拍照|录像|录视频)";
 const escRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const ROLE_WORDS: Partial<Record<MemberRole, string>> = { dad: "爸爸|父亲", mom: "妈妈|母亲", son: "儿子", daughter: "女儿", grandma: "奶奶|外婆|姥姥", grandpa: "爷爷|外公|姥爷" };
+/** 分镜只写了「爸爸」「妈妈」：家里这个角色只有一个人就换成名字（「爸爸 Ryan」「Leo 的爸爸」不动），人偶、拍摄者和检查才认得出是谁 */
+export function nameRoles(text: string, members: { name: string; role?: MemberRole }[]): string {
+  let out = text;
+  for (const [role, words] of Object.entries(ROLE_WORDS)) {
+    const ms = members.filter((m) => m.role === role && m.name.trim());
+    if (ms.length !== 1) continue;
+    const name = ms[0].name.trim();
+    out = out.replace(new RegExp(`(?<![的之])(?:${words})(?!\\s*${escRe(name)})`, "g"), name);
+  }
+  return out;
+}
+
 /** 分镜里没写谁拍：文字里写了「X 举着手机拍摄」就是 X；否则选这一镜没出镜的大人；都出镜了 = 画面外的人 */
 export function guessFilmer(text: string, members: Pick<FamilyMember, "id" | "name" | "age" | "role">[]): string | undefined {
-  const low = text.toLowerCase();
+  const t = nameRoles(text, members);
+  const low = t.toLowerCase();
   const named = members.filter((m) => m.name.trim() && low.includes(m.name.trim().toLowerCase()));
-  const says = named.find((m) => new RegExp(`${escRe(m.name.trim())}[^，。,.；;]{0,8}${FILMING}`, "i").test(text));
+  const says = named.find((m) => new RegExp(`${escRe(m.name.trim())}[^，。,.；;]{0,8}${FILMING}`, "i").test(t));
   if (says) return says.id;
   return members.find((m) => !named.includes(m) && memberKind(m) === "adult")?.id;
 }
