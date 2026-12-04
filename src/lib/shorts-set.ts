@@ -362,7 +362,7 @@ export function sideCam(l: SetLayout, deg = 100): Pick<SetLayout, "camPos" | "lo
 
 /** 机位栏明确写了从后面拍 */
 export const BACK_CAM = /后方|背后|背面|侧后|车后|behind|from the back|rear/i;
-export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|开心|激动|眼睛一亮|回头|grin|smil|laugh|cry|react|surpris|excit|glanc|look(?:s|ing)? back/i;
+export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|嘴角|撅嘴|吐舌|皱眉|眉开眼笑|开心|激动|兴奋|得意|害羞|眼睛一亮|回头|beam|frown|pout|grin|smil|laugh|cry|react|surpris|excit|glanc|look(?:s|ing)? back/i;
 
 /** 按分镜文字自动摆一个起始机位（之后用户在 3D 布景里拖） */
 const rd = (x: number) => Math.round(x * 100) / 100;

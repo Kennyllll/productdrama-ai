@@ -59,3 +59,8 @@ test("手持微晃：视频提示词让镜头完全不动（晃动出片时平�
   assert.match(t, /no push-in/);
   assert.doesNotMatch(t, /handheld|walk|follow/i);
 });
+
+test("「嘴角翘起来」也算表情：镜头在车后面要报", () => {
+  const c = promptConflicts({ layout: rear("Leo专心看着前轮和脚踏，嘴角翘起来"), description: "", framePrompt: "", motionPrompt: "" }, null);
+  assert.ok(c.some((x) => x.msg.includes("只拍到后背")), JSON.stringify(c));
+});
