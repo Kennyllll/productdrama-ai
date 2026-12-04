@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SetLayout } from "@/lib/production-repo";
 import { fitFigureActions, promptConflicts } from "@/lib/shorts-conflicts";
-import { autoLayout, productView } from "@/lib/shorts-set";
+import { autoLayout, moveText, productView } from "@/lib/shorts-set";
 
 const rear = (action: string): SetLayout =>
   ({ lens: 28, camPos: [0.68, -1.45, 1.5], lookAt: [0, 0, 0.27], bike: [0, 0], bikeYaw: 0, figure: true, aspect: 9 / 16, source: "", figures: [{ id: "f1", kind: "child", pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0, action }] }) as SetLayout;
@@ -51,4 +51,11 @@ test("推车的人偶标「扶着」、臀部拉低成半蹲：动作写蹲不�
   const msg = (x: SetLayout) => promptConflicts({ layout: x, description: "", framePrompt: "", motionPrompt: "" }, null).map((c) => c.msg).join("|");
   assert.doesNotMatch(msg(l(0.49)), /不是蹲姿/);
   assert.match(msg(l()), /不是蹲姿/);
+});
+
+test("手持微晃：视频提示词让镜头完全不动（晃动出片时平台加），不写手持、不许推近", () => {
+  const t = moveText({ ...rear(""), move: { kind: "handheld", amount: 0.5 } } as SetLayout);
+  assert.match(t, /completely still/);
+  assert.match(t, /no push-in/);
+  assert.doesNotMatch(t, /handheld|walk|follow/i);
 });

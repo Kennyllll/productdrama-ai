@@ -147,7 +147,8 @@ export function moveText(l: SetLayout | null | undefined): string {
   const amt = m.amount > 0.66 ? "strong" : m.amount > 0.33 ? "moderate" : "slight";
   const map: Record<SetMove["kind"], string> = {
     static: "Camera: locked off, no camera movement.",
-    handheld: "Camera: handheld phone held by a parent nearby, light but clearly visible hand shake with small drifts, slight tilt; not stabilized, no gimbal smoothness; the person filming stands in one place and never walks, so the camera stays at the same distance; it never zooms or pushes in.",
+    // 视频模型一听「手持」就自己推近、跟拍；晃动出片时由平台加（handheld.ts），这里只让它完全不动
+    handheld: "Camera: phone on a tripod, completely still for the whole clip: no zoom, no push-in, no pan, no drift; the last frame is framed exactly like the first frame.",
     push: `Camera: ${amt} slow push-in toward the subject.`,
     pull: `Camera: ${amt} slow pull-back away from the subject.`,
     orbitL: `Camera: ${amt} orbit to the left around the subject, keeping it centered.`,

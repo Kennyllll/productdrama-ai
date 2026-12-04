@@ -442,7 +442,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
 }
 
 /** 短视频成片：按时间截的帧 + 真实产品照，查产品有没有变形、零件消失，人有没有变脸 */
-export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean }): Promise<VisionReview> {
+export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; shotText?: string }): Promise<VisionReview> {
   const name = o.productName || "product";
   const prompt = (o.productAbsent
     ? [
@@ -454,6 +454,7 @@ export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]
     : [
         "You check a generated TikTok product clip, given frames sampled every 0.5 s and a reference photo of the real product. Only report real, clearly visible problems; no style opinions.",
         `Product: ${name} (${o.productFacts}).`,
+        ...(o.shotText ? [`Shot text: ${o.shotText}`, "Anything the shot text asks for (e.g. a red gift bow tied on the product) is correct, not an extra part."] : []),
         "1. In EVERY frame where the product is visible, compare it with the reference photo and with the first frame: count the wheels and how many are at the back; every part in the reference (baskets, seat and backrest, fender, pedals, handlebar) is still there and no part appears that the reference does not have (e.g. a tall parent push handle or push bar, or a backrest that grows taller); the two pedals stay at opposite ends of the crank, 180° apart, never both at the same spot (seen from straight in front or behind, level pedals left and right are normal; unless someone pedals, the crank stays where it is in the first frame); the handlebar and front wheel turn together: report a handlebar that turns while the visible front wheel, or the pedals on its hub, keep pointing the same way; nothing melts, merges, bends, duplicates, disappears or changes size relative to the rest of the product; colors and logo stay the same.",
         "2. A part that is only hidden behind a person or cut by the frame edge is fine.",
         "3. People keep the same face, hair and clothes in every frame; nobody appears or vanishes; anatomy is correct.",
