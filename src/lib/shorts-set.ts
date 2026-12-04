@@ -429,13 +429,25 @@ export function fitPeople(l: SetLayout, len = 0.8, items: SceneItem[] = []): Set
     ...riders.map((f) => [bx, by, 0.75 * H(f)] as [number, number, number]),
   ];
   // 谁也不挡谁：站在旁边的人和车、人和人在画面里左右要错开（骑车的人在车上不算）
-  const bodies: [number, number, number][] = [[bx, by, 0.3], ...figs.map((f) => [bx + f.dx, by + f.dy, 0.5 * H(f)] as [number, number, number])];
+  // 按身宽算：大人半宽 0.25 米、小孩 0.18 米、车半宽约 0.3 倍车长；在画面里左右重叠就算挡住
+  const bodies: { p: [number, number, number]; w: number }[] = [
+    { p: [bx, by, 0.3], w: 0.3 * len },
+    ...figs.map((f) => ({ p: [bx + f.dx, by + f.dy, 0.5 * H(f)] as [number, number, number], w: f.kind === "adult" ? 0.25 : 0.18 })),
+  ];
   const apart = (cam: Pick<SetLayout, "camPos" | "lookAt" | "lens">) => {
-    const q = bodies.map((p) => project(cam, p));
-    for (let a = 0; a < q.length; a++) for (let b = a + 1; b < q.length; b++) if (q[a] && q[b] && Math.abs(q[a]![0] - q[b]![0]) < 0.22) return false;
-    return true;
+    const q = bodies.map((b) => {
+      const s = project(cam, b.p);
+      const dist = Math.hypot(b.p[0] - cam.camPos[0], b.p[1] - cam.camPos[1]) || 1;
+      return s ? { x: s[0], half: b.w / (dist * (18 / cam.lens)) } : null;
+    });
+    let ov = 0;
+    for (let a = 0; a < q.length; a++) for (let b = a + 1; b < q.length; b++) if (q[a] && q[b]) ov += Math.max(0, (q[a]!.half + q[b]!.half) * 0.9 - Math.abs(q[a]!.x - q[b]!.x));
+    return ov;
   };
-  for (const deg of [0, 20, -20, 40, -40, 60, -60])
+  // 完全不挡的机位找不到：用挡得最少的那个
+  let best: { ov: number; l: SetLayout } | null = null;
+  // 先试原方向附近，挡住了再绕着转，最多转到对面
+  for (const deg of [0, 20, -20, 40, -40, 60, -60, 80, -80, 100, -100, 120, -120, 140, -140, 160, -160, 180])
   for (let d = 1.2; d <= 3.6; d += 0.05) {
     const a = (deg * Math.PI) / 180;
     const [vx, vy] = [ux * Math.cos(a) - uy * Math.sin(a), ux * Math.sin(a) + uy * Math.cos(a)];
@@ -445,13 +457,17 @@ export function fitPeople(l: SetLayout, len = 0.8, items: SceneItem[] = []): Set
     if (items.length && (wallBetween(at, l.camPos[2], items) || itemAt(at, l.camPos[2], items))) continue;
     for (const z of [l.lookAt[2], 0.6, 0.8]) {
       const cam = { camPos: [at[0], at[1], l.camPos[2]] as [number, number, number], lookAt: [bx + t[0], by + t[1], z] as [number, number, number], lens: l.lens };
-      if (apart(cam) && need.every((p) => {
+      if (!need.every((p) => {
         const q = project(cam, p);
         return q !== null && Math.abs(q[0]) <= 0.92 && Math.abs(q[1]) <= 0.92;
-      })) return { ...l, camPos: [rd(cam.camPos[0]), rd(cam.camPos[1]), l.camPos[2]], lookAt: [rd(cam.lookAt[0]), rd(cam.lookAt[1]), rd(z)], source: `${l.source ?? ""}，机位按人的位置拉开` };
+      })) continue;
+      const ov = apart(cam);
+      const out: SetLayout = { ...l, camPos: [rd(cam.camPos[0]), rd(cam.camPos[1]), l.camPos[2]], lookAt: [rd(cam.lookAt[0]), rd(cam.lookAt[1]), rd(z)], source: `${l.source ?? ""}，机位按人的位置拉开` };
+      if (ov === 0) return out;
+      if (!best || ov < best.ov) best = { ov, l: out };
     }
   }
-  return l;
+  return best?.l ?? l;
 }
 
 export function autoLayout(shot: { camera: string; description: string; operator?: string }, index: number): SetLayout {

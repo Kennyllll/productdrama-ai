@@ -167,7 +167,7 @@ function blockers(c: Cam, s: CamScene): SceneItem[] {
       const q = project(c, p);
       return q !== null && Math.abs(q[0]) <= 1 && Math.abs(q[1]) <= 1;
     });
-    return seen && d < Math.min(1.2, 0.7 * sl);
+    return seen && d < 0.7 * sl;
   });
 }
 
