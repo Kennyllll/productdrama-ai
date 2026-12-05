@@ -116,7 +116,7 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
       const shake = move?.kind === "handheld" && stillGen ? handheldFilters(`${s.id}-${k}`, move.amount) : [];
       const vf = ["scale=1080:1920:force_original_aspect_ratio=increase", "crop=1080:1920", ...zoom, ...shake, "setsar=1", "fps=30"];
       const fx = hookEffectOf(hook?.hook);
-      const ass = v.captions === false ? null : inHook.has(s.id) ? (fx && hook ? hookAss(fx, hook.caption, hookLen, hookT + at, { line: hook.hook?.line, cut: parts[0]?.useSeconds }) : null) : bodyAss(fx, s.caption, s.useSeconds, at);
+      const ass = v.captions === false ? null : inHook.has(s.id) ? (fx && hook ? hookAss(fx, hook.caption, hookLen, hookT + at, { line: hook.hook?.line, cut: parts[0]?.useSeconds }) : hook ? bodyAss(null, hook.caption, hookLen, hookT + at) : null) : bodyAss(fx, s.caption, s.useSeconds, at);
       if (ass) {
         const f = path.join(work, `seg${i}-${k}.ass`);
         fs.writeFileSync(f, ass);
