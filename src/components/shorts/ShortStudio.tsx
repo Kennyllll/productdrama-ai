@@ -2222,7 +2222,10 @@ export function ShortStudio({
                             ) : null}
                             {vc && s.stage === "video_ready" ? (
                               vc.pass ? (
-                                <span className="self-center text-xs text-emerald-300">视频检查通过：每 0.5 秒对照产品照，没看到变形{vc.note ? `。${vc.note}` : ""}</span>
+                                <div className="self-center text-xs text-emerald-300">
+                                  <p>{vc.cut?.length ? "视频检查：剪掉的部分有问题，留下的部分没看到变形" : "视频检查通过：每 0.5 秒对照产品照，没看到变形"}{vc.note ? `。${vc.note}` : ""}</p>
+                                  {vc.cut?.length ? <CutIssues cut={vc.cut} /> : null}
+                                </div>
                               ) : (
                                 <div className={`w-full rounded border p-2 text-xs ${vc.failed ? "border-amber-400/40 text-amber-200" : "border-rose-400/50 bg-rose-400/5 text-rose-200"}`}>
                                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2241,6 +2244,7 @@ export function ShortStudio({
                                     <p key={i}>· {x}</p>
                                   ))}
                                   {vc.note ? <p className="mt-1 text-amber-200">{vc.note}</p> : null}
+                                  {vc.cut?.length ? <CutIssues cut={vc.cut} /> : null}
                                 </div>
                               )
                             ) : null}
@@ -2845,5 +2849,16 @@ function Approval({
         </div>
       </div>
     </div>
+  );
+}
+
+function CutIssues({ cut }: { cut: string[] }) {
+  return (
+    <details className="mt-1 text-white/60">
+      <summary className="cursor-pointer">剪掉的部分查出 {cut.length} 个问题（点开看）</summary>
+      {cut.map((x, i) => (
+        <p key={i}>· {x}</p>
+      ))}
+    </details>
   );
 }
