@@ -1,5 +1,6 @@
 "use client";
 
+import { isLogoIssue } from "@/lib/video-trim";
 import { frameFixPlan, issueKind } from "@/lib/frame-fix";
 import { BudgetEditor } from "@/components/admin/BudgetEditor";
 import { type Precision } from "@/lib/model-precision";
@@ -2227,7 +2228,7 @@ export function ShortStudio({
                             {vc && s.stage === "video_ready" ? (
                               vc.pass ? (
                                 <div className="self-center text-xs text-emerald-300">
-                                  <p>{vc.cut?.length ? "视频检查：剪掉的部分有问题，留下的部分没看到变形" : "视频检查通过：每 0.5 秒对照产品照，没看到变形"}{vc.note ? `。${vc.note}` : ""}</p>
+                                  <p>{vc.cut?.length ? (vc.cut.every(isLogoIssue) ? "视频检查通过：只有字标字母变了，已经贴回正确的字标，其他没看到变形" : "视频检查：剪掉的部分有问题，留下的部分没看到变形") : "视频检查通过：每 0.5 秒对照产品照，没看到变形"}{vc.note ? `。${vc.note}` : ""}</p>
                                   {vc.cut?.length ? <CutIssues cut={vc.cut} /> : null}
                                 </div>
                               ) : (
