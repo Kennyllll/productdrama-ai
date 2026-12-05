@@ -2514,8 +2514,12 @@ export function ShortStudio({
             </>
           ) : (
             <>
-              <p className="mb-2 text-xs text-neutral-400">成片现在没有声音。AI 按成片长度做一首纯音乐，像家长给随手拍的视频配的背景音。</p>
-              <button type="button" disabled={busy} onClick={makeMusic} className="rounded bg-amber-400 px-3 py-1 text-sm font-medium text-black disabled:opacity-40">
+              <p className="mb-2 text-xs text-neutral-400">
+                {v.shots.some((s) => s.stage === "accepted")
+                  ? "成片现在没有声音。AI 按成片长度做一首纯音乐，像家长给随手拍的视频配的背景音。"
+                  : "镜头都做好、采用以后，再按成片长度做配乐。"}
+              </p>
+              <button type="button" disabled={busy || !v.shots.some((s) => s.stage === "accepted")} onClick={makeMusic} className="rounded bg-amber-400 px-3 py-1 text-sm font-medium text-black disabled:opacity-40">
                 AI 做一首配乐（要花钱，先弹框）
               </button>
             </>

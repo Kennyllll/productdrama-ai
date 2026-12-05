@@ -55,7 +55,9 @@ export default function DashboardPage() {
               <article key={p.id} className="rounded-xl border border-white/10 bg-neutral-900/70 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="text-lg font-medium text-white">{p.name}</p>
+                    <Link href={shortFirst ? `${base}/shorts` : `${base}/creative`} className="text-lg font-medium text-white hover:text-amber-200">
+                      {p.name}
+                    </Link>
                     <p className="text-xs text-neutral-500">
                       {p.brand} · 更新于 {formatDate(p.updatedAt)}
                     </p>
@@ -65,7 +67,7 @@ export default function DashboardPage() {
                   <Fact label="产品资料" value={bible.length ? `${filled}/${bible.length} 项 · ${photos} 张照片` : `${photos} 张照片`} ok={photos > 0} />
                   <Fact label="3D 模型" value={model ? "已上传" : "没有"} ok={!!model} />
                   <Fact label="短视频" value={`${shorts} 条`} ok={shorts > 0} />
-                  <Fact label="累计花费" value={usd(spent)} ok={spent > 0} />
+                  <Fact label="累计花费（长短视频和检查都算）" value={usd(spent)} ok={spent > 0} />
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Link href={`${base}/shorts`} className={shortFirst ? primary : secondary}>
