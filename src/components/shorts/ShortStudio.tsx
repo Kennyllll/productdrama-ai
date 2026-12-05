@@ -925,7 +925,7 @@ export function ShortStudio({
             <span>
               成片 {secs} 秒 · 预算 {usd(budget)}
               {v.budgetUsd === null
-                ? `（= ${secs} 秒 × $${MAX_USD_PER_SECOND}）`
+                ? `（= 生成 ${Math.round((budget / MAX_USD_PER_SECOND) * 10) / 10} 秒 × $${MAX_USD_PER_SECOND}）`
                 : "（已手动调整）"}
             </span>
           </div>

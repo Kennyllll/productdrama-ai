@@ -370,7 +370,7 @@ export const shotLen = (s: Pick<ShortShot, "speed" | "hook" | "useSeconds">) => 
 /** 成片秒数 = 正文 + 一个开头 */
 export const finalSeconds = (v: Pick<ShortVideoData, "shots">) => {
   const h = hooksOf(v)[0];
-  return bodyOf(v).reduce((s, x) => s + shotLen(x), 0) + (h ? hookParts(v, h).reduce((s, x) => s + x.useSeconds, 0) : 0);
+  return Math.round((bodyOf(v).reduce((s, x) => s + shotLen(x), 0) + (h ? hookParts(v, h).reduce((s, x) => s + x.useSeconds, 0) : 0)) * 10) / 10;
 };
 /** 默认预算按生成秒数算：检查自动剪短某一镜，不会把预算一起减掉 */
 const budgetSeconds = (v: Pick<ShortVideoData, "shots">) => {
