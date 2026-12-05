@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { Project } from "@/lib/types";
 import { workflowSteps } from "@/lib/navigation";
+import { useTrial } from "@/components/AppShell";
 
 const PAGE: Record<string, string[]> = {
   product: ["产品资料"],
@@ -21,6 +22,7 @@ const PAGE: Record<string, string[]> = {
 const Sep = () => <span className="mx-1.5 text-neutral-600">›</span>;
 
 export function ProjectStatusBar({ project, videoTitles = {} }: { project: Project; videoTitles?: Record<string, string> }) {
+  const trial = useTrial();
   const parts = usePathname().split("/");
   const page = parts[3] ?? "";
   const base = `/projects/${project.id}`;
@@ -33,10 +35,14 @@ export function ProjectStatusBar({ project, videoTitles = {} }: { project: Proje
   return (
     <header className="sticky top-0 z-10 border-b border-white/10 bg-neutral-950/90 px-6 py-3 backdrop-blur">
       <p className="truncate text-sm text-neutral-400">
-        <Link href="/dashboard" className="hover:text-white">
-          项目中心
-        </Link>
-        <Sep />
+        {!trial ? (
+          <>
+            <Link href="/dashboard" className="hover:text-white">
+              项目中心
+            </Link>
+            <Sep />
+          </>
+        ) : null}
         <Link href={`${base}/${project.kind === "product" ? "shorts" : "product"}`} className="font-medium text-white hover:text-amber-200">
           {project.name}
         </Link>

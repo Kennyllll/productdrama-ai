@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { DEMO_PROJECT_ID, demoProject } from "@/lib/mock/demo";
 import { stepHref, workflowSteps } from "@/lib/navigation";
 import type { ProjectKind } from "@/lib/types";
@@ -48,6 +48,10 @@ export interface ShellTrial {
   spent: number | null;
   budget: number | null;
 }
+
+const TrialCtx = createContext<ShellTrial | null>(null);
+/** 试用版里不显示「项目中心」这类去不了的入口 */
+export const useTrial = () => useContext(TrialCtx);
 
 export function AppShell({ children, projects, trial }: { children: ReactNode; projects: ShellProject[]; trial?: ShellTrial | null }) {
   const pathname = usePathname();
@@ -170,7 +174,9 @@ export function AppShell({ children, projects, trial }: { children: ReactNode; p
           ) : null}
         </nav>
       </aside>
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1">
+        <TrialCtx.Provider value={trial ?? null}>{children}</TrialCtx.Provider>
+      </div>
       <GlobalRuns />
     </div>
   );
