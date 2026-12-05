@@ -26,3 +26,17 @@ export function trimAdvice(issues: string[], s: { trimStart: number; useSeconds:
   if (can >= minUse) return { trimStart: 0, useSeconds: can, keep: [], cut: issues, note: `已自动改成只用前 ${fmt(can)} 秒（原来 ${fmt(use)} 秒），避开第 ${fmt(first)} 秒起的问题` };
   return none;
 }
+
+/** 只说字标字母变了的问题（同一条里还提到别的零件或人，就不算） */
+export const isLogoIssue = (x: string) => /字标|logo/i.test(x) && !/车把|轮|筐|座|靠背|脚踏|推杆|车架变|断|缺|手|脸|人/.test(x);
+
+type Check = { pass: boolean; issues: string[]; cut?: string[]; note?: string; before?: { useSeconds: number; trimStart: number } };
+/** 字标已经贴回首帧里正确的样子：只为字标剪掉的秒数还回来，按剩下的问题重算 */
+export function afterLogoLock<C extends Check>(c: C, s: { trimStart: number; useSeconds: number; genSeconds: number; hookCut?: number }): { check: C; trimStart: number; useSeconds: number } | null {
+  const all = [...c.issues, ...(c.cut ?? [])];
+  if (!all.some(isLogoIssue)) return null;
+  const base = c.before ?? { useSeconds: s.useSeconds, trimStart: s.trimStart };
+  const a = trimAdvice(all.filter((x) => !isLogoIssue(x)), { ...s, ...base });
+  const note = `字标变了的地方已经贴回首帧里正确的字标，不再为字标剪短${a.note ? `；${a.note}` : ""}`;
+  return { check: { ...c, pass: !a.keep.length, issues: a.keep, cut: a.cut.length ? a.cut : undefined, note, before: c.before ?? (a.cut.length ? base : undefined) }, trimStart: a.trimStart, useSeconds: a.useSeconds };
+}

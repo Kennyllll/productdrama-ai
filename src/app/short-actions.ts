@@ -25,7 +25,7 @@ import { createHook, getHook } from "@/lib/hooks-repo";
 import { cleanHookValues, fillCaption, HOOK_ENTRIES } from "@/lib/hooks";
 import { isHookEffect } from "@/lib/hook-effects";
 import { compSavedAt, hookParts, hooksOf, isExtraHook, needsComposite, shotSound, type StoryFix, type StoryIssueKind } from "@/lib/shorts";
-import { trimAdvice } from "@/lib/video-trim";
+import { afterLogoLock, trimAdvice } from "@/lib/video-trim";
 import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleText, renameText, VIEW_LABEL, type HookPerson, addNamedPeople } from "@/lib/hook-stage";
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
@@ -1613,6 +1613,8 @@ async function runLogoLock(videoId: string, shotId: string, jobId: string) {
   const s = v?.shots.find((x) => x.id === shotId);
   if (!v || !s || s.videoJobId !== jobId) return;
   s.logoLock = { jobId, status: r.status, at: new Date().toISOString(), ...(r.status === "locked" ? { file } : {}), ...("box" in r && r.box ? { box: r.box } : {}), ...("error" in r && r.error ? { note: r.error } : {}) };
+  const fix = r.status === "locked" && s.videoCheck?.jobId === jobId && !s.videoCheck.failed ? afterLogoLock(s.videoCheck, { ...s, hookCut: s.hook?.cut }) : null;
+  if (fix) Object.assign(s, { videoCheck: fix.check, trimStart: fix.trimStart, useSeconds: fix.useSeconds });
   saveShortVideo(v);
   if (r.status === "locked") await auditStage(v, s, "自动锁定 Logo", "视频里 Logo 字母变了，已换回首帧里的 Logo");
 }
