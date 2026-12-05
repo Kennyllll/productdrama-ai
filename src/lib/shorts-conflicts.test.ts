@@ -65,3 +65,10 @@ test("「嘴角翘起来」也算表情：镜头在车后面要报", () => {
   const c = promptConflicts({ layout: rear("Leo专心看着前轮和脚踏，嘴角翘起来"), description: "", framePrompt: "", motionPrompt: "" }, null);
   assert.ok(c.some((x) => x.msg.includes("只拍到后背")), JSON.stringify(c));
 });
+
+test("骑车的人滑向「站在那头的」家人：站的是别人，不报骑车的人站着", () => {
+  const c = promptConflicts({ layout: rear("Leo骑着平衡车滑向站在车道另一头的 Emily，脸上露出开心的笑容"), description: "", framePrompt: "", motionPrompt: "" }, null);
+  assert.ok(!c.some((x) => x.msg.includes("3D 里是坐在产品上")), JSON.stringify(c));
+  const bad = promptConflicts({ layout: rear("Leo站在车旁边"), description: "", framePrompt: "", motionPrompt: "" }, null);
+  assert.ok(bad.some((x) => x.msg.includes("3D 里是坐在产品上")), JSON.stringify(bad));
+});

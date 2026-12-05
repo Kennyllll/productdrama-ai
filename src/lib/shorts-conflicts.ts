@@ -60,7 +60,8 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     const ride = f.onProduct && !!l.bike;
     const fig = (msg: string) => out.push({ msg, fix: "3d", fig: f.id });
     if (!ride && RIDE_ZH.test(own)) fig(`${who}的动作写「${f.action}」，3D 里没在产品上`);
-    if (ride && /站|蹲/.test(a)) fig(`${who}的动作写「${f.action}」，3D 里是坐在产品上`);
+    // 「滑向站在车道另一头的 Emily」：站的是别人
+    if (ride && /站|蹲/.test(own.replace(/[站蹲]在[^，,。；;]*?的/g, ""))) fig(`${who}的动作写「${f.action}」，3D 里是坐在产品上`);
     if (!ride && /蹲/.test(a) && !crouched(f)) fig(`${who}的动作写了蹲，3D 人偶不是蹲姿`);
     if (!ride && /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit") fig(`${who}的动作写了坐，3D 人偶不是坐姿`);
     if (!ride && rig && l.bike) {
