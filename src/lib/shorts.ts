@@ -181,7 +181,7 @@ export interface ShortShot {
   /** 首帧出图后的看图检查（对照提示词和 3D）；jobId 不是当前首帧就作废 */
   frameCheck?: { jobId: string; pass: boolean; issues: string[]; at: string; failed?: boolean; /** 产品和实物不一致的问题（规则 #1：只有管理员能放行） */ product?: string[]; /** T 形车把量出来的：立管接头沿横杆的位置（0 = 画面左握把，1 = 右握把），points = 看图 AI 每遍标的左握把、右握把、接头 */ bar?: { expected: number; seen: number; points: [number, number][][]; /** 每遍标的两个握把内侧端和两只拳头（没碰车把为 null） */ hands?: { inner: [number, number][]; fists: ([number, number] | null)[] }[] } };
   /** 视频出来后自动看：每 0.5 秒一帧对照产品照查变形 */
-  videoCheck?: { jobId: string; pass: boolean; issues: string[]; at: string; failed?: boolean; note?: string };
+  videoCheck?: { jobId: string; pass: boolean; issues: string[]; at: string; failed?: boolean; note?: string; /** 自动剪短前的用法；重出视频时改回去 */ before?: { useSeconds: number; trimStart: number } };
   /** 视频出来后自动做的 Logo 锁定（shorts 服务器后台）；jobId 不是当前视频就作废。off = 管理员改回原版 */
   logoLock?: { jobId: string; status: LogoLockStatus; file?: string; box?: [number, number, number, number]; at: string; off?: boolean; note?: string };
   /** 本镜场地（场地库 id + 版本 + 节日主题）；确认构图后锁定版本。旧数据没有时按 video.room 迁移 */
@@ -524,7 +524,8 @@ export function quoteJob(q: QuoteInput): Quote {
     if (q.overLimit) warnings.push(msg);
     else blocked.push(`${msg}：先考虑剪辑或少重做；确实要做请在下面选原因，点「放行这一次」`);
   }
-  if (kind === "video" && q.seconds > shot.useSeconds + 1) warnings.push(`生成 ${q.seconds} 秒只用 ${shot.useSeconds} 秒，浪费 ${(q.seconds - shot.useSeconds).toFixed(1)} 秒`);
+  const use = shot.videoCheck?.before?.useSeconds ?? shot.useSeconds;
+  if (kind === "video" && q.seconds > use + 1) warnings.push(`生成 ${q.seconds} 秒只用 ${use} 秒，浪费 ${(q.seconds - use).toFixed(1)} 秒`);
 
   return {
     kind,

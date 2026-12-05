@@ -1739,7 +1739,7 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
   if (!res.failed && !res.pass) {
     const a = trimAdvice(res.issues, { ...s, hookCut: s.hook?.cut });
     if (a.cut.length) {
-      res = { ...res, pass: !a.keep.length, issues: a.keep, note: a.note };
+      res = { ...res, pass: !a.keep.length, issues: a.keep, note: a.note, before: { useSeconds: s.useSeconds, trimStart: s.trimStart } };
       s.trimStart = a.trimStart;
       s.useSeconds = a.useSeconds;
     } else if (a.note) res = { ...res, note: a.note };
@@ -2882,6 +2882,7 @@ async function drive(job: JobRecord): Promise<void> {
         } else {
           s.videoJobId = job.id;
           s.stage = "video_ready";
+          if (s.videoCheck?.before) Object.assign(s, s.videoCheck.before);
           s.videoCheck = undefined;
         }
         saveShortVideo(v);

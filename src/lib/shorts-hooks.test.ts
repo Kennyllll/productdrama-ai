@@ -97,6 +97,12 @@ test("额外开头单独预算，不占正文预算；超了要勾超限", () =>
   assert.ok(!quoteJob({ ...base, jobs: [...jobs, { ...job("h2", 1.5), kind: "frame", paramsHash: "old" }], overLimit: true }).blocked.some((b) => b.includes("预算")));
 });
 
+test("上次自动剪短的镜头重出视频：按剪短前的秒数算浪费", () => {
+  const b1 = shot("b1", { genSeconds: 6, useSeconds: 2, stage: "frame_ok", frameJobId: "f", videoCheck: { jobId: "v", pass: true, issues: [], at: "", before: { useSeconds: 6, trimStart: 0 } } });
+  const q = quoteJob({ kind: "video", shot: b1, video: video([b1]), jobs: [], paramsHash: "new", unitUsd: 0.1177, seconds: 6, reason: "", overLimit: false });
+  assert.ok(!q.warnings.some((w) => w.includes("浪费")), q.warnings.join("|"));
+});
+
 test("每秒成本超上限：给管理员放行框，不让新手卡死", () => {
   const b1 = shot("b1", { useSeconds: 2, stage: "frame_ok", frameJobId: "f" });
   const v = { ...video([b1]), budgetUsd: 50 };
