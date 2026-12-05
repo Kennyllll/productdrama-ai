@@ -88,7 +88,7 @@ export function buildSnapshot(v: Pick<ShortVideoData, "shots" | "captions" | "re
     shots,
     captions: v.captions !== false,
     sound: v.exportSound !== false,
-    seconds: round(shots.reduce((a, s) => a + shotLen(s), 0)),
+    seconds: round(list.reduce((a, s) => a + shotLen(s), 0)),
     resolution: v.resolution,
     mediaUsd: round(shots.reduce((a, s) => a + s.usd, 0)),
     videoSpentUsd: round(jobs.reduce((a, j) => a + cost(j), 0)),
