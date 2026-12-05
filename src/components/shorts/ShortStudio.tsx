@@ -1574,7 +1574,12 @@ export function ShortStudio({
                     </span>
                   </div>
                   <details className="text-xs text-neutral-400">
-                  <summary className="cursor-pointer select-none">时长 {s.useSeconds} 秒</summary>
+                  <summary className="cursor-pointer select-none">
+                    时长 {s.useSeconds} 秒
+                    {!s.hook && (s.speed ?? 1) > 1
+                      ? `（${s.speed} 倍速，成片里约 ${Math.round((s.useSeconds / s.speed!) * 10) / 10} 秒）`
+                      : ""}
+                  </summary>
                   <div className="mt-1 flex items-center gap-2">
                     用
                     <input
@@ -1610,6 +1615,22 @@ export function ShortStudio({
                       className={num}
                     />
                     秒
+                    {s.hook ? null : (
+                      <label className="flex items-center gap-1" title="视频看着像慢动作时，加快一点播放。不花钱">
+                        · 播放速度
+                        <select
+                          value={s.speed ?? 1}
+                          onChange={(e) => edit(i, { speed: Number(e.target.value) })}
+                          className={num}
+                        >
+                          {[1, 1.1, 1.2, 1.3, 1.4, 1.5].map((x) => (
+                            <option key={x} value={x}>
+                              {x === 1 ? "正常" : `${x} 倍`}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {s.hook ? null : (
                     <button
                       className={btn}

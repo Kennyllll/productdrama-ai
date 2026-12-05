@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import ffmpegPath from "ffmpeg-static";
 import { bodyAss, hookAss } from "@/lib/hook-effects";
-import { hasClip, hookEffectOf, hookParts, hooksOf, shotCuts, shotSound, type ShortShot, type ShortVideo } from "@/lib/shorts";
+import { hasClip, hookEffectOf, hookParts, hooksOf, shotCuts, shotSound, shotSpeed, type ShortShot, type ShortVideo } from "@/lib/shorts";
 import { assetPath, listAssets } from "@/lib/repo";
 import { finalPath, getJob, videoDir } from "@/lib/shorts-repo";
 import { shotClipPath } from "@/lib/logo-lock";
@@ -113,26 +113,28 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
     const sound = v.exportSound !== false && shotSound(v, s) && (await hasAudio(src));
     if (sound) voiced = true;
     let at = 0;
+    const sp = shotSpeed(s);
     for (const [k, c] of shotCuts(s).entries()) {
+      const olen = Math.round((c.len / sp) * 100) / 100;
       const zoom = c.zoom > 1 ? [`scale=${Math.round(1080 * c.zoom / 2) * 2}:${Math.round(1920 * c.zoom / 2) * 2}`, "crop=1080:1920"] : [];
       const move = s.layout?.move;
       // 视频模型拿到的是「三脚架不动」时才由平台加晃动；拿到「手持」的已经自己晃了，不再叠一层
       const stillGen = !!s.videoJobId && /tripod/.test(JSON.stringify(getJob(s.videoJobId) ?? {}));
       const shake = move?.kind === "handheld" && stillGen ? handheldFilters(`${s.id}-${k}`, move.amount) : [];
-      const vf = ["scale=1080:1920:force_original_aspect_ratio=increase", "crop=1080:1920", ...zoom, ...shake, "setsar=1", "fps=30"];
+      const vf = ["scale=1080:1920:force_original_aspect_ratio=increase", "crop=1080:1920", ...zoom, ...shake, ...(sp > 1 ? [`setpts=PTS/${sp}`] : []), "setsar=1", "fps=30"];
       const fx = hookEffectOf(hook?.hook);
-      const ass = v.captions === false ? null : inHook.has(s.id) ? (fx && hook ? hookAss(fx, hook.caption, hookLen, hookT + at, { line: hook.hook?.line, cut: parts[0]?.useSeconds }) : hook ? bodyAss(null, hook.caption, hookLen, hookT + at) : null) : bodyAss(fx, s.caption, s.useSeconds, at);
+      const ass = v.captions === false ? null : inHook.has(s.id) ? (fx && hook ? hookAss(fx, hook.caption, hookLen, hookT + at, { line: hook.hook?.line, cut: parts[0]?.useSeconds }) : hook ? bodyAss(null, hook.caption, hookLen, hookT + at) : null) : bodyAss(fx, s.caption, olen, at);
       if (ass) {
         const f = path.join(work, `seg${i}-${k}.ass`);
         fs.writeFileSync(f, ass);
         vf.push(`subtitles=${fpath(f)}:fontsdir=${fpath(FONTS)}`);
       }
-      at += c.len;
-      total += c.len;
+      at += olen;
+      total += olen;
       const out = path.join(work, `seg${i}-${k}.mp4`);
       await run(
         ffmpegPath,
-        ["-y", "-ss", String(c.start), "-t", String(c.len), "-i", src, "-f", "lavfi", "-t", String(c.len), "-i", "anullsrc=r=48000:cl=stereo", "-vf", vf.join(","), "-map", "0:v:0", "-map", sound ? "0:a:0" : "1:a:0", ...(sound ? ["-af", `afade=t=out:st=${Math.max(0, c.len - 0.2).toFixed(2)}:d=0.2`] : []), "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k", "-shortest", out],
+        ["-y", "-ss", String(c.start), "-t", String(c.len), "-i", src, "-f", "lavfi", "-t", String(olen), "-i", "anullsrc=r=48000:cl=stereo", "-vf", vf.join(","), "-map", "0:v:0", "-map", sound ? "0:a:0" : "1:a:0", ...(sound ? ["-af", `${sp > 1 ? `atempo=${sp},` : ""}afade=t=out:st=${Math.max(0, olen - 0.2).toFixed(2)}:d=0.2`] : []), "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k", "-shortest", out],
         { maxBuffer: 1 << 24 },
       );
       segs.push(out);

@@ -236,6 +236,7 @@ function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
     beat: str(s.beat, 40),
     useSeconds: Math.round(clampNum(s.useSeconds, 1, genSeconds, Math.min(3, genSeconds)) * 10) / 10,
     trimStart: Math.round(clampNum(s.trimStart, 0, 11, 0) * 10) / 10,
+    ...(s.hook || !(Number(s.speed) > 1) ? {} : { speed: Math.round(clampNum(s.speed, 1, 1.5, 1) * 10) / 10 }),
     genSeconds,
     description: str(s.description, 600),
     camera: str(s.camera, 200),

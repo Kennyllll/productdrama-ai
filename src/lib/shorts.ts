@@ -156,6 +156,8 @@ export interface ShortShot {
   /** 成片里用几秒，从生成视频的第 trimStart 秒开始 */
   useSeconds: number;
   trimStart: number;
+  /** 成片里加快播放（1–1.5 倍）：视频 AI 拍成慢动作时用；useSeconds、trimStart 仍按原视频算。开头不加速 */
+  speed?: number;
   /** 生成几秒（Seedance 最少 4 秒）；多出的部分是浪费，尽量把相邻同机位动作合进一镜 */
   genSeconds: number;
   description: string;
@@ -361,10 +363,14 @@ export function shotCuts(s: Pick<ShortShot, "trimStart" | "useSeconds" | "hook">
   ];
 }
 
+export const shotSpeed = (s: Pick<ShortShot, "speed" | "hook">) => (s.hook ? 1 : Math.min(1.5, Math.max(1, s.speed || 1)));
+/** 这一镜在成片里占几秒（加速后） */
+export const shotLen = (s: Pick<ShortShot, "speed" | "hook" | "useSeconds">) => Math.round((s.useSeconds / shotSpeed(s)) * 10) / 10;
+
 /** 成片秒数 = 正文 + 一个开头 */
 export const finalSeconds = (v: Pick<ShortVideoData, "shots">) => {
   const h = hooksOf(v)[0];
-  return bodyOf(v).reduce((s, x) => s + x.useSeconds, 0) + (h ? hookParts(v, h).reduce((s, x) => s + x.useSeconds, 0) : 0);
+  return bodyOf(v).reduce((s, x) => s + shotLen(x), 0) + (h ? hookParts(v, h).reduce((s, x) => s + x.useSeconds, 0) : 0);
 };
 /** 默认预算按生成秒数算：检查自动剪短某一镜，不会把预算一起减掉 */
 const budgetSeconds = (v: Pick<ShortVideoData, "shots">) => {
