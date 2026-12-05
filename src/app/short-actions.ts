@@ -2078,7 +2078,8 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     quote.blocked.push(`「${place.sc.name}」还没定场地照片：不定的话每一镜的背景会画得不一样。先点下面的按钮定一张`);
   }
   // 拍得到车的左/右面却没有这一面的实物照：侧面零件只能靠猜，车会画变形
-  if (kind === "frame" && s.layout?.bike) {
+  // 工厂 3D 文件转的精确模型：同角度模型图已经画准了这一面的零件，不用再拦
+  if (kind === "frame" && s.layout?.bike && !(modelPrecision(modelFor(v.projectId, v.colorId)) === "exact" && (await angleRef(v, s)))) {
     await ensureMirrors(v.projectId);
     const angles = sidePhotos(v.projectId).map((a) => a.angle);
     const need = missingSidePhoto(productView(s.layout), angles);

@@ -8,7 +8,7 @@ import { finalPath, listProjectJobs, listShortVideos, toJobView } from "@/lib/sh
 import fs from "node:fs";
 import path from "node:path";
 import { ProductRefs } from "@/components/shorts/ProductRefs";
-import { cadDir, getProductModel } from "@/lib/model-repo";
+import { cadDir, getProductModel, modelPrecision } from "@/lib/model-repo";
 import { listTemplates } from "@/lib/shorts-templates-repo";
 import { listFamilies } from "@/lib/families-repo";
 import { productGapsOf } from "@/lib/product-readiness-repo";
@@ -73,7 +73,7 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
         </Card>
         <div className="space-y-4">
           <Card title="新建短视频">
-            {photos === 0 ? (
+            {photos === 0 && modelPrecision(model) !== "exact" ? (
               <p className="mb-3 rounded-lg border border-amber-400/40 bg-amber-400/10 p-2 text-xs text-amber-200">
                 这个产品还没有实物照：拍到车侧面、45° 的镜头出不了首帧。先去
                 <Link href={`/projects/${id}/product`} className="mx-1 underline">产品资料</Link>
