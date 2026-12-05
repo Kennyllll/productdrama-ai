@@ -223,6 +223,13 @@ export function productView(l: SetLayout): { kind: "head" | "front34" | "side" |
   return { kind: a < 22.5 ? "head" : a < 67.5 ? "front34" : a < 112.5 ? "side" : a < 157.5 ? "rear34" : "rear", lr: side > 0 ? "right" : "left", deg: Math.round(a) };
 }
 
+/** 骑着走的镜头：按 3D 车头朝向写明车往画面哪边走（文字写「从某人身边经过」时，视频 AI 常让车倒着退过去） */
+export function rideDirText(l: SetLayout): string {
+  const pv = productView(l);
+  if (!pv || pv.kind === "head" || pv.kind === "rear") return "";
+  return `Its front points to the ${pv.lr} of the frame, so it only ever rolls toward the ${pv.lr} side of the frame, never toward the ${pv.lr === "left" ? "right" : "left"}; if the camera follows it, the background slides the other way.`;
+}
+
 /** 产品照标签 → 拍的角度（0 车头正面，180 正后方）；细节照返回 null */
 export function photoAngle(label: string): { deg: number; lr?: "left" | "right" } | null {
   const t = label.toLowerCase();

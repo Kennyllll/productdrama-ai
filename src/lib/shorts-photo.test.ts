@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoLayout, extraPhotoOk, faceFix, keepPrevFrame, mirrorAngle, missingSidePhoto, nearestPhoto, photoFacingNote, photoUsable, productView, sideCam, sideUnknown } from "./shorts-set";
+import { autoLayout, extraPhotoOk, faceFix, keepPrevFrame, mirrorAngle, missingSidePhoto, nearestPhoto, photoFacingNote, photoUsable, productView, rideDirText, sideCam, sideUnknown } from "./shorts-set";
 import type { SetLayout } from "./production-repo";
 
 const photos = ["00-hero", "01-45deg", "02-side", "03-back", "04-seat", "07-rear-basket", "左侧", "背面", "左前 45°"].map((angle) => ({ angle }));
@@ -137,4 +137,13 @@ test("附带照：从左后方拍车，不发车前方的照片、没写左右�
   assert.equal(extraPhotoOk(pv, "左侧"), true);
   assert.equal(extraPhotoOk(pv, "05-logo-frame"), true);
   assert.equal(extraPhotoOk({ deg: 0, lr: "left" }, "03-back"), false);
+});
+
+test("骑着走的镜头写明车往画面哪边走：车头朝左就只往左", () => {
+  // TC003 #3：机位在左前方，车头朝画面左边，Emily 在右边；文字写「从她身边经过」时视频里车倒着往右退
+  const l = { camPos: [-1.19, 0.68, 0.8], lookAt: [0, 0, 0.72], bike: [0, 0], bikeYaw: 0 } as SetLayout;
+  assert.equal(productView(l)?.lr, "left");
+  assert.match(rideDirText(l), /rolls toward the left side of the frame, never toward the right/);
+  assert.match(rideDirText(shot4), /toward the right side/);
+  assert.equal(rideDirText({ camPos: [0, 1, 0.5], lookAt: [0, 0, 0.35], bike: [0, 0], bikeYaw: 0 } as SetLayout), "");
 });
