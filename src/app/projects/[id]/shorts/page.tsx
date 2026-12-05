@@ -73,6 +73,13 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
         </Card>
         <div className="space-y-4">
           <Card title="新建短视频">
+            {photos === 0 ? (
+              <p className="mb-3 rounded-lg border border-amber-400/40 bg-amber-400/10 p-2 text-xs text-amber-200">
+                这个产品还没有实物照：拍到车侧面、45° 的镜头出不了首帧。先去
+                <Link href={`/projects/${id}/product`} className="mx-1 underline">产品资料</Link>
+                上传左右两侧或 45° 的实物照（免费）。
+              </p>
+            ) : null}
             <NewShortForm
               gaps={productGapsOf(id)}
               colors={loadKit(id).colors}
