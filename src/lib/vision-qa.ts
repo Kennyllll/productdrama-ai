@@ -452,7 +452,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
 }
 
 /** 短视频成片：按时间截的帧 + 真实产品照，查产品有没有变形、零件消失，人有没有变脸 */
-export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; shotText?: string }): Promise<VisionReview> {
+export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; shotText?: string }): Promise<VisionReview & { slow?: number }> {
   const name = o.productName || "product";
   const prompt = (o.productAbsent
     ? [
@@ -473,13 +473,17 @@ export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]
         "6. The product stays in view: report it if a hand, arm or person covers most of the product for 1 second or longer (for example the filming person's hand moving in front of it), or if the product leaves the frame.",
         "7. The person filming stands in one place: report it if the camera clearly moves closer or zooms in (the product or the people become clearly bigger, about 1.3 times or more, and the room around them leaves the frame) or moves far away.",
       ]
-  ).concat('Return JSON only: {"pass": boolean, "issues": string[]}. Each issue is ONE short sentence in Simplified Chinese that starts with the time, e.g. "第 2.5 秒起：右后轮不见了".').join("\n");
+  ).concat(
+    'Speed (never an issue, only fill "slow"): the frames are 0.5 s apart. From how far people walk, how fast hands, heads and the product move between frames, judge whether the clip plays slower than real life (a small child takes about 2 steps per second; turning the head takes about 0.3 s). "slow" = how many times slower than real life it looks: 1 = real-time speed, 1.2 = a little slow, 1.5 = clear slow motion.',
+    'Return JSON only: {"pass": boolean, "issues": string[], "slow": number}. Each issue is ONE short sentence in Simplified Chinese that starts with the time, e.g. "第 2.5 秒起：右后轮不见了".',
+  ).join("\n");
   const parts: Part[] = [{ text: prompt }];
   if (o.productRef && !o.productAbsent) parts.push({ text: "Reference photo of the real product:" }, await jpegPart(o.productRef, 1024));
   for (const fr of o.frames) parts.push({ text: `Frame at ${fr.t.toFixed(1)} s:` }, await jpegPart(fr.img, 768));
-  const data = (await generate(parts, 180_000)) as { pass?: unknown; issues?: unknown };
+  const data = (await generate(parts, 180_000)) as { pass?: unknown; issues?: unknown; slow?: unknown };
   const issues = Array.isArray(data.issues) ? data.issues.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
-  return { pass: data.pass === true && !issues.length, issues };
+  const slow = typeof data.slow === "number" && Number.isFinite(data.slow) ? Math.round(Math.min(1.5, Math.max(1, data.slow)) * 10) / 10 : undefined;
+  return { pass: data.pass === true && !issues.length, issues, ...(slow ? { slow } : {}) };
 }
 
 type Dir = "left" | "right" | "toward" | "away";

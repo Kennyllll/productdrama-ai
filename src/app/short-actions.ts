@@ -236,7 +236,7 @@ function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
     beat: str(s.beat, 40),
     useSeconds: Math.round(clampNum(s.useSeconds, 1, genSeconds, Math.min(3, genSeconds)) * 10) / 10,
     trimStart: Math.round(clampNum(s.trimStart, 0, 11, 0) * 10) / 10,
-    ...(s.hook || !(Number(s.speed) > 1) ? {} : { speed: Math.round(clampNum(s.speed, 1, 1.5, 1) * 10) / 10 }),
+    ...(Number(s.speed) >= 1 ? { speed: Math.round(clampNum(s.speed, 1, 1.5, 1) * 10) / 10 } : {}),
     genSeconds,
     description: str(s.description, 600),
     camera: str(s.camera, 200),
@@ -1735,7 +1735,7 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, shotText: [s0.description, s0.motionPrompt].filter(Boolean).join(" ") });
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
-      res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at };
+      res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at, ...(r.slow ? { slow: r.slow } : {}) };
     } catch (e) {
       res = { jobId, pass: false, failed: true, issues: [`没做成：${e instanceof Error ? e.message : "未知错误"}，请自己逐秒看一遍`], at };
     } finally {

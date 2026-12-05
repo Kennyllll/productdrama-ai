@@ -20,11 +20,13 @@ test("混音剪成成片长度，结尾淡出，有原声时配乐更小声", ()
   assert.match(musicMix(11, true), /volume=0\.3/);
 });
 
-test("播放速度：正文镜头加速后成片变短，开头不加速，最多 1.5 倍", async () => {
+test("播放速度：默认自动加快（检查估的慢多少，没估按 1.2），选正常才不加快，最多 1.5 倍，Logo 片尾不加速", async () => {
   const { finalSeconds, shotLen } = await import("@/lib/shorts");
-  const body = { useSeconds: 6, speed: 1.3 } as never;
-  assert.equal(shotLen(body), 4.6);
+  assert.equal(shotLen({ useSeconds: 6, speed: 1.3 } as never), 4.6);
   assert.equal(shotLen({ useSeconds: 5, speed: 3 } as never), 3.3);
-  assert.equal(shotLen({ useSeconds: 5, speed: 1.3, hook: { name: "x" } } as never), 5);
-  assert.equal(finalSeconds({ shots: [{ id: "h", useSeconds: 5, hook: { name: "x" } }, { id: "b", useSeconds: 6, speed: 1.3 }] } as never), 9.6);
+  assert.equal(shotLen({ useSeconds: 6 } as never), 5);
+  assert.equal(shotLen({ useSeconds: 6, videoCheck: { slow: 1.5 } } as never), 4);
+  assert.equal(shotLen({ useSeconds: 6, speed: 1, videoCheck: { slow: 1.5 } } as never), 6);
+  assert.equal(shotLen({ useSeconds: 3, endCard: true } as never), 3);
+  assert.equal(finalSeconds({ shots: [{ id: "h", useSeconds: 6, hook: { name: "x" } }, { id: "b", useSeconds: 6, speed: 1.3 }] } as never), 9.6);
 });

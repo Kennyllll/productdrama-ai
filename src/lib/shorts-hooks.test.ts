@@ -64,12 +64,12 @@ test("开头不参与正文顺序锁，正文只等正文", () => {
 });
 
 test("成片秒数 = 正文 + 一个开头", () => {
-  const v = video([shot("h1", { hook: { name: "a" }, useSeconds: 3 }), shot("h2", { hook: { name: "b" }, useSeconds: 4 }), shot("b1", { useSeconds: 5 })]);
+  const v = video([shot("h1", { hook: { name: "a" }, useSeconds: 3, speed: 1 }), shot("h2", { hook: { name: "b" }, useSeconds: 4, speed: 1 }), shot("b1", { useSeconds: 5, speed: 1 })]);
   assert.equal(finalSeconds(v), 8);
 });
 
 test("检查自动剪短一镜，默认预算不跟着减", () => {
-  const v = video([shot("b1", { genSeconds: 6, useSeconds: 5 }), shot("b2", { genSeconds: 6, useSeconds: 2 })]);
+  const v = video([shot("b1", { genSeconds: 6, useSeconds: 5, speed: 1 }), shot("b2", { genSeconds: 6, useSeconds: 2, speed: 1 })]);
   assert.equal(finalSeconds(v), 7);
   assert.equal(defaultBudget(v), 6);
 });

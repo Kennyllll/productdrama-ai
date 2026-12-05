@@ -156,7 +156,7 @@ export interface ShortShot {
   /** 成片里用几秒，从生成视频的第 trimStart 秒开始 */
   useSeconds: number;
   trimStart: number;
-  /** 成片里加快播放（1–1.5 倍）：视频 AI 拍成慢动作时用；useSeconds、trimStart 仍按原视频算。开头不加速 */
+  /** 成片里加快播放（1–1.5 倍）：视频 AI 常拍成慢动作；不填 = 自动（看视频检查估的慢多少，没估就按 AUTO_SPEED）。useSeconds、trimStart 仍按原视频算 */
   speed?: number;
   /** 生成几秒（Seedance 最少 4 秒）；多出的部分是浪费，尽量把相邻同机位动作合进一镜 */
   genSeconds: number;
@@ -183,7 +183,7 @@ export interface ShortShot {
   /** 首帧出图后的看图检查（对照提示词和 3D）；jobId 不是当前首帧就作废 */
   frameCheck?: { jobId: string; pass: boolean; issues: string[]; at: string; failed?: boolean; /** 产品和实物不一致的问题（规则 #1：只有管理员能放行） */ product?: string[]; /** T 形车把量出来的：立管接头沿横杆的位置（0 = 画面左握把，1 = 右握把），points = 看图 AI 每遍标的左握把、右握把、接头 */ bar?: { expected: number; seen: number; points: [number, number][][]; /** 每遍标的两个握把内侧端和两只拳头（没碰车把为 null） */ hands?: { inner: [number, number][]; fists: ([number, number] | null)[] }[] } };
   /** 视频出来后自动看：每 0.5 秒一帧对照产品照查变形 */
-  videoCheck?: { jobId: string; pass: boolean; issues: string[]; at: string; failed?: boolean; note?: string; /** 自动剪短避开的问题 */ cut?: string[]; /** 自动剪短前的用法；重出视频时改回去 */ before?: { useSeconds: number; trimStart: number } };
+  videoCheck?: { jobId: string; pass: boolean; issues: string[]; at: string; /** 检查估的比真实慢几倍（1 = 正常速度） */ slow?: number; failed?: boolean; note?: string; /** 自动剪短避开的问题 */ cut?: string[]; /** 自动剪短前的用法；重出视频时改回去 */ before?: { useSeconds: number; trimStart: number } };
   /** 视频出来后自动做的 Logo 锁定（shorts 服务器后台）；jobId 不是当前视频就作废。off = 管理员改回原版 */
   logoLock?: { jobId: string; status: LogoLockStatus; file?: string; box?: [number, number, number, number]; at: string; off?: boolean; note?: string };
   /** 本镜场地（场地库 id + 版本 + 节日主题）；确认构图后锁定版本。旧数据没有时按 video.room 迁移 */
@@ -363,14 +363,19 @@ export function shotCuts(s: Pick<ShortShot, "trimStart" | "useSeconds" | "hook">
   ];
 }
 
-export const shotSpeed = (s: Pick<ShortShot, "speed" | "hook">) => (s.hook ? 1 : Math.min(1.5, Math.max(1, s.speed || 1)));
+/** 视频 AI 出的视频普遍比真实慢：检查没估出来时默认加快这么多 */
+export const AUTO_SPEED = 1.2;
+const clampSpeed = (x: number) => Math.round(Math.min(1.5, Math.max(1, x)) * 10) / 10;
+export const autoSpeed = (s: Pick<ShortShot, "videoCheck">) => clampSpeed(s.videoCheck?.slow ?? AUTO_SPEED);
+type SpeedOf = Pick<ShortShot, "speed" | "videoCheck" | "endCard">;
+export const shotSpeed = (s: SpeedOf) => (s.endCard ? 1 : clampSpeed(s.speed ?? autoSpeed(s)));
 /** 这一镜在成片里占几秒（加速后） */
-export const shotLen = (s: Pick<ShortShot, "speed" | "hook" | "useSeconds">) => Math.round((s.useSeconds / shotSpeed(s)) * 10) / 10;
+export const shotLen = (s: SpeedOf & Pick<ShortShot, "useSeconds">) => Math.round((s.useSeconds / shotSpeed(s)) * 10) / 10;
 
 /** 成片秒数 = 正文 + 一个开头 */
 export const finalSeconds = (v: Pick<ShortVideoData, "shots">) => {
   const h = hooksOf(v)[0];
-  return Math.round((bodyOf(v).reduce((s, x) => s + shotLen(x), 0) + (h ? hookParts(v, h).reduce((s, x) => s + x.useSeconds, 0) : 0)) * 10) / 10;
+  return Math.round((bodyOf(v).reduce((s, x) => s + shotLen(x), 0) + (h ? hookParts(v, h).reduce((s, x) => s + shotLen(x), 0) : 0)) * 10) / 10;
 };
 /** 默认预算按生成秒数算：检查自动剪短某一镜，不会把预算一起减掉 */
 const budgetSeconds = (v: Pick<ShortVideoData, "shots">) => {

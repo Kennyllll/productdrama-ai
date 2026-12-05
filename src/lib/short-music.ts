@@ -10,7 +10,7 @@ export function filmSeconds(v: Pick<ShortVideo, "shots" | "exportHooks">): numbe
   const hooks = hooksOf(v as ShortVideo);
   const picked = v.exportHooks?.length ? hooks.filter((h) => v.exportHooks!.includes(h.id)) : hooks.slice(0, 1);
   const body = v.shots.filter((s) => !s.hook).reduce((a, s) => a + shotLen(s), 0);
-  const hook = Math.max(0, ...picked.map((h) => hookParts(v as ShortVideo, h).reduce((a, p) => a + (p?.useSeconds ?? 0), 0)));
+  const hook = Math.max(0, ...picked.map((h) => hookParts(v as ShortVideo, h).reduce((a, p) => a + (p ? shotLen(p) : 0), 0)));
   return body + hook;
 }
 

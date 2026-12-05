@@ -46,7 +46,7 @@ test("声音默认关；视频开了才带；自拍开头强制带", () => {
 });
 
 test("切镜后的第二段不算一种开头，但算进开头的时长；第二个开头的第二段也走单独预算", () => {
-  const sh = (id: string, useSeconds: number, hook?: ShortShot["hook"]) => ({ id, useSeconds, hook }) as unknown as ShortShot;
+  const sh = (id: string, useSeconds: number, hook?: ShortShot["hook"]) => ({ id, useSeconds, hook, speed: 1 }) as unknown as ShortShot;
   const v = { shots: [sh("a", 3, { name: "价格开场" }), sh("a2", 1.5, { name: "价格开场 · 切镜后", partOf: "a" }), sh("b", 2, { name: "大胆主张" }), sh("b2", 2, { name: "x", partOf: "b" }), sh("x", 4), sh("y", 3)] };
   assert.deepEqual(hooksOf(v).map((s) => s.id), ["a", "b"]);
   assert.deepEqual(hookParts(v, v.shots[0]).map((s) => s.id), ["a", "a2"]);

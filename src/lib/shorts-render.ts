@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import ffmpegPath from "ffmpeg-static";
 import { bodyAss, hookAss } from "@/lib/hook-effects";
-import { hasClip, hookEffectOf, hookParts, hooksOf, shotCuts, shotSound, shotSpeed, type ShortShot, type ShortVideo } from "@/lib/shorts";
+import { hasClip, hookEffectOf, hookParts, hooksOf, shotCuts, shotLen, shotSound, shotSpeed, type ShortShot, type ShortVideo } from "@/lib/shorts";
 import { assetPath, listAssets } from "@/lib/repo";
 import { finalPath, getJob, videoDir } from "@/lib/shorts-repo";
 import { shotClipPath } from "@/lib/logo-lock";
@@ -76,7 +76,7 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
   const shots = [...parts, ...v.shots.filter((s) => !s.hook)].filter((s): s is ShortShot => !!s && s.stage === "accepted" && hasClip(s));
   // 字幕效果跟着开头走，跨切镜的两段连着放
   const inHook = new Set(parts.map((p) => p.id));
-  const hookLen = parts.reduce((a, p) => a + p.useSeconds, 0);
+  const hookLen = parts.reduce((a, p) => a + shotLen(p), 0);
   let hookT = 0;
   if (!shots.length) throw new Error("还没有已采用的镜头");
   const work = path.join(videoDir(v.projectId, v.id), `render-${hook?.id ?? "main"}`);
@@ -123,7 +123,7 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
       const shake = move?.kind === "handheld" && stillGen ? handheldFilters(`${s.id}-${k}`, move.amount) : [];
       const vf = ["scale=1080:1920:force_original_aspect_ratio=increase", "crop=1080:1920", ...zoom, ...shake, ...(sp > 1 ? [`setpts=PTS/${sp}`] : []), "setsar=1", "fps=30"];
       const fx = hookEffectOf(hook?.hook);
-      const ass = v.captions === false ? null : inHook.has(s.id) ? (fx && hook ? hookAss(fx, hook.caption, hookLen, hookT + at, { line: hook.hook?.line, cut: parts[0]?.useSeconds }) : hook ? bodyAss(null, hook.caption, hookLen, hookT + at) : null) : bodyAss(fx, s.caption, olen, at);
+      const ass = v.captions === false ? null : inHook.has(s.id) ? (fx && hook ? hookAss(fx, hook.caption, hookLen, hookT + at, { line: hook.hook?.line, cut: parts[0] ? shotLen(parts[0]) : undefined }) : hook ? bodyAss(null, hook.caption, hookLen, hookT + at) : null) : bodyAss(fx, s.caption, olen, at);
       if (ass) {
         const f = path.join(work, `seg${i}-${k}.ass`);
         fs.writeFileSync(f, ass);
@@ -139,7 +139,7 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
       );
       segs.push(out);
     }
-    if (inHook.has(s.id)) hookT += s.useSeconds;
+    if (inHook.has(s.id)) hookT += shotLen(s);
   }
   const list = path.join(work, "list.txt");
   fs.writeFileSync(list, segs.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"));
