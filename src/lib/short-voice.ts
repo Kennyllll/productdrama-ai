@@ -60,3 +60,5 @@ export function soundMix(o: { total: number; voiced: boolean; music: boolean; li
   parts.push(`${labels.join("")}amix=inputs=${labels.length}:duration=first:normalize=0[a]`);
   return parts.join(";");
 }
+
+export const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;

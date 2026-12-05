@@ -3275,7 +3275,7 @@ export async function writeVoiceLinesAction(videoId: string): Promise<Result<Stu
       system:
         "You write the advertising voiceover for a short TikTok product video. A narrator speaks over the clips TO THE VIEWERS: a real parent who owns the product and recommends it, casual and warm like a TikTok creator, not a TV announcer. " +
         "This is NOT dialogue: never talk to or as the people on screen (no 'buddy', 'sweetie', no lines a character would say), never just describe what happens in the picture. Talk to the viewer with 'you' / 'your kid'. " +
-        "Write ONE English line per segment, in order. Each line must fit its segment: at most maxWords words. " +
+        "Write ONE English line per segment, in order. Each line must fit its segment: at most maxWords words (count them; a longer line gets cut off in the video). Short and punchy beats complete. " +
         "Opening line: a hook in the first second that makes a parent keep watching. Middle lines: introduce the product: say what it is (brand + product type in plain English, e.g. 'the KRIDDO balance bike'; never model codes or Chinese) and give one concrete selling point per line, chosen to match that segment's picture. " +
         "Last line: tell viewers to comment ctaKeyword to get the link (use the keyword exactly, in capitals); if ctaKeyword is null, tell them to comment if they want the link. " +
         "Only use facts and selling points from productFacts. Never invent prices, discounts, ages, weights, safety claims, awards or other brands. No emojis, no hashtags. " +

@@ -115,7 +115,7 @@ import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
 import { ColorKits } from "@/components/workbench/ProductKit";
 import { ExportGate } from "@/components/shorts/ExportGate";
 import { filmSeconds } from "@/lib/short-music";
-import { VOICES } from "@/lib/short-voice";
+import { maxWords, VOICES, voiceSlots, wordCount } from "@/lib/short-voice";
 import { NeedKey } from "@/components/shorts/NeedKey";
 import { exportReport } from "@/lib/export-check";
 import { storyStale } from "@/lib/story-check";
@@ -2586,6 +2586,8 @@ export function ShortStudio({
               </label>
               {v.voice.lines.map((l) => {
                 const k = v.shots.findIndex((s) => s.id === l.shotId);
+                const sec = voiceSlots(v).find((x) => x.shotId === l.shotId)?.seconds ?? 0;
+                const words = wordCount(l.text);
                 return (
                   <div key={`${l.shotId}-${l.text}`} className="mb-2">
                     <div className="text-xs text-neutral-400">{v.shots[k]?.hook ? "开头" : `#${k + 1}`}{l.file ? "" : l.text.trim() ? " · 还没配音" : " · 这镜不说话"}</div>
@@ -2596,6 +2598,11 @@ export function ShortStudio({
                       onBlur={(e) => e.target.value.trim() !== l.text && act(() => saveVoiceAction(v.id, { lines: [{ shotId: l.shotId, text: e.target.value }] }))}
                       className="w-full rounded border border-white/10 bg-neutral-900 px-2 py-1 text-sm text-neutral-100"
                     />
+                    {sec && words > maxWords(sec) ? (
+                      <p className="text-xs text-amber-300">
+                        这句 {words} 个词，这镜只有 {sec} 秒，大约只能说 {maxWords(sec)} 个词：说不完会被下一句盖住或在结尾被切掉，删短一点再配音
+                      </p>
+                    ) : null}
                     {l.file ? <audio src={`/api/shorts/${v.id}?voice=${l.file}`} controls className="h-7 w-full" /> : null}
                   </div>
                 );
