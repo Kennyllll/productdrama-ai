@@ -31,6 +31,8 @@ export function ExportHistory({ videoId, refreshKey }: { videoId: string; refres
               <span className="text-neutral-300">开头：{x.snapshot.hook?.name ?? "无"}</span>
               <span className="text-neutral-300">
                 {x.snapshot.shots.length} 镜 · {x.snapshot.seconds} 秒 · 字幕{x.snapshot.captions ? "开" : "关"}{x.snapshot.sound === undefined ? "" : ` · 视频原声${x.snapshot.sound ? "开" : "关"}`}
+                {x.snapshot.music === undefined ? "" : ` · 配乐${x.snapshot.music ? "开" : "关"}`}
+                {x.snapshot.voice === undefined ? "" : ` · 人声${x.snapshot.voice ? "开" : "关"}`}
               </span>
               <span className="text-emerald-300">这版素材 {usd(x.snapshot.mediaUsd)}</span>
               <a className="ml-auto text-sky-300 underline" href={`/api/shorts/${x.videoId}?version=${x.id}`}>

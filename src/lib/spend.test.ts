@@ -74,3 +74,14 @@ test("成片快照：记下开头、每镜首帧和视频版本、字幕、价�
   assert.match(s.priceBasis, /估价/);
   assert.equal(s.captions, true);
 });
+
+test("导出快照记下带不带配乐和广告人声", () => {
+  const shot = { id: "a", stage: "accepted", videoJobId: "j", useSeconds: 4, speed: 1 } as never;
+  const base = { shots: [shot], captions: true, resolution: "480p" } as never;
+  const off = buildSnapshot(base, null, []);
+  assert.equal(off.music, false);
+  assert.equal(off.voice, false);
+  const on = buildSnapshot({ ...(base as object), music: { file: "m.mp3", prompt: "", seconds: 5, usd: 0.01, at: "" }, voiceOn: true, voice: { voiceId: "x", usd: 0.01, lines: [{ shotId: "a", text: "Hi", file: "voice-1.mp3", seconds: 1 }] } } as never, null, []);
+  assert.equal(on.music, true);
+  assert.equal(on.voice, true);
+});

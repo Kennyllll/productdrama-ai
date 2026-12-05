@@ -49,6 +49,9 @@ export interface ExportSnapshot {
   captions: boolean;
   /** 成片带不带声音；旧版本没记 */
   sound?: boolean;
+  /** 带不带配乐 / 广告人声；旧版本没记 */
+  music?: boolean;
+  voice?: boolean;
   seconds: number;
   resolution: string;
   /** 这一版用到的首帧 + 视频的钱（实际价优先，没有就用审批时的估价） */
@@ -63,7 +66,7 @@ export function missingBody(v: Pick<ShortVideoData, "shots">): string[] {
   return v.shots.flatMap((s, i) => (!s.hook && (s.stage !== "accepted" || !hasClip(s)) ? [`#${i + 1}${s.beat ? ` ${s.beat}` : ""}`] : []));
 }
 
-export function buildSnapshot(v: Pick<ShortVideoData, "shots" | "captions" | "resolution" | "exportSound">, hook: ShortShot | null, jobs: Job[]): ExportSnapshot {
+export function buildSnapshot(v: Pick<ShortVideoData, "shots" | "captions" | "resolution" | "exportSound" | "music" | "musicOn" | "voice" | "voiceOn">, hook: ShortShot | null, jobs: Job[]): ExportSnapshot {
   const parts = hook ? hookParts(v, hook) : [];
   const list = [...parts, ...bodyOf(v)].filter((s) => s.stage === "accepted" && hasClip(s));
   const model = (id: string | null) => (id ? (jobs.find((j) => j.id === id)?.model ?? "") : "");
@@ -88,6 +91,8 @@ export function buildSnapshot(v: Pick<ShortVideoData, "shots" | "captions" | "re
     shots,
     captions: v.captions !== false,
     sound: v.exportSound !== false,
+    music: !!v.music && v.musicOn !== false,
+    voice: !!v.voiceOn && !!v.voice?.lines.some((l) => l.file),
     seconds: round(list.reduce((a, s) => a + shotLen(s), 0)),
     resolution: v.resolution,
     mediaUsd: round(shots.reduce((a, s) => a + s.usd, 0)),
