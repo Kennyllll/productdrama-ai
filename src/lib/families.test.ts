@@ -119,3 +119,14 @@ test("guessFilmer：「Ryan 跟在后面拍」就是 Ryan 拿手机", () => {
   const ms = [{ id: "r", name: "Ryan", age: 34, role: "dad" as const }, { id: "e", name: "Emily", age: 32, role: "mom" as const }];
   assert.equal(guessFilmer("Emily 夸了一句，Ryan 跟在后面拍。", ms), "r");
 });
+
+test("拍摄者：同一句隔了逗号才写拍，也认得出是谁拍", () => {
+  const ms = [
+    { id: "ryan", name: "Ryan", age: 36, role: "dad" as const },
+    { id: "emily", name: "Emily", age: 34, role: "mom" as const },
+    { id: "leo", name: "Leo", age: 4, role: "son" as const },
+  ];
+  assert.equal(guessFilmer("Emily 蹲下，用低机位从侧面拍摄，手机跟着 Leo 移动。Ryan 在旁边弯腰扶车座，Leo 蹬地滑行。", ms), "emily");
+  assert.equal(guessFilmer("Leo 骑过来，Ryan 笑着看。Emily 站在一边。", ms), undefined);
+  assert.equal(guessFilmer("Leo 骑过来，Ryan 在旁边拍手。", ms), "emily");
+});

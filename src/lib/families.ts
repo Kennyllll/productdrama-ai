@@ -360,6 +360,15 @@ export function guessFilmer(text: string, members: Pick<FamilyMember, "id" | "na
   const named = members.filter((m) => m.name.trim() && low.includes(m.name.trim().toLowerCase()));
   const says = named.find((m) => new RegExp(`${escRe(m.name.trim())}[^，。,.；;]{0,8}${FILMING}`, "i").test(t));
   if (says) return says.id;
+  // 「Emily 蹲下，用低机位从侧面拍摄」：同一句里隔了逗号才写拍，中间没换别人做主语，也是 Emily 拍
+  const sameSentence = named.find((m) => {
+    if (memberKind(m) !== "adult") return false;
+    const i = low.indexOf(m.name.trim().toLowerCase());
+    const rest = t.slice(i + m.name.trim().length).split(/[。.；;!?！？]/)[0];
+    const hit = rest.match(new RegExp(FILMING));
+    return !!hit && !named.some((o) => o !== m && rest.slice(0, hit.index).toLowerCase().includes(o.name.trim().toLowerCase()));
+  });
+  if (sameSentence) return sameSentence.id;
   return members.find((m) => !named.includes(m) && memberKind(m) === "adult")?.id;
 }
 
