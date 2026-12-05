@@ -11,6 +11,7 @@ import { assetPath, listAssets } from "@/lib/repo";
 import { finalPath, getJob, videoDir } from "@/lib/shorts-repo";
 import { shotClipPath } from "@/lib/logo-lock";
 import { handheldFilters } from "@/lib/handheld";
+import { musicMix } from "@/lib/short-music";
 
 const run = promisify(execFile);
 const FONTS = path.join(process.cwd(), "assets", "fonts");
@@ -82,11 +83,14 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
   fs.rmSync(work, { recursive: true, force: true });
   fs.mkdirSync(work, { recursive: true });
   const segs: string[] = [];
+  let total = 0;
+  let voiced = false;
   for (const [i, s] of shots.entries()) {
     if (s.endCard) {
       const logo = brandLogoPath(v.projectId);
       if (!logo) throw new Error("Logo 片尾要用品牌 Logo：先到产品资料上传 Logo（PNG 或 JPG）");
       const len = s.useSeconds;
+      total += len;
       const ass = v.captions === false ? null : bodyAss(hookEffectOf(hook?.hook), s.caption, len, 0);
       const fx = [endOverlay];
       if (ass) {
@@ -107,6 +111,7 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
     if (!src || !fs.existsSync(src)) throw new Error(`镜头 ${i + 1} 的视频文件不存在`);
     // 声音关了的镜头用静音；开了但视频本身没声音（关着声音生成的）也用静音
     const sound = v.exportSound !== false && shotSound(v, s) && (await hasAudio(src));
+    if (sound) voiced = true;
     let at = 0;
     for (const [k, c] of shotCuts(s).entries()) {
       const zoom = c.zoom > 1 ? [`scale=${Math.round(1080 * c.zoom / 2) * 2}:${Math.round(1920 * c.zoom / 2) * 2}`, "crop=1080:1920"] : [];
@@ -123,6 +128,7 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
         vf.push(`subtitles=${fpath(f)}:fontsdir=${fpath(FONTS)}`);
       }
       at += c.len;
+      total += c.len;
       const out = path.join(work, `seg${i}-${k}.mp4`);
       await run(
         ffmpegPath,
@@ -135,7 +141,11 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
   }
   const list = path.join(work, "list.txt");
   fs.writeFileSync(list, segs.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"));
-  await run(ffmpegPath, ["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", dest], { maxBuffer: 1 << 24 });
+  const music = v.music && v.musicOn !== false ? path.join(videoDir(v.projectId, v.id), v.music.file) : null;
+  const joined = music && fs.existsSync(music) ? path.join(work, "joined.mp4") : dest;
+  await run(ffmpegPath, ["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", joined], { maxBuffer: 1 << 24 });
+  if (music && joined !== dest)
+    await run(ffmpegPath, ["-y", "-i", joined, "-i", music, "-filter_complex", musicMix(total, voiced), "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dest], { maxBuffer: 1 << 24 });
   fs.rmSync(work, { recursive: true, force: true });
   return dest;
 }

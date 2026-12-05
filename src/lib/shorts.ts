@@ -295,6 +295,10 @@ export interface ShortVideoData {
   sound?: boolean;
   /** 导出成片带不带声音；默认带，false = 整条静音 */
   exportSound?: boolean;
+  /** AI 配乐（ElevenLabs 纯音乐），文件在视频目录里 */
+  music?: { file: string; prompt: string; seconds: number; usd: number; at: string };
+  /** 导出成片带不带配乐；有配乐时默认带 */
+  musicOn?: boolean;
   /** 整条视频谁拿手机（家庭位 1 的成员 id）；空 = 不指定 */
   filmer?: string;
   /** 从哪个模板（哪一版）套来的 */

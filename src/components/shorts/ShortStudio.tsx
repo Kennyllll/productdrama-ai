@@ -29,6 +29,8 @@ import {
   issueStatusAction,
   quoteJobAction,
   renderShortAction,
+  makeMusicAction,
+  quoteMusicAction,
   rewriteShotAction,
   studioStateAction,
   clearRunErrorAction,
@@ -106,6 +108,7 @@ import { PromptPreview } from "@/components/shorts/PromptPreview";
 import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
 import { ColorKits } from "@/components/workbench/ProductKit";
 import { ExportGate } from "@/components/shorts/ExportGate";
+import { filmSeconds } from "@/lib/short-music";
 import { NeedKey } from "@/components/shorts/NeedKey";
 import { exportReport } from "@/lib/export-check";
 import { storyStale } from "@/lib/story-check";
@@ -225,6 +228,18 @@ export function ShortStudio({
     fn: () => Promise<{ error?: string; result?: StudioState }>,
     ok?: string,
   ) => start(async () => apply(await fn(), ok));
+  const makeMusic = () =>
+    start(async () => {
+      const q = await quoteMusicAction(v.id);
+      if (q.error || !q.result) return apply({ error: q.error ?? "算不出配乐价格" });
+      const usd = `$${q.result.usd.toFixed(2)}`;
+      const yes = await askConfirm(
+        `用 ElevenLabs 做一首 ${q.result.seconds} 秒的纯音乐配乐\n\n本次费用：约 ${usd}（官方价每分钟 $0.15）\n风格：温暖、轻快的木吉他和尤克里里，像家长给随手拍的视频配的背景音，没有人声\n\n要商用，ElevenLabs 要 Starter 以上的付费套餐；免费套餐会报错，做不出来。`,
+        `批准并花约 ${usd}`,
+      );
+      if (!yes) return;
+      apply(await makeMusicAction(v.id, q.result.usd), "配乐做好了：重新导出，成片里才有");
+    });
   const vt = videoTheme(v);
   const themeLabel = `${THEMES.find((t) => t.id === vt.theme)?.label ?? "无节日"}${vt.theme === "custom" && vt.themeText ? `（${vt.themeText}）` : ""}`;
   const changeTheme = async (theme: string) => {
@@ -2451,7 +2466,7 @@ export function ShortStudio({
           导出成片
         </h2>
         <details className="mb-2 text-xs text-neutral-400">
-          <summary className="cursor-pointer select-none">手动调整：字幕、声音</summary>
+          <summary className="cursor-pointer select-none">手动调整：字幕、视频原声</summary>
         <p className="my-1 text-neutral-500">
           每个勾选的开头各出一条，1080×1920。
           {exp.length ? ` 现在勾选了：${hookList.filter((h) => exp.includes(h.id)).map((h) => h.hook?.name).join("、")}。` : ""}
@@ -2472,9 +2487,40 @@ export function ShortStudio({
             disabled={busy || dirty}
             onChange={(e) => act(() => saveShortVideoAction(v.id, { exportSound: e.target.checked }))}
           />
-          成片带声音
+          成片带视频原声（AI 视频本身有声音才有；配乐在下面）
         </label>
         </details>
+        <div className="mb-2 rounded-lg border border-white/10 bg-neutral-950/40 p-3 text-sm text-neutral-200">
+          <div className="mb-1 font-medium">配乐</div>
+          {v.music ? (
+            <>
+              <audio src={`/api/shorts/${v.id}?music=1&t=${encodeURIComponent(v.music.at)}`} controls className="mb-1 h-8 w-full" />
+              <label className="mb-1 flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={v.musicOn !== false}
+                  disabled={busy || dirty}
+                  onChange={(e) => act(() => saveShortVideoAction(v.id, { musicOn: e.target.checked }))}
+                />
+                成片带这首配乐（自动压低音量，开头淡入、结尾淡出）
+              </label>
+              {v.music.seconds < filmSeconds(v) ? (
+                <p className="text-xs text-amber-300">这首配乐 {v.music.seconds} 秒，比成片短，结尾会没声音：重新做一首</p>
+              ) : null}
+              <p className="text-xs text-neutral-500">ElevenLabs 做的纯音乐，约 ${v.music.usd.toFixed(2)}。换了配乐要重新导出，成片里才会换。</p>
+              <button type="button" disabled={busy} onClick={makeMusic} className="mt-1 text-xs text-sky-300 underline disabled:opacity-40">
+                不喜欢，重新做一首（要花钱，先弹框）
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="mb-2 text-xs text-neutral-400">成片现在没有声音。AI 按成片长度做一首纯音乐，像家长给随手拍的视频配的背景音。</p>
+              <button type="button" disabled={busy} onClick={makeMusic} className="rounded bg-amber-400 px-3 py-1 text-sm font-medium text-black disabled:opacity-40">
+                AI 做一首配乐（要花钱，先弹框）
+              </button>
+            </>
+          )}
+        </div>
         {v.captions !== false && shots.some((s) => !s.hook && !s.caption.trim()) ? (
           <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-amber-300">
             这几镜的字幕还空着，导出时不显示：

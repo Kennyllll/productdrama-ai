@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 
 // 页面里的确认框 / 输入框，替代 window.confirm / window.prompt：浏览器挡掉弹框（“禁止此网页再显示对话框”）时也能用
-type Ask = { message: string; input?: string; resolve: (v: string | null) => void };
+type Ask = { message: string; input?: string; ok?: string; resolve: (v: string | null) => void };
 let push: ((a: Ask) => void) | null = null;
 
-const ask = (message: string, input?: string) => new Promise<string | null>((resolve) => (push ? push({ message, input, resolve }) : resolve(input === undefined ? (window.confirm(message) ? "" : null) : window.prompt(message, input))));
+const ask = (message: string, input?: string, ok?: string) => new Promise<string | null>((resolve) => (push ? push({ message, input, ok, resolve }) : resolve(input === undefined ? (window.confirm(message) ? "" : null) : window.prompt(message, input))));
 
 /** 确定 = true，取消 = false */
-export const askConfirm = async (message: string) => (await ask(message)) !== null;
+export const askConfirm = async (message: string, ok?: string) => (await ask(message, undefined, ok)) !== null;
 /** 点确定返回输入的文字，取消返回 null */
 export const askPrompt = (message: string, initial = "") => ask(message, initial);
 
@@ -47,7 +47,7 @@ export function ConfirmHost() {
             取消
           </button>
           <button type="button" autoFocus={cur.input === undefined} onClick={() => done(true)} className="rounded bg-amber-400 px-3 py-1 font-medium text-black">
-            确定
+            {cur.ok ?? "确定"}
           </button>
         </div>
       </div>

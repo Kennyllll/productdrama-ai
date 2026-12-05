@@ -43,3 +43,31 @@ export async function testElevenLabs(): Promise<{ used: number; limit: number; t
   const s = (await sub.json()) as { character_count?: number; character_limit?: number; tier?: string };
   return { used: s.character_count ?? 0, limit: s.character_limit ?? 0, tier: s.tier ?? "" };
 }
+
+const MUSIC_ERRORS: Record<number, string> = {
+  401: "ElevenLabs Key 无效，或这个 Key 没开「Music」权限：到 ElevenLabs 后台给 Key 勾上 Music",
+  402: "ElevenLabs 额度不够或套餐不含配乐：配乐要 Starter 以上的付费套餐",
+  403: "ElevenLabs 不让这个账号用配乐：配乐要 Starter 以上的付费套餐，Key 要开「Music」权限",
+  429: "ElevenLabs 请求太频繁或额度用完，请稍后再试",
+};
+
+/** 生成一首纯音乐（Eleven Music），返回 mp3；按秒数收费，失败不返回文件 */
+export async function composeMusic(prompt: string, seconds: number, model: string): Promise<Buffer> {
+  const key = getElevenLabsKey();
+  if (!key) throw new Error("还没配 ElevenLabs Key：先到「设置」里填");
+  const res = await fetch(`${BASE}/music`, {
+    method: "POST",
+    headers: { "xi-api-key": key, "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt, music_length_ms: Math.round(seconds * 1000), model_id: model, force_instrumental: true }),
+    signal: AbortSignal.timeout(300_000),
+  });
+  if (!res.ok) {
+    let why = "";
+    try {
+      const j = (await res.json()) as { detail?: string | { message?: string } };
+      why = typeof j.detail === "string" ? j.detail : (j.detail?.message ?? "");
+    } catch {}
+    throw new Error(`${MUSIC_ERRORS[res.status] ?? `ElevenLabs 返回 ${res.status}`}${why ? `（${why.slice(0, 200)}）` : ""}。这次没做出配乐`);
+  }
+  return Buffer.from(await res.arrayBuffer());
+}

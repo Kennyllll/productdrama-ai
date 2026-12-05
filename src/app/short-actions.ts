@@ -61,6 +61,8 @@ import {
   type ShotHook,
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
+import { MUSIC_MODEL, musicPrompt, musicSeconds, musicUsd } from "@/lib/short-music";
+import { composeMusic } from "@/lib/elevenlabs";
 import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, rideDirText, T_BAR_RE, handlebarSource, handlebarRefText, camKind } from "@/lib/shorts-set";
 import { findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
@@ -282,7 +284,7 @@ async function englishFromChinese(s: ShortShot): Promise<{ framePrompt?: string;
 
 export async function saveShortVideoAction(
   videoId: string,
-  patch: { title?: string; brief?: string; templateId?: string; resolution?: VideoResolution; sound?: boolean; exportSound?: boolean; conceptId?: string | null; shots?: Partial<ShortShot>[]; exportHooks?: string[]; captions?: boolean; colorId?: string | null },
+  patch: { title?: string; brief?: string; templateId?: string; resolution?: VideoResolution; sound?: boolean; exportSound?: boolean; musicOn?: boolean; conceptId?: string | null; shots?: Partial<ShortShot>[]; exportHooks?: string[]; captions?: boolean; colorId?: string | null },
 ): Promise<Result<StudioState>> {
   try {
     const v = load(videoId);
@@ -298,6 +300,7 @@ export async function saveShortVideoAction(
     if (patch.resolution !== undefined && patch.resolution in VIDEO_USD_PER_SEC) v.resolution = patch.resolution;
     if (patch.sound !== undefined) v.sound = patch.sound === true;
     if (patch.exportSound !== undefined) v.exportSound = patch.exportSound === true;
+    if (patch.musicOn !== undefined) v.musicOn = patch.musicOn === true;
     if (patch.conceptId !== undefined) v.conceptId = v.concepts.some((c) => c.id === patch.conceptId) ? patch.conceptId : null;
     if (patch.shots) {
       const jobs = listJobs(videoId);
@@ -3205,6 +3208,40 @@ export async function retargetTextAction(videoId: string): Promise<Result<{ note
     saveShortVideo(v);
     refresh(v);
     return { result: { notes, state: state(videoId) } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** AI 配乐报价：多长、多少钱、按什么要求做（不花钱） */
+export async function quoteMusicAction(videoId: string): Promise<Result<{ seconds: number; usd: number; prompt: string }>> {
+  try {
+    const v = load(videoId);
+    const seconds = musicSeconds(v);
+    return { result: { seconds, usd: musicUsd(seconds), prompt: musicPrompt() } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 用户批准后做一首配乐：价格比批准的高就不做 */
+export async function makeMusicAction(videoId: string, approvedUsd: number): Promise<Result<StudioState>> {
+  try {
+    const v = load(videoId);
+    const seconds = musicSeconds(v);
+    const usd = musicUsd(seconds);
+    if (usd > approvedUsd + 1e-9) throw new Error(`价格变了：现在要 $${usd.toFixed(2)}，没做。请重新点一次`);
+    const prompt = musicPrompt();
+    const buf = await composeMusic(prompt, seconds, MUSIC_MODEL);
+    const file = `music-${randomUUID().replace(/-/g, "").slice(0, 8)}.mp3`;
+    fs.writeFileSync(path.join(videoDir(v.projectId, v.id), file), buf);
+    addLedgerEntry({ projectId: v.projectId, shotCode: `${v.title} / 配乐`, kind: "sound", model: `elevenlabs ${MUSIC_MODEL}`, usd, note: `短视频 · AI 配乐 ${seconds} 秒（纯音乐，按官方价估算）` });
+    const cur = load(videoId);
+    cur.music = { file, prompt, seconds, usd, at: new Date().toISOString() };
+    cur.musicOn = true;
+    saveShortVideo(cur);
+    refresh(cur);
+    return { result: state(videoId) };
   } catch (e) {
     return fail(e);
   }
