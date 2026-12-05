@@ -160,7 +160,12 @@ def run(video, hires, box, out):
         except cv2.error: pass
         T = np.array([[1, 0, X0], [0, 1, Y0], [0, 0, 1.0]])
         Ra = np.vstack([R, [0, 0, 1]]).astype(np.float64)
-        Ms.append(T @ Ra @ np.linalg.inv(T) @ M)
+        Mr = T @ Ra @ np.linalg.inv(T) @ M
+        # ECC sometimes runs off to a wall or a shirt: keep the refinement only while it stays on the tracked spot
+        qr = cv2.perspectiveTransform(quad[None], Mr)[0]
+        ar = cv2.contourArea(qr) / max(1e-6, cv2.contourArea(q))
+        near = np.linalg.norm(qr.mean(0) - q.mean(0)) <= max(3.0, 0.3 * lh * np.sqrt(abs(np.linalg.det(W[:2, :2]))))
+        Ms.append(Mr if near and 0.85 < ar < 1.18 else M)
     # 2) smooth the logo corners over time (no jitter)
     C = np.array([cv2.perspectiveTransform(quad[None], M)[0] for M in Ms])
     Cs = C.copy()
