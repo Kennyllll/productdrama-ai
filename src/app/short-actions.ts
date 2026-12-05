@@ -1169,7 +1169,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
 }
 
 const FRAME_STYLE: Record<string, string> = {
-  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions, not beaming at the camera. Flat everyday daylight, no sunbeams or golden rim light, muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
+  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions, not beaming at the camera. Clothes and shoes carry no visible brand logos. Flat everyday daylight, no sunbeams or golden rim light, muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
   cinematic: "Vertical 9:16 cinematic film still, shot on cinema camera, motivated lighting, shallow depth of field, fine film grain. Photorealistic.",
 };
 
@@ -2113,7 +2113,7 @@ function productRefFilesSync(projectId: string, colorId?: string | null): RefFil
   const ref = (a: (typeof assets)[number]): RefFile => ({ file: assetPath(a), mime: a.mime, angle: a.angle ?? undefined, kind: a.kind });
   const color = colorId ? assets.filter((a) => a.kind === "color_photo" && a.colorId === colorId) : [];
   const photos = (color.length ? color : productPhotos(assets)).slice(0, 5).map(ref);
-  const renders = PRODUCT_REF_VIEWS.map((r) => path.join(refDir(projectId, colorId), `${r.name}.png`)).filter((f) => fs.existsSync(f)).map((file) => ({ file, mime: "image/png" }));
+  const renders = PRODUCT_REF_VIEWS.map((r) => path.join(refDir(projectId, colorId), `${r.name}.png`)).filter((f) => fs.existsSync(f)).map((file) => ({ file, mime: "image/png", kind: "render" }));
   const logo = assets.filter((a) => a.kind === "logo").slice(0, 1).map(ref);
   const stickers = assets.filter((a) => a.kind === "sticker").slice(0, 3).map(ref);
   const product = photos.length ? photos : renders;
@@ -2125,6 +2125,8 @@ const extraText = (f: RefFile) =>
     ? "is the brand logo artwork: the lettering on the product reads exactly like this, never mirrored"
     : f.kind === "sticker"
       ? "is a sticker on the product: show it only where the real photos show it"
+      : f.kind === "render"
+        ? "is a 3D render of the product from another angle (no real photo yet): copy part shapes, colors and logo only; which way the product faces comes only from the 3D blocking"
       : !f.angle
         ? "is another real product photo: copy part shapes, colors and logo only; which way the product faces comes only from the 3D blocking"
         : photoAngle(f.angle)
