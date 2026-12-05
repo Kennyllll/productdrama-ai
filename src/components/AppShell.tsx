@@ -43,7 +43,13 @@ const Group = ({ children }: { children: ReactNode }) => (
   <p className="hidden truncate px-3 pb-1 pt-4 text-[11px] tracking-wider text-neutral-500 lg:block">{children}</p>
 );
 
-export function AppShell({ children, projects }: { children: ReactNode; projects: ShellProject[] }) {
+export interface ShellTrial {
+  projectId: string;
+  spent: number | null;
+  budget: number | null;
+}
+
+export function AppShell({ children, projects, trial }: { children: ReactNode; projects: ShellProject[]; trial?: ShellTrial | null }) {
   const pathname = usePathname();
   const projectId = pathname.match(/^\/projects\/([^/]+)/)?.[1] ?? null;
   const page = pathname.split("/")[3] ?? "";
@@ -63,18 +69,26 @@ export function AppShell({ children, projects }: { children: ReactNode; projects
     <div className="min-h-screen bg-neutral-950 text-neutral-200 lg:flex">
       <aside className="border-b border-white/10 bg-black/40 lg:sticky lg:top-0 lg:h-screen lg:w-56 lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <div className="px-5 py-4">
-          <Link href="/dashboard" className="text-lg font-bold tracking-tight text-white">
+          <Link href={trial ? `/projects/${trial.projectId}/shorts` : "/dashboard"} className="text-lg font-bold tracking-tight text-white">
             Product<span className="text-amber-400">Drama</span> AI
           </Link>
+          {trial ? (
+            <p className="mt-2 w-fit rounded-full bg-white/10 px-2.5 py-0.5 text-xs text-neutral-300">
+              试用版{trial.budget ? ` · 已花 $${(trial.spent ?? 0).toFixed(2)} / $${trial.budget.toFixed(0)}` : ""}
+            </p>
+          ) : (
           <Link href="/settings#identity" className={`mt-2 block w-fit rounded-full px-2.5 py-0.5 text-xs ${actor.role === "admin" ? "bg-amber-400 text-black" : "bg-white/10 text-neutral-300"}`} title="点这里切换新手 / 管理员">
             {actor.role === "admin" ? "管理员" : "新手"}
             {actor.name && actor.name !== "新手" && actor.name !== "管理员" ? ` · ${actor.name}` : ""}
           </Link>
+          )}
         </div>
         <nav aria-label="主导航" className="flex gap-1 overflow-x-auto px-3 pb-4 lg:flex-col lg:overflow-visible">
-          <NavLink href="/dashboard" active={pathname === "/dashboard"}>
-            项目中心
-          </NavLink>
+          {!trial ? (
+            <NavLink href="/dashboard" active={pathname === "/dashboard"}>
+              项目中心
+            </NavLink>
+          ) : null}
           {project ? (
             <>
               <Group>{project.name}</Group>
@@ -86,6 +100,7 @@ export function AppShell({ children, projects }: { children: ReactNode; projects
                   ② 短视频
                 </NavLink>
               ) : null}
+              {!trial ? (
               <button
                 type="button"
                 onClick={() => setLongOpen(!showLong)}
@@ -96,7 +111,8 @@ export function AppShell({ children, projects }: { children: ReactNode; projects
               >
                 长视频 <span className="text-xs text-neutral-500">{showLong ? "▾" : "▸"}</span>
               </button>
-              {showLong ? (
+              ) : null}
+              {showLong && !trial ? (
                 <>
                   {workflowSteps
                     .filter((s) => s.key !== "product")
@@ -119,13 +135,17 @@ export function AppShell({ children, projects }: { children: ReactNode; projects
                   <NavLink href={href("ledger")} active={page === "ledger"}>
                     费用
                   </NavLink>
-                  <NavLink href={href("rules")} active={page === "rules"}>
-                    规则与决定
-                  </NavLink>
+                  {!trial ? (
+                    <NavLink href={href("rules")} active={page === "rules"}>
+                      规则与决定
+                    </NavLink>
+                  ) : null}
                 </>
               ) : null}
             </>
           ) : null}
+          {!trial ? (
+          <>
           <Group>所有产品共用</Group>
           <NavLink href="/families" active={pathname.startsWith("/families")}>
             家庭库
@@ -146,6 +166,8 @@ export function AppShell({ children, projects }: { children: ReactNode; projects
           <NavLink href="/trash" active={pathname.startsWith("/trash")}>
             回收站
           </NavLink>
+          </>
+          ) : null}
         </nav>
       </aside>
       <div className="min-w-0 flex-1">{children}</div>

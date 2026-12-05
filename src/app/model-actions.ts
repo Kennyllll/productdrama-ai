@@ -1,6 +1,7 @@
 "use server";
 
 import { addLedgerEntry } from "@/lib/shorts-repo";
+import { assertTrialBudget } from "@/lib/trial";
 import { COMPARE_USD } from "@/lib/fal-catalog";
 import { VISION_MODELS } from "@/lib/vision-qa";
 
@@ -192,6 +193,7 @@ export async function startModelAction(projectId: string, target: Target, colorI
   try {
     const q = plan(projectId, target, colorId, providerId, refAngle);
     if (Math.abs(q.usd - confirmUsd) > 0.001) throw new Error("价格变了，请重新确认");
+    assertTrialBudget(q.usd);
     const images: Record<string, string> = {};
     for (const [k, a] of Object.entries(q.files)) {
       if (!fs.existsSync(assetPath(a))) throw new Error(`照片文件不见了：${a.angle}`);

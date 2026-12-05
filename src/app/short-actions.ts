@@ -110,6 +110,7 @@ import { familyWord, leftovers, mapCast, swapText, type Swap, type TemplateCastM
 import { memberKind, memberText, filmerId, nameRoles, portraitFor, type FamilyMember } from "@/lib/families";
 import { fillActions } from "@/lib/auto-cast";
 import { fitFigureActions, promptConflicts } from "@/lib/shorts-conflicts";
+import { assertTrialBudget, trialBlock } from "@/lib/trial";
 
 type Result<T> = { error?: string; result?: T };
 const fail = (e: unknown) => ({ error: e instanceof HiggsfieldError || e instanceof AiError || e instanceof Error ? e.message : "操作失败" });
@@ -2049,6 +2050,8 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: BAR_PATCH_USD, seconds: 0, reason, overLimit });
     quote.model = BAR_PATCH_MODEL;
     quote.resolution = `只擦掉横杆中段和立管上半截重画，握把和手不动：从原图裁 ${plan.box.width}×${plan.box.height}，放大到 ${plan.size.width}×${plan.size.height}（约 ${((plan.size.width * plan.size.height) / 1e6).toFixed(2)} 百万像素）再贴回`;
+    const overTrial = trialBlock(quote.costUsd);
+    if (overTrial) quote.blocked.push(overTrial);
     return { v, s, kind, seconds: 0, prompt, hash, unit: BAR_PATCH_USD, quote, patch: { base: base.id, box: plan.box, size: plan.size, mask: plan.mask, plan } };
   }
   const secs = kind === "video" ? Math.round(seconds) : 0;
@@ -2093,6 +2096,8 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
       quote.blocked.push(`这一镜拍的是车的${need}，产品资料里还没有这一面的实物照：出图 AI 只能猜这一面的零件，车会画变形。先上传一张「${need}」实物照（免费）。左右长得一样的产品，也可以在产品资料里选「左右一样」，平台自动翻转另一面的照片`);
     }
   }
+  const overTrial = trialBlock(quote.costUsd);
+  if (overTrial) quote.blocked.push(overTrial);
   return { v, s, kind, seconds: secs, prompt, hash, unit, quote };
 }
 
@@ -3242,6 +3247,7 @@ export async function makeMusicAction(videoId: string, approvedUsd: number): Pro
     const seconds = musicSeconds(v);
     const usd = musicUsd(seconds);
     if (usd > approvedUsd + 1e-9) throw new Error(`价格变了：现在要 $${usd.toFixed(2)}，没做。请重新点一次`);
+    assertTrialBudget(usd);
     const prompt = musicPrompt();
     const buf = await composeMusic(prompt, seconds, MUSIC_MODEL);
     const file = `music-${randomUUID().replace(/-/g, "").slice(0, 8)}.mp3`;
@@ -3357,6 +3363,7 @@ export async function makeVoiceAction(videoId: string, approvedUsd: number): Pro
     const chars = todo.reduce((a, l) => a + l.text.trim().length, 0);
     const usd = voiceUsd(chars);
     if (usd > approvedUsd + 1e-9) throw new Error(`价格变了：现在要 $${usd.toFixed(2)}，没做。请重新点一次`);
+    assertTrialBudget(usd);
     const dir = videoDir(v.projectId, v.id);
     const voiceId = v.voice!.voiceId;
     const made: { shotId: string; file: string; seconds: number; chars: number }[] = [];

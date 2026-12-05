@@ -1,0 +1,18 @@
+# 试用版：只开放一个产品，带链接密码和总预算。放在公司微型电脑 ~/productdrama-trial/
+# .env 里写 PD_TRIAL_PROJECT / PD_TRIAL_KEY / PD_TRIAL_BUDGET / PD_TRIAL_SINCE（不进 git）
+services:
+  app:
+    build: ./app
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:3100:3000"
+    volumes:
+      - ./data:/app/data
+      - ./uploads:/app/uploads
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://app:3000
+    depends_on:
+      - app

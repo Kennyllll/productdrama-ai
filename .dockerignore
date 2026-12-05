@@ -1,0 +1,11 @@
+node_modules
+.next
+.next-app
+.next-build
+.git
+data
+uploads
+.brain-test
+run-price
+*.db*
+.env*
