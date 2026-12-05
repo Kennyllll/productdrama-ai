@@ -995,7 +995,7 @@ export function ShortStudio({
               ? ["在下面 4 个创意里点一个，点了就自动出分镜", null]
               : ["点「按选中创意出分镜」", null]
           : todo
-            ? [`${todo.hook ? "开头" : `#${shots.indexOf(todo) + 1}`}「${todo.beat}」：${DO[todo.stage] ?? ""}`, todo.id]
+            ? [`${todo.hook ? "开头" : `#${shots.indexOf(todo) + 1}`}「${todo.beat}」：${DO[todo.stage] ?? ""}${!todo.hook && shots.some((s) => s.hook && s.stage !== "accepted") ? "（先做正文，开头最后做）" : ""}`, todo.id]
             : ["镜头都采用了：到最下面「预览与导出」出成片", null];
         return (
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3">
