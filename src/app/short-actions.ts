@@ -62,7 +62,8 @@ import {
 } from "@/lib/shorts";
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
 import { MUSIC_MODEL, musicPrompt, musicSeconds, musicUsd } from "@/lib/short-music";
-import { composeMusic } from "@/lib/elevenlabs";
+import { composeMusic, speak } from "@/lib/elevenlabs";
+import { maxWords, VOICE_MODEL, voiceLabel, VOICES, voiceSlots, voiceUsd } from "@/lib/short-voice";
 import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, rideDirText, T_BAR_RE, handlebarSource, handlebarRefText, camKind } from "@/lib/shorts-set";
 import { findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
@@ -3251,6 +3252,138 @@ export async function makeMusicAction(videoId: string, approvedUsd: number): Pro
     cur.musicOn = true;
     saveShortVideo(cur);
     refresh(cur);
+    return { result: state(videoId) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+const voicePending = (v: ShortVideo) => (v.voice?.lines ?? []).filter((l) => l.text.trim() && !l.file);
+
+/** AI 写广告人声：每段一句英文旁白，只用产品资料里有的卖点（花不到 $0.01 写文字） */
+export async function writeVoiceLinesAction(videoId: string): Promise<Result<StudioState>> {
+  try {
+    const v = load(videoId);
+    if (!v.shots.some((s) => s.stage === "accepted")) throw new Error("镜头都做好、采用以后，再写旁白");
+    const slots = voiceSlots(v);
+    const shots = slots.map((x) => {
+      const s = v.shots.find((y) => y.id === x.shotId)!;
+      return { id: x.shotId, opening: x.hook, seconds: x.seconds, maxWords: maxWords(x.seconds), picture: s.description, caption: s.caption };
+    });
+    const { data } = await chatJson({
+      system:
+        "You write the spoken voiceover for a short TikTok product video that looks like a real parent filmed it on a phone. Write ONE short English line per segment, in order, spoken by the parent filming: casual, warm, natural, like talking to friends, not an announcer reading an ad. " +
+        "Each line must fit its segment: at most maxWords words. The opening line grabs attention in the first second. The last line can be a soft call to action that matches its caption. A line may repeat the idea of the caption but should not read it word for word. " +
+        "Only mention product features that are in productFacts. Never invent prices, discounts, ages, safety claims, awards or other brands. No emojis, no hashtags. " +
+        'Return JSON only: {"lines": [{"id": string, "text": string}]}.',
+      user: JSON.stringify({ productFacts: productText(v.projectId), shots }),
+      maxTokens: 2000,
+      thinking: false,
+      timeoutMs: 120_000,
+      bill: billOf(v, "写旁白"),
+    });
+    const out = (data as { lines?: unknown[] } | null)?.lines;
+    if (!Array.isArray(out) || !out.length) throw new AiError("AI 没有写出旁白，请重试");
+    const cur = load(videoId);
+    const lines = slots.map((x, i) => {
+      const d = ((out.find((y) => (y as { id?: unknown })?.id === x.shotId) ?? out[i]) ?? {}) as { text?: unknown };
+      const text = typeof d.text === "string" ? d.text.trim().slice(0, 300) : "";
+      return { shotId: x.shotId, text };
+    });
+    cur.voice = { voiceId: cur.voice?.voiceId ?? VOICES[0].id, lines, usd: cur.voice?.usd ?? 0 };
+    saveShortVideo(cur);
+    refresh(cur);
+    return { result: state(videoId) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 改旁白、换声音、开关人声（免费）：改过的句子和换声音后要重新配音 */
+export async function saveVoiceAction(videoId: string, patch: { voiceId?: string; lines?: { shotId: string; text: string }[]; voiceOn?: boolean }): Promise<Result<StudioState>> {
+  try {
+    const v = load(videoId);
+    if (patch.voiceOn !== undefined) v.voiceOn = patch.voiceOn === true;
+    if (v.voice && patch.voiceId && VOICES.some((x) => x.id === patch.voiceId) && patch.voiceId !== v.voice.voiceId) {
+      v.voice.voiceId = patch.voiceId;
+      v.voice.lines = v.voice.lines.map((l) => ({ shotId: l.shotId, text: l.text }));
+    }
+    if (v.voice && patch.lines)
+      v.voice.lines = v.voice.lines.map((l) => {
+        const n = patch.lines!.find((x) => x.shotId === l.shotId);
+        const text = n ? n.text.trim().slice(0, 300) : l.text;
+        return text === l.text ? l : { shotId: l.shotId, text };
+      });
+    saveShortVideo(v);
+    refresh(v);
+    return { result: state(videoId) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 配音报价：还没配的句子一共多少字母、多少钱（不花钱） */
+export async function quoteVoiceAction(videoId: string): Promise<Result<{ lines: number; chars: number; usd: number; voice: string }>> {
+  try {
+    const v = load(videoId);
+    const todo = voicePending(v);
+    if (!todo.length) throw new Error("没有要配音的句子：先写旁白");
+    const chars = todo.reduce((a, l) => a + l.text.trim().length, 0);
+    return { result: { lines: todo.length, chars, usd: voiceUsd(chars), voice: voiceLabel(v.voice?.voiceId) } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+async function audioSeconds(file: string): Promise<number> {
+  if (!ffmpegPath) throw new Error("找不到 ffmpeg");
+  const err = await execFileP(ffmpegPath, ["-i", file]).then(() => "", (e: { stderr?: string }) => e.stderr ?? "");
+  const m = err.match(/Duration: (\d+):(\d+):([\d.]+)/);
+  if (!m) throw new Error("读不出配音的长度");
+  return Math.round((Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) * 100) / 100;
+}
+
+/** 用户批准后配音：只配还没配的句子；价格比批准的高就不做；配出几句就记几句的钱 */
+export async function makeVoiceAction(videoId: string, approvedUsd: number): Promise<Result<StudioState>> {
+  try {
+    const v = load(videoId);
+    const todo = voicePending(v);
+    if (!todo.length) throw new Error("没有要配音的句子：先写旁白");
+    const chars = todo.reduce((a, l) => a + l.text.trim().length, 0);
+    const usd = voiceUsd(chars);
+    if (usd > approvedUsd + 1e-9) throw new Error(`价格变了：现在要 $${usd.toFixed(2)}，没做。请重新点一次`);
+    const dir = videoDir(v.projectId, v.id);
+    const voiceId = v.voice!.voiceId;
+    const made: { shotId: string; file: string; seconds: number; chars: number }[] = [];
+    let error: unknown = null;
+    for (const l of todo) {
+      try {
+        const buf = await speak(l.text.trim(), voiceId, VOICE_MODEL);
+        const file = `voice-${randomUUID().replace(/-/g, "").slice(0, 8)}.mp3`;
+        fs.writeFileSync(path.join(dir, file), buf);
+        made.push({ shotId: l.shotId, file, seconds: await audioSeconds(path.join(dir, file)), chars: l.text.trim().length });
+      } catch (e) {
+        error = e;
+        break;
+      }
+    }
+    const done = made.reduce((a, m) => a + m.chars, 0);
+    const paid = made.length ? voiceUsd(done) : 0;
+    if (made.length)
+      addLedgerEntry({ projectId: v.projectId, shotCode: `${v.title} / 人声`, kind: "sound", model: `elevenlabs ${VOICE_MODEL}`, usd: paid, note: `短视频 · AI 人声 ${made.length} 句 ${done} 个字母（${voiceLabel(voiceId)}，按官方价估算）` });
+    const cur = load(videoId);
+    if (cur.voice) {
+      cur.voice.lines = cur.voice.lines.map((l) => {
+        const m = made.find((x) => x.shotId === l.shotId);
+        return m ? { ...l, file: m.file, seconds: m.seconds } : l;
+      });
+      cur.voice.usd = Math.round((cur.voice.usd + paid) * 1000) / 1000;
+      cur.voice.at = new Date().toISOString();
+      if (made.length) cur.voiceOn = true;
+    }
+    saveShortVideo(cur);
+    refresh(cur);
+    if (error) throw error;
     return { result: state(videoId) };
   } catch (e) {
     return fail(e);

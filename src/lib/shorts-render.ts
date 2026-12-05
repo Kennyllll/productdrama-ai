@@ -12,6 +12,7 @@ import { finalPath, getJob, videoDir } from "@/lib/shorts-repo";
 import { shotClipPath } from "@/lib/logo-lock";
 import { handheldFilters } from "@/lib/handheld";
 import { musicMix } from "@/lib/short-music";
+import { lineTempo, soundMix } from "@/lib/short-voice";
 
 const run = promisify(execFile);
 const FONTS = path.join(process.cwd(), "assets", "fonts");
@@ -85,7 +86,9 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
   const segs: string[] = [];
   let total = 0;
   let voiced = false;
+  const starts = new Map<string, number>();
   for (const [i, s] of shots.entries()) {
+    if (!starts.has(s.id)) starts.set(s.id, total);
     if (s.endCard) {
       const logo = brandLogoPath(v.projectId);
       if (!logo) throw new Error("Logo 片尾要用品牌 Logo：先到产品资料上传 Logo（PNG 或 JPG）");
@@ -143,11 +146,22 @@ export async function renderShort(v: ShortVideo, dest = finalPath(v), hookId?: s
   }
   const list = path.join(work, "list.txt");
   fs.writeFileSync(list, segs.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"));
-  const music = v.music && v.musicOn !== false ? path.join(videoDir(v.projectId, v.id), v.music.file) : null;
-  const joined = music && fs.existsSync(music) ? path.join(work, "joined.mp4") : dest;
+  const dir = videoDir(v.projectId, v.id);
+  const music = v.music && v.musicOn !== false && fs.existsSync(path.join(dir, v.music.file)) ? path.join(dir, v.music.file) : null;
+  const lines =
+    v.voiceOn && v.voice
+      ? v.voice.lines
+          .filter((l) => l.file && l.seconds && starts.has(l.shotId) && fs.existsSync(path.join(dir, l.file)))
+          .map((l) => ({ file: path.join(dir, l.file!), start: Math.round((starts.get(l.shotId)! + 0.15) * 100) / 100, seconds: l.seconds! }))
+          .sort((a, b) => a.start - b.start)
+      : [];
+  const joined = music || lines.length ? path.join(work, "joined.mp4") : dest;
   await run(ffmpegPath, ["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", joined], { maxBuffer: 1 << 24 });
-  if (music && joined !== dest)
-    await run(ffmpegPath, ["-y", "-i", joined, "-i", music, "-filter_complex", musicMix(total, voiced), "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dest], { maxBuffer: 1 << 24 });
+  if (joined !== dest) {
+    const timed = lines.map((l, i) => ({ start: l.start, tempo: lineTempo(l.seconds, (lines[i + 1]?.start ?? total) - l.start) }));
+    const mix = lines.length ? soundMix({ total, voiced, music: !!music, lines: timed }) : musicMix(total, voiced);
+    await run(ffmpegPath, ["-y", "-i", joined, ...(music ? ["-i", music] : []), ...lines.flatMap((l) => ["-i", l.file]), "-filter_complex", mix, "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dest], { maxBuffer: 1 << 24 });
+  }
   fs.rmSync(work, { recursive: true, force: true });
   return dest;
 }

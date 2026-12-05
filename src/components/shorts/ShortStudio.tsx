@@ -31,6 +31,10 @@ import {
   renderShortAction,
   makeMusicAction,
   quoteMusicAction,
+  writeVoiceLinesAction,
+  saveVoiceAction,
+  quoteVoiceAction,
+  makeVoiceAction,
   rewriteShotAction,
   studioStateAction,
   clearRunErrorAction,
@@ -111,6 +115,7 @@ import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
 import { ColorKits } from "@/components/workbench/ProductKit";
 import { ExportGate } from "@/components/shorts/ExportGate";
 import { filmSeconds } from "@/lib/short-music";
+import { VOICES } from "@/lib/short-voice";
 import { NeedKey } from "@/components/shorts/NeedKey";
 import { exportReport } from "@/lib/export-check";
 import { storyStale } from "@/lib/story-check";
@@ -241,6 +246,27 @@ export function ShortStudio({
       );
       if (!yes) return;
       apply(await makeMusicAction(v.id, q.result.usd), "配乐做好了：重新导出，成片里才有");
+    });
+  const writeVoice = () =>
+    start(async () => {
+      const yes = await askConfirm(
+        `AI 按每镜的画面和字幕写广告人声（英文，每镜一句，像拍视频的家长随口说）\n\n本次费用：不到 $0.01（AI 写文字）\n写好你可以直接改，配音另外弹框问你`,
+        "确定",
+      );
+      if (!yes) return;
+      apply(await writeVoiceLinesAction(v.id), "旁白写好了：看一下，不满意直接改，再点「配音」");
+    });
+  const makeVoice = () =>
+    start(async () => {
+      const q = await quoteVoiceAction(v.id);
+      if (q.error || !q.result) return apply({ error: q.error ?? "算不出配音价格" });
+      const usd = `$${q.result.usd.toFixed(2)}`;
+      const yes = await askConfirm(
+        `用 ElevenLabs 配音 ${q.result.lines} 句，共 ${q.result.chars} 个字母\n声音：${q.result.voice}\n\n本次费用：约 ${usd}（官方价每 1000 个字母 $0.08）\n只配还没配过的句子；改过词或换了声音的句子要重配`,
+        `批准并花约 ${usd}`,
+      );
+      if (!yes) return;
+      apply(await makeVoiceAction(v.id, q.result.usd), "人声配好了：重新导出，成片里才有");
     });
   const vt = videoTheme(v);
   const themeLabel = `${THEMES.find((t) => t.id === vt.theme)?.label ?? "无节日"}${vt.theme === "custom" && vt.themeText ? `（${vt.themeText}）` : ""}`;
@@ -2526,6 +2552,75 @@ export function ShortStudio({
               </p>
               <button type="button" disabled={busy || !v.shots.some((s) => s.stage === "accepted")} onClick={makeMusic} className="rounded bg-amber-400 px-3 py-1 text-sm font-medium text-black disabled:opacity-40">
                 AI 做一首配乐（要花钱，先弹框）
+              </button>
+            </>
+          )}
+        </div>
+        <div className="mb-2 rounded-lg border border-white/10 bg-neutral-950/40 p-3 text-sm text-neutral-200">
+          <div className="mb-1 font-medium">广告人声</div>
+          {v.voice ? (
+            <>
+              <label className="mb-1 flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={v.voiceOn === true}
+                  disabled={busy || dirty || !v.voice.lines.some((l) => l.file)}
+                  onChange={(e) => act(() => saveVoiceAction(v.id, { voiceOn: e.target.checked }))}
+                />
+                成片带人声（人声最清楚，配乐自动压低）
+              </label>
+              <label className="mb-2 flex items-center gap-2 text-xs text-neutral-400">
+                声音
+                <select
+                  value={v.voice.voiceId}
+                  disabled={busy}
+                  onChange={(e) => act(() => saveVoiceAction(v.id, { voiceId: e.target.value }))}
+                  className="rounded border border-white/10 bg-neutral-900 px-1 py-0.5 text-neutral-200"
+                >
+                  {VOICES.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {v.voice.lines.map((l) => {
+                const k = v.shots.findIndex((s) => s.id === l.shotId);
+                return (
+                  <div key={`${l.shotId}-${l.text}`} className="mb-2">
+                    <div className="text-xs text-neutral-400">{v.shots[k]?.hook ? "开头" : `#${k + 1}`}{l.file ? "" : l.text.trim() ? " · 还没配音" : " · 这镜不说话"}</div>
+                    <textarea
+                      defaultValue={l.text}
+                      disabled={busy}
+                      rows={2}
+                      onBlur={(e) => e.target.value.trim() !== l.text && act(() => saveVoiceAction(v.id, { lines: [{ shotId: l.shotId, text: e.target.value }] }))}
+                      className="w-full rounded border border-white/10 bg-neutral-900 px-2 py-1 text-sm text-neutral-100"
+                    />
+                    {l.file ? <audio src={`/api/shorts/${v.id}?voice=${l.file}`} controls className="h-7 w-full" /> : null}
+                  </div>
+                );
+              })}
+              <p className="text-xs text-neutral-500">ElevenLabs 配音，已花约 ${v.voice.usd.toFixed(2)}。改了词或声音要重新配音、重新导出，成片里才会换。</p>
+              <div className="mt-1 flex flex-wrap items-center gap-3">
+                {v.voice.lines.some((l) => l.text.trim() && !l.file) ? (
+                  <button type="button" disabled={busy} onClick={makeVoice} className="rounded bg-amber-400 px-3 py-1 text-sm font-medium text-black disabled:opacity-40">
+                    配音（要花钱，先弹框）
+                  </button>
+                ) : null}
+                <button type="button" disabled={busy} onClick={writeVoice} className="text-xs text-sky-300 underline disabled:opacity-40">
+                  不满意，AI 重写旁白（不到 $0.01，先弹框）
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="mb-2 text-xs text-neutral-400">
+                {v.shots.some((s) => s.stage === "accepted")
+                  ? "成片默认没有人声。要的话，AI 先按每镜画面写一句英文旁白，你看过再配音。"
+                  : "镜头都做好、采用以后，再加人声。"}
+              </p>
+              <button type="button" disabled={busy || !v.shots.some((s) => s.stage === "accepted")} onClick={writeVoice} className="rounded bg-neutral-200 px-3 py-1 text-sm font-medium text-black disabled:opacity-40">
+                加广告人声：AI 写旁白（不到 $0.01，先弹框）
               </button>
             </>
           )}

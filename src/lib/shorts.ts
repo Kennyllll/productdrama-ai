@@ -301,6 +301,10 @@ export interface ShortVideoData {
   music?: { file: string; prompt: string; seconds: number; usd: number; at: string };
   /** 导出成片带不带配乐；有配乐时默认带 */
   musicOn?: boolean;
+  /** 广告人声：每段一句英文旁白（AI 写、可改），配好的每句一个 mp3（file），seconds = 这句多长 */
+  voice?: { voiceId: string; lines: { shotId: string; text: string; file?: string; seconds?: number }[]; usd: number; at?: string };
+  /** 导出成片带不带人声；默认不带 */
+  voiceOn?: boolean;
   /** 整条视频谁拿手机（家庭位 1 的成员 id）；空 = 不指定 */
   filmer?: string;
   /** 从哪个模板（哪一版）套来的 */

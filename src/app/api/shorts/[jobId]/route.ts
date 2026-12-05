@@ -22,6 +22,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ jobId: s
     if (!v) return new Response("Not found", { status: 404 });
     return fileResponse(req, endCardStillPath(v), "image/png", csp);
   }
+  const vf = new URL(req.url).searchParams.get("voice");
+  if (vf) {
+    const v = getShortVideo(jobId);
+    if (!v?.voice?.lines.some((l) => l.file === vf) || !/^voice-[0-9a-f]{8}\.mp3$/.test(vf)) return new Response("Not found", { status: 404 });
+    return fileResponse(req, path.join(videoDir(v.projectId, v.id), vf), "audio/mpeg", csp);
+  }
   if (new URL(req.url).searchParams.get("music") === "1") {
     const v = getShortVideo(jobId);
     if (!v?.music || !/^music-[0-9a-f]{8}\.mp3$/.test(v.music.file)) return new Response("Not found", { status: 404 });

@@ -71,3 +71,31 @@ export async function composeMusic(prompt: string, seconds: number, model: strin
   }
   return Buffer.from(await res.arrayBuffer());
 }
+
+const VOICE_ERRORS: Record<number, string> = {
+  401: "ElevenLabs Key 无效，或这个 Key 没开「Text to Speech」权限：到 ElevenLabs 后台给 Key 勾上",
+  402: "ElevenLabs 额度不够：到 ElevenLabs 后台加额度",
+  403: "ElevenLabs 不让这个账号用这个声音：要付费套餐",
+  429: "ElevenLabs 请求太频繁或额度用完，请稍后再试",
+};
+
+/** 一句话配音（Text to Speech），返回 mp3；按字母数收费，失败不返回文件 */
+export async function speak(text: string, voiceId: string, model: string): Promise<Buffer> {
+  const key = getElevenLabsKey();
+  if (!key) throw new Error("还没配 ElevenLabs Key：先到「设置」里填");
+  const res = await fetch(`${BASE}/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, {
+    method: "POST",
+    headers: { "xi-api-key": key, "Content-Type": "application/json" },
+    body: JSON.stringify({ text, model_id: model, voice_settings: { stability: 0.4, similarity_boost: 0.75, style: 0.3, use_speaker_boost: true } }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) {
+    let why = "";
+    try {
+      const j = (await res.json()) as { detail?: string | { message?: string } };
+      why = typeof j.detail === "string" ? j.detail : (j.detail?.message ?? "");
+    } catch {}
+    throw new Error(`${VOICE_ERRORS[res.status] ?? `ElevenLabs 返回 ${res.status}`}${why ? `（${why.slice(0, 200)}）` : ""}。这句没配出来`);
+  }
+  return Buffer.from(await res.arrayBuffer());
+}
