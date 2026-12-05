@@ -1269,12 +1269,14 @@ export function ShortStudio({
                       : s.stage === "video_ready"
                         ? "accept"
                         : null;
-            const gate = (a: StageAction, label: string, enabled: boolean, blocked = false) => !enabled ? null : (
+            const gate = (a: StageAction, label: string, enabled: boolean, blocked: string | false = false) => !enabled ? null : (
+              <>
               <button
                 className={a === mainAct && !blocked ? primary : btn}
                 disabled={
-                  busy || dirty || !saved || !enabled || wait > 0 || runBusy || blocked
+                  busy || dirty || !saved || !enabled || wait > 0 || runBusy || !!blocked
                 }
+                title={blocked || undefined}
                 onClick={async () => {
                   const sy = st.sync?.[s.id];
                   const list = sy ? [...sy.changes, ...sy.issues] : [];
@@ -1298,6 +1300,8 @@ export function ShortStudio({
               >
                 {label}
               </button>
+              {blocked ? <span className="self-center text-xs text-amber-300">{blocked}</span> : null}
+              </>
             );
             // 先用这一种（首帧 / 视频）上次检查报的问题；「看过了可以接受」这类放行备注不是重做原因
             const redoGuess = (x: typeof s, k: JobKind) => {
@@ -2214,7 +2218,7 @@ export function ShortStudio({
                         };
                         return (
                           <>
-                            {gate(bad || still ? "accept_force" : "accept", still ? "问题还在，仍然采用" : bad ? "我看过了，仍然采用" : vc && !vc.failed ? "采用" : "没自动检查：我逐秒看过了，采用", s.stage === "video_ready", unchecked)}
+                            {gate(bad || still ? "accept_force" : "accept", still ? "问题还在，仍然采用" : bad ? "我看过了，仍然采用" : vc && !vc.failed ? "采用" : "没自动检查：我逐秒看过了，采用", s.stage === "video_ready", unchecked && "先在下面「返工问题」里对照新旧两版，标「已解决」或「仍存在」，才能采用")}
                             {!vc && s.stage === "video_ready" ? (
                               <button type="button" className={btn} disabled={busy || runBusy || rechecking === s.id} title="只看视频，不重新出视频" onClick={recheckVideo}>
                                 {rechecking === s.id ? "正在检查…" : "自动检查视频（约 $0.01–$0.05）"}
