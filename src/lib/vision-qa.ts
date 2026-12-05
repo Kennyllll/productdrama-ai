@@ -307,7 +307,7 @@ export async function reviewKeyframe(o: { image: Buffer; productRef?: Buffer; zo
     `5. Both tires of the ${name} touch the ground with contact shadows, unless a person lifts it.`,
     "6. Human anatomy is correct (hands, fingers, limbs, faces), and adults and children are scaled correctly to each other and to the scene.",
     "7. The location reads as a real North American suburban setting consistent with the description.",
-    "8. No garbled text, watermarks or extra logos on the product (brand logos on people's clothes or shoes are fine, never an issue).",
+    "8. No garbled text, watermarks or extra logos on the product ; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).",
     "Before judging, look closely at every vehicle: count its visible wheels and check each wheel is a separate round wheel on its own axle (a motorcycle has exactly 2 wheels, front and rear; watch for an extra wheel hidden behind people or other objects).",
     'Return JSON only: {"vehicles": [{"name": string, "wheels": number, "ok": boolean, "problem": string}], "pass": boolean, "issues": string[]}. Each issue is ONE short sentence in Simplified Chinese naming the object and the problem (e.g. "摩托车有三个轮子"); include every vehicle problem in issues too. pass must be false if there is any issue.',
   ].join("\n");
@@ -423,7 +423,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
         ]
       : []),
     o.holiday === "none" ? "5. No holiday decorations, Christmas trees or holiday outfits. Gifts, gift bows or wrapping only where the shot text above asks for them (e.g. a red bow tied on the product for a gift is correct)." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
-    `6. Must not appear: the person filming (body parts that the "person filming" line above allows at the frame edge, e.g. slipper toes or a hand, are correct and never an issue; a loose shoe or toy lying on the ground is a prop, not an extra person)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product (brand logos on people's clothes or shoes are fine, never an issue).`,
+    `6. Must not appear: the person filming (body parts that the "person filming" line above allows at the frame edge, e.g. slipper toes or a hand, are correct and never an issue; a loose shoe or toy lying on the ground is a prop, not an extra person)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product ; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     `8. Framing like a parent's phone video: empty ground or floor below the lowest wheel or foot takes at most about ${o.groundMax ?? 20}% of the frame height; the ${name} (with its rider, if any) is not tiny; an adult next to the product is not shown full-length standing while the ${name} is a small object at their feet.`,
     "9. Nobody looks straight into the lens.",
