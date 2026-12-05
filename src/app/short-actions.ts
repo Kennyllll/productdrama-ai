@@ -72,7 +72,7 @@ import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision 
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
-import { cleanCarDraft, cleanShotNotes, dropGlare, frameLimit, refLines } from "@/lib/prompt-clean";
+import { cleanCarDraft, cleanShotNotes, dropGlare, dropSlow, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
 import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
 import { blockingText, handContacts, handlebarOnScreen, itemSight, PEDAL_RULE } from "@/lib/shorts-blocking";
@@ -1994,16 +1994,16 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   const sp = specialText(v, s);
   const riding = (s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct);
   const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `The two pedals stay 180° apart${riding ? " and go round in opposite directions" : ""}.\n` : "";
-  const steer = `${s.layout?.bike && rigOf(v) && !still ? "The handlebar, front wheel and front pedals turn together; the rear wheels never steer.\n" : ""}${s.layout?.bike && noPushBar(v.projectId) ? `${NO_PUSH_BAR} Nothing grows out of it.\n` : ""}`;
+  const steer = `${s.layout?.bike && rigOf(v) && !still ? "The handlebar and front wheel turn together; the rear wheels never steer.\n" : ""}${s.layout?.bike && noPushBar(v.projectId) ? `${NO_PUSH_BAR} Nothing grows out of it.\n` : ""}`;
   // 骑向镜头时车越来越大、角度一直变，模型最容易画错结构：改成横着骑过画面
-  const motion0 = dropGlare(s.motionPrompt.replace(/^English:\s*/i, ""));
-  const motion = riding ? dropCameraMoves(motion0).replace(/\b(?:straight |directly )?(?:toward|towards|at|into) (?:the )?(?:camera|lens|viewer|parents|mom|dad|mommy|daddy|them)\b/gi, "slowly forward across the frame, front wheel first") : dropCameraMoves(motion0);
+  const motion0 = dropSlow(dropGlare(s.motionPrompt.replace(/^English:\s*/i, "")));
+  const motion = riding ? dropCameraMoves(motion0).replace(/\b(?:straight |directly )?(?:toward|towards|at|into) (?:the )?(?:camera|lens|viewer|parents|mom|dad|mommy|daddy|them)\b/gi, "forward across the frame, front wheel first") : dropCameraMoves(motion0);
   const moving = !!s.layout?.move && s.layout.move.kind !== "static";
   const stay = still
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
-    : `The product keeps its exact shape, parts and logo in every frame.${riding ? ` The rider is already seated and pedals slowly forward, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
+    : `The product keeps its exact shape, parts and logo in every frame.${riding ? ` The rider is already seated and ${rigOf(v)?.footY !== undefined ? "pedals" : "pushes along with both feet"} forward at a normal kid's pace, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
 `;
-  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : "Same people, wardrobe, room and lighting as the first frame throughout; no new people appear."} Looks like real phone footage a parent shot for TikTok: natural speed, no slow motion, no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally; nobody holds a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
+  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : "Same people, wardrobe, room and lighting as the first frame throughout; no new people appear."} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally; nobody holds a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
 }
 
 interface Prepared {

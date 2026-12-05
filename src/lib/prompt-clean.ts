@@ -36,6 +36,16 @@ export function dropGlare(t: string): string {
   return clauses(t).filter((c) => !GLARE.test(c) && !AD_LOOK.test(c)).join(", ").replace(/\.,/g, ".").replace(/,\s*$/, "");
 }
 
+/** 「慢慢滑」「轻轻推」：视频模型会把整段拍成慢动作；小孩真实动作快、有点急 */
+export function dropSlow(t: string): string {
+  return t
+    .replace(/\b(?:very |really )?(?:slowly|gently|gradually|softly|leisurely|calmly|unhurriedly)\b\s*/gi, "")
+    .replace(/\bslow(?!\s*(?:motion|-motion|mo)\b)\s+(?=[a-z])/gi, "")
+    .replace(/\s+([,.])/g, "$1")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
 const SIDE_EN = /\b(?:on|in|to|at)\s+the\s+(?:far\s+)?(?:left|right)(?:\s+(?:side|half|third|edge))?(?:\s+of\s+the\s+(?:frame|screen|shot|image|picture))?/gi;
 const SIDE_ZH = /在?画面(?:的)?(?:左|右)(?:边|侧|半边|方|半)?/g;
 const WEAR_ZH = /穿|T\s*恤|牛仔|外套|衬衫|裙|毛衣|卫衣|夹克|帽子|围巾/;

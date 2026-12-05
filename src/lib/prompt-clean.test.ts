@@ -27,3 +27,10 @@ test("车里自拍草稿：脸的左右改成中间，衣服删掉", () => {
   const zh = cleanCarDraft("Maya 坐在驾驶座上，脸在画面右边，穿旧T恤和牛仔裤，对着镜头说话。", "zh");
   assert.equal(zh, "Maya 坐在驾驶座上，脸在画面中间，对着镜头说话。");
 });
+
+test("动作提示词删掉「慢慢、轻轻」，不然视频像慢动作；no slow motion 不动", async () => {
+  const { dropSlow } = await import("@/lib/prompt-clean");
+  assert.equal(dropSlow("Leo pushes off with his feet, glides forward slowly, the bike tilts."), "Leo pushes off with his feet, glides forward, the bike tilts.");
+  assert.equal(dropSlow("Ryan gently pushes the bike, a slow walk toward Leo."), "Ryan pushes the bike, a walk toward Leo.");
+  assert.equal(dropSlow("natural speed, no slow motion"), "natural speed, no slow motion");
+});
