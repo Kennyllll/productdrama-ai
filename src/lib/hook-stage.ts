@@ -96,7 +96,7 @@ export function cleanHookPeople(raw: unknown, members: FamilyMember[] | undefine
     let actionEn = str(o.actionEn, 200);
     // 3D 里只有骑车的人碰得到车（车把被骑的人握着），旁边的人写扶车 / 碰车就做不出来
     if (!onProduct && pose !== "hold" && TOUCH.test(stripNeg(action))) {
-      const ok = pose === "crouch" ? ["蹲在车旁看着", "crouching beside the trike, watching"] : ["站在车旁看着", "standing beside the trike, watching"];
+      const ok = pose === "crouch" ? ["蹲在车旁看着", "crouching beside the product, watching"] : ["站在车旁看着", "standing beside the product, watching"];
       dropped.push(`${name}「${action}」3D 里做不到（旁边的人碰不到车），改成「${ok[0]}」`);
       action = ok[0];
       actionEn = ok[1];

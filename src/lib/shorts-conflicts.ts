@@ -79,12 +79,12 @@ export function safeAction(f: ReturnType<typeof figuresOf>[number], l: SetLayout
       ? { action: "坐在座椅上，双手握车把，双脚踩在脚踏上", actionEn: "sitting on the saddle, both hands on the handlebar grips, both feet on the pedals" }
       : { action: "坐在座椅上，双手握车把", actionEn: "sitting on the saddle, both hands on the handlebar grips" };
   const kid = figuresOf(l).some((x) => x.id !== f.id && x.kind === "child");
-  const at = kid ? ["看着孩子", "watching the child"] : ["看着车", "looking at the trike"];
+  const at = kid ? ["看着孩子", "watching the child"] : ["看着车", "looking at the product"];
   const grips = rig && l.bike ? handContacts(f, l, rig).includes("grip") : false;
-  if (grips) return { action: "站在车旁，一只手扶着车把", actionEn: "standing beside the trike, one hand on the handlebar" };
-  if (f.pose === "crouch") return { action: `蹲在车旁${at[0]}`, actionEn: `crouching beside the trike, ${at[1]}` };
+  if (grips) return { action: "站在车旁，一只手扶着车把", actionEn: "standing beside the product, one hand on the handlebar" };
+  if (f.pose === "crouch") return { action: `蹲在车旁${at[0]}`, actionEn: `crouching beside the product, ${at[1]}` };
   if (f.pose === "sit") return { action: `坐着${at[0]}`, actionEn: `sitting, ${at[1]}` };
-  return { action: `站在车旁${at[0]}`, actionEn: `standing beside the trike, ${at[1]}` };
+  return { action: `站在车旁${at[0]}`, actionEn: `standing beside the product, ${at[1]}` };
 }
 
 /** 人偶动作栏写了 3D 做不到的（AI 写的扶车把、骑车等），换成做得到的；返回改了什么，给人看 */

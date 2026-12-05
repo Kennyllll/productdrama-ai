@@ -2283,7 +2283,7 @@ async function translateActions(l: SetLayout, prev: SetLayout | null) {
   let data: unknown = null;
   try {
     ({ data } = await chatJson({
-    system: "Translate each Chinese line, describing what one person is doing in a photo, into one short literal English phrase for an image model, starting with a present participle (e.g. 'gripping the handlebars with both hands to hold the bike steady'). Add nothing that is not in the Chinese. Output json: {\"items\":[\"...\"]} in the same order.",
+    system: "Translate each Chinese line, describing what one person is doing in a photo, into one short literal English phrase for an image model, starting with a present participle (e.g. 'gripping the handlebars with both hands to hold the bike steady'). Add nothing that is not in the Chinese. If the line starts with a person's name, that person is the one doing it: drop the name, never turn it into someone else's name (\"Ryan在旁边弯腰\" → \"bending over beside him\" is wrong; → \"bending over nearby\"). Output json: {\"items\":[\"...\"]} in the same order.",
     user: JSON.stringify(todo.map((f) => f.action)),
     maxTokens: 2000,
     thinking: false,
