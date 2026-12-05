@@ -63,7 +63,7 @@ import {
 import { endCardStill, lastFrame, renderShort } from "@/lib/shorts-render";
 import { MUSIC_MODEL, musicPrompt, musicSeconds, musicUsd } from "@/lib/short-music";
 import { composeMusic, speak } from "@/lib/elevenlabs";
-import { maxWords, VOICE_MODEL, voiceLabel, VOICES, voiceSlots, voiceUsd } from "@/lib/short-voice";
+import { ctaKeyword, maxWords, VOICE_MODEL, voiceLabel, VOICES, voiceSlots, voiceUsd } from "@/lib/short-voice";
 import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, rideDirText, T_BAR_RE, handlebarSource, handlebarRefText, camKind } from "@/lib/shorts-set";
 import { findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
@@ -3260,7 +3260,7 @@ export async function makeMusicAction(videoId: string, approvedUsd: number): Pro
 
 const voicePending = (v: ShortVideo) => (v.voice?.lines ?? []).filter((l) => l.text.trim() && !l.file);
 
-/** AI 写广告人声：每段一句英文旁白，只用产品资料里有的卖点（花不到 $0.01 写文字） */
+/** AI 写广告人声：对着观众介绍产品、最后叫人留言关键词；只用已确认的产品资料（花不到 $0.01 写文字） */
 export async function writeVoiceLinesAction(videoId: string): Promise<Result<StudioState>> {
   try {
     const v = load(videoId);
@@ -3270,13 +3270,17 @@ export async function writeVoiceLinesAction(videoId: string): Promise<Result<Stu
       const s = v.shots.find((y) => y.id === x.shotId)!;
       return { id: x.shotId, opening: x.hook, seconds: x.seconds, maxWords: maxWords(x.seconds), picture: s.description, caption: s.caption };
     });
+    const keyword = ctaKeyword(v.shots.map((s) => s.caption));
     const { data } = await chatJson({
       system:
-        "You write the spoken voiceover for a short TikTok product video that looks like a real parent filmed it on a phone. Write ONE short English line per segment, in order, spoken by the parent filming: casual, warm, natural, like talking to friends, not an announcer reading an ad. " +
-        "Each line must fit its segment: at most maxWords words. The opening line grabs attention in the first second. The last line can be a soft call to action that matches its caption. A line may repeat the idea of the caption but should not read it word for word. " +
-        "Only mention product features that are in productFacts. Never invent prices, discounts, ages, safety claims, awards or other brands. No emojis, no hashtags. " +
+        "You write the advertising voiceover for a short TikTok product video. A narrator speaks over the clips TO THE VIEWERS: a real parent who owns the product and recommends it, casual and warm like a TikTok creator, not a TV announcer. " +
+        "This is NOT dialogue: never talk to or as the people on screen (no 'buddy', 'sweetie', no lines a character would say), never just describe what happens in the picture. Talk to the viewer with 'you' / 'your kid'. " +
+        "Write ONE English line per segment, in order. Each line must fit its segment: at most maxWords words. " +
+        "Opening line: a hook in the first second that makes a parent keep watching. Middle lines: introduce the product: say what it is (brand + product type in plain English, e.g. 'the KRIDDO balance bike'; never model codes or Chinese) and give one concrete selling point per line, chosen to match that segment's picture. " +
+        "Last line: tell viewers to comment ctaKeyword to get the link (use the keyword exactly, in capitals); if ctaKeyword is null, tell them to comment if they want the link. " +
+        "Only use facts and selling points from productFacts. Never invent prices, discounts, ages, weights, safety claims, awards or other brands. No emojis, no hashtags. " +
         'Return JSON only: {"lines": [{"id": string, "text": string}]}.',
-      user: JSON.stringify({ productFacts: productText(v.projectId), shots }),
+      user: JSON.stringify({ productFacts: productText(v.projectId, true), ctaKeyword: keyword, shots }),
       maxTokens: 2000,
       thinking: false,
       timeoutMs: 120_000,
@@ -3287,7 +3291,8 @@ export async function writeVoiceLinesAction(videoId: string): Promise<Result<Stu
     const cur = load(videoId);
     const lines = slots.map((x, i) => {
       const d = ((out.find((y) => (y as { id?: unknown })?.id === x.shotId) ?? out[i]) ?? {}) as { text?: unknown };
-      const text = typeof d.text === "string" ? d.text.trim().slice(0, 300) : "";
+      let text = typeof d.text === "string" ? d.text.trim().slice(0, 300) : "";
+      if (i === slots.length - 1 && keyword && !new RegExp(`\\b${keyword}\\b`, "i").test(text)) text = `Comment ${keyword} and I'll send you the link.`;
       return { shotId: x.shotId, text };
     });
     cur.voice = { voiceId: cur.voice?.voiceId ?? VOICES[0].id, lines, usd: cur.voice?.usd ?? 0 };

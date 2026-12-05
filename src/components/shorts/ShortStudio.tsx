@@ -250,7 +250,7 @@ export function ShortStudio({
   // 先问再进 start：在 start 里一开头就弹框，弹框要等 start 结束才显示，会一直卡在「处理中」
   const writeVoice = async () => {
       const yes = await askConfirm(
-        `AI 按每镜的画面和字幕写广告人声（英文，每镜一句，像拍视频的家长随口说）\n\n本次费用：不到 $0.01（AI 写文字）\n写好你可以直接改，配音另外弹框问你`,
+        `AI 写广告人声（英文，每镜一句）：对着观众介绍产品和卖点，最后叫大家留言拿链接\n\n本次费用：不到 $0.01（AI 写文字）\n写好你可以直接改，配音另外弹框问你`,
         "确定",
       );
       if (!yes) return;
@@ -2616,7 +2616,7 @@ export function ShortStudio({
             <>
               <p className="mb-2 text-xs text-neutral-400">
                 {v.shots.some((s) => s.stage === "accepted")
-                  ? "成片默认没有人声。要的话，AI 先按每镜画面写一句英文旁白，你看过再配音。"
+                  ? "成片默认没有人声。要的话，AI 先写英文广告词：介绍产品和卖点，最后叫大家留言拿链接。你看过再配音。"
                   : "镜头都做好、采用以后，再加人声。"}
               </p>
               <button type="button" disabled={busy || !v.shots.some((s) => s.stage === "accepted")} onClick={writeVoice} className="rounded bg-neutral-200 px-3 py-1 text-sm font-medium text-black disabled:opacity-40">

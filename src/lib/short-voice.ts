@@ -21,8 +21,17 @@ export function voiceSlots(v: Pick<ShortVideo, "shots" | "exportHooks">): { shot
   return [...head, ...bodyOf(v).filter((s) => !s.endCard).map((s) => ({ shotId: s.id, seconds: shotLen(s), hook: false }))];
 }
 
-/** 一句话最多几个词：正常语速每秒约 2.5 个英文词，留一点空 */
-export const maxWords = (seconds: number) => Math.max(3, Math.floor(seconds * 2.3));
+/** 一句话最多几个词：广告口播每秒约 2.6 个英文词 */
+export const maxWords = (seconds: number) => Math.max(4, Math.floor(seconds * 2.6));
+
+/** 字幕里叫人留言的关键词，比如「Comment BIKE for the link」里的 BIKE */
+export function ctaKeyword(captions: string[]): string | null {
+  for (const c of [...captions].reverse()) {
+    const m = c.match(/\bcomment\s+["“']?([A-Za-z0-9]{2,20})["”']?/i);
+    if (m && !/^(below|here|and|for|the|a|if)$/i.test(m[1])) return m[1].toUpperCase();
+  }
+  return null;
+}
 
 /** 人声在下一句开始前说不完就稍微说快一点，最多 1.25 倍 */
 export function lineTempo(seconds: number, room: number): number {
