@@ -1,5 +1,5 @@
 // 钱和快照的纯计算：哪一镜花了多少、删掉/替换会丢多少、导出用了哪一版（不碰数据库，方便测试）
-import { bodyOf, hookParts, jobCost, type GenJob, type ShortShot, type ShortVideoData, hasClip } from "@/lib/shorts";
+import { bodyOf, hookParts, jobCost, shotLen, type GenJob, type ShortShot, type ShortVideoData, hasClip } from "@/lib/shorts";
 
 type Job = Pick<GenJob, "id" | "shotId" | "kind" | "status" | "actualUsd" | "estUsd" | "isTest" | "model">;
 
@@ -88,7 +88,7 @@ export function buildSnapshot(v: Pick<ShortVideoData, "shots" | "captions" | "re
     shots,
     captions: v.captions !== false,
     sound: v.exportSound !== false,
-    seconds: round(shots.reduce((a, s) => a + s.useSeconds, 0)),
+    seconds: round(shots.reduce((a, s) => a + shotLen(s), 0)),
     resolution: v.resolution,
     mediaUsd: round(shots.reduce((a, s) => a + s.usd, 0)),
     videoSpentUsd: round(jobs.reduce((a, j) => a + cost(j), 0)),
