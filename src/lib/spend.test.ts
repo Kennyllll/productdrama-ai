@@ -68,7 +68,7 @@ test("成片快照：记下开头、每镜首帧和视频版本、字幕、价�
   assert.deepEqual(s.shots.map((x) => x.id), ["h", "h2", "a", "b"]);
   assert.equal(s.shots[2].videoJobId, "v-a");
   assert.equal(s.shots[2].caption, "cap a");
-  assert.equal(s.seconds, 8);
+  assert.equal(s.seconds, 6.8); // 4 镜各 2 秒，默认自动加快 1.2 倍
   assert.equal(s.mediaUsd, 4.4);
   assert.equal(s.videoSpentUsd, 5.4);
   assert.match(s.priceBasis, /估价/);
