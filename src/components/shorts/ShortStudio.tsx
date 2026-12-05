@@ -95,7 +95,6 @@ import {
   RULE1_MAX,
   noProductShot,
   compSavedAt,
-  autoSpeed,
   shotLen,
   shotSpeed,
 } from "@/lib/shorts";
@@ -1579,9 +1578,7 @@ export function ShortStudio({
                   <details className="text-xs text-neutral-400">
                   <summary className="cursor-pointer select-none">
                     时长 {s.useSeconds} 秒
-                    {shotSpeed(s) > 1
-                      ? `（${shotSpeed(s)} 倍速，成片里约 ${shotLen(s)} 秒）`
-                      : ""}
+                    {shotSpeed(s) > 1 ? `（成片里约 ${shotLen(s)} 秒）` : ""}
                   </summary>
                   <div className="mt-1 flex items-center gap-2">
                     用
@@ -1618,23 +1615,6 @@ export function ShortStudio({
                       className={num}
                     />
                     秒
-                    {s.endCard ? null : (
-                      <label className="flex items-center gap-1" title="视频 AI 出的视频常像慢动作：默认自动加快一点，不花钱">
-                        · 播放速度
-                        <select
-                          value={s.speed ?? ""}
-                          onChange={(e) => edit(i, { speed: e.target.value ? Number(e.target.value) : undefined })}
-                          className={num}
-                        >
-                          <option value="">自动（{autoSpeed(s)} 倍）</option>
-                          {[1, 1.1, 1.2, 1.3, 1.4, 1.5].map((x) => (
-                            <option key={x} value={x}>
-                              {x === 1 ? "正常" : `${x} 倍`}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
                     {s.hook ? null : (
                     <button
                       className={btn}
