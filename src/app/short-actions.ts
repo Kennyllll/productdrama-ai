@@ -2269,7 +2269,7 @@ export async function saveProductRefAction(projectId: string, name: string, data
 }
 
 /** 人偶「动作」栏：中文原话译成英文（DeepSeek，不到 $0.01）；没改过的沿用上次的译文 */
-async function translateActions(l: SetLayout, prev: SetLayout | null) {
+async function translateActions(l: SetLayout, prev: SetLayout | null, bill?: { projectId: string; shotCode?: string; what: string }) {
   const old = new Map(prev ? figuresOf(prev).map((f) => [f.id, f] as const) : []);
   const todo = (l.figures ?? []).filter((f) => {
     const o = old.get(f.id);
@@ -2287,6 +2287,7 @@ async function translateActions(l: SetLayout, prev: SetLayout | null) {
     user: JSON.stringify(todo.map((f) => f.action)),
     maxTokens: 2000,
     thinking: false,
+    bill,
   }));
   } catch {
     return zh();
@@ -2351,7 +2352,7 @@ export async function saveShortLayoutAction(videoId: string, shotId: string, lay
     if (layout && !l0) throw new Error("布景数据不完整");
     // 动作栏空着的人偶：按分镜自动填，提示词里的动作只看这一栏
     const l = l0 ? fillActions(l0, s.description, castOf(v.families, s.family ?? 1)?.members ?? []) : null;
-    if (l) await translateActions(l, s.layout);
+    if (l) await translateActions(l, s.layout, { projectId: v.projectId, shotCode: `${v.title} / ${v.shots.indexOf(s) + 1}`, what: "3D 人偶动作翻成英文" });
     s.layout = l;
     if (l && !s.hook?.selfie) fitOp(s, l.camPos[2], l, !!shotScene(v, s)?.sc.outdoor);
     s.compFile = null;
