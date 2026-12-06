@@ -1,5 +1,6 @@
 # 试用版：只开放一个产品，带链接密码和总预算。放在公司微型电脑 ~/productdrama-trial/
 # .env 里写 PD_TRIAL_PROJECT / PD_TRIAL_KEY / PD_TRIAL_BUDGET / PD_TRIAL_SINCE（不进 git）
+# .env.hub 里写 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY：隧道网址变了自动更新 Hub 入口
 services:
   app:
     build: ./app
@@ -13,6 +14,15 @@ services:
   tunnel:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
-    command: tunnel --no-autoupdate --url http://app:3000
+    command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 --url http://app:3000
     depends_on:
       - app
+  urlsync:
+    image: alpine:3
+    restart: unless-stopped
+    env_file: [.env, .env.hub]
+    volumes:
+      - ./urlsync.sh:/urlsync.sh:ro
+    command: sh /urlsync.sh
+    depends_on:
+      - tunnel
