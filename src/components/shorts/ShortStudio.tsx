@@ -1036,8 +1036,8 @@ export function ShortStudio({
               </button>
             ) : null}
             {go ? (
-              <button className={`${primary} ml-auto`} onClick={() => setFocus(go)}>
-                去做这一镜 →
+              <button className={`${primary} ml-auto`} disabled={!!autoFrame} onClick={() => setFocus(go)}>
+                {autoFrame ? "摆好 3D 再点" : "去做这一镜 →"}
               </button>
             ) : null}
             {gaps.length || hands.length || noAngle.length ? (
@@ -1060,7 +1060,7 @@ export function ShortStudio({
         <div className="fixed bottom-4 left-4 z-40 rounded-full border border-sky-400/40 bg-neutral-950/95 shadow-xl">
           <p className="flex items-center gap-2 px-3 py-1.5 text-xs text-sky-100">
             <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />
-            正在自动摆 3D（免费），可以接着看
+            正在自动摆 3D（免费），每镜约 1 分钟，这期间页面会有点卡，摆好会提示
           </p>
           {/* 摆 3D 在这个小窗里跑，不能卸掉；只是不挡页面 */}
           <div aria-hidden className="pointer-events-none fixed bottom-0 left-0 -z-10 h-[225px] w-[350px] overflow-hidden opacity-0">
@@ -1229,7 +1229,9 @@ export function ShortStudio({
                 !v.conceptId
                   ? v.concepts.length
                     ? "先在上面点选一个创意；也可以点「+ 镜头」自己写"
-                    : "先点上面的「AI 出 4 个创意」，再点选一个；也可以点「+ 镜头」自己写"
+                    : shots.length
+                      ? "已经有镜头了，不用再出分镜；想整个换剧情，才点上面「AI 出 4 个创意」"
+                      : "先点上面的「AI 出 4 个创意」，再点选一个；也可以点「+ 镜头」自己写"
                   : st.jobs.some((j) => j.status !== "failed")
                     ? null
                     : null
