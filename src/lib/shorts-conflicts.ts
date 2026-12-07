@@ -62,7 +62,7 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     if (!ride && RIDE_ZH.test(own)) fig(`${who}的动作写「${f.action}」，3D 里没在产品上`);
     // 「滑向站在车道另一头的 Emily」：站的是别人
     if (ride && /站|蹲/.test(own.replace(/[站蹲]在[^，,。；;]*?的/g, ""))) fig(`${who}的动作写「${f.action}」，3D 里是坐在产品上`);
-    if (!ride && l.bike && adultTooClose(f) && crouched(f)) fig(`${who}蹲得离车太近，身体和车叠在一起，看着像大人骑童车`);
+    if (!ride && l.bike && adultTooClose(f, l as unknown as StagePose, [l.camPos[0], l.camPos[1]]) && crouched(f)) fig(`${who}蹲得离车太近，身体和车叠在一起，看着像大人骑童车`);
     if (!ride && /蹲/.test(a) && !crouched(f)) fig(`${who}的动作写了蹲，3D 人偶不是蹲姿`);
     if (!ride && /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit") fig(`${who}的动作写了坐，3D 人偶不是坐姿`);
     if (!ride && rig && l.bike) {
@@ -121,10 +121,10 @@ export function fitFigureActions(l: SetLayout | null, rig: ProductRig | null | u
     }
     if (l.bike && rig && !f.onProduct && (GRIP.test(f.action ?? "") || GRIP.test(f.actionEn ?? ""))) {
       notes.push(`人偶${k + 1}「${f.action}」：已站到车把旁边，手放到握把上`);
-      return gripHandlebar(l as unknown as StagePose, f, rig, gripsBoth(f));
+      return gripHandlebar(l as unknown as StagePose, f, rig, gripsBoth(f), [l.camPos[0], l.camPos[1]]);
     }
     if (l.bike && rig && !f.onProduct && (SEAT.test(f.action ?? "") || SEAT.test(f.actionEn ?? ""))) {
-      notes.push(`人偶${k + 1}「${f.action}」：已站到车后面，一只手扶住车座`);
+      notes.push(`人偶${k + 1}「${f.action}」：已站到车座旁边（从镜头看不挡车），一只手扶住车座`);
       return touchSeat(l as unknown as StagePose, f, rig, [l.camPos[0], l.camPos[1]]);
     }
     const ok = safeAction(f, l, rig);

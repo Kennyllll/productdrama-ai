@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Card, PageHeader, Tag } from "@/components/ui";
 import { listLedger, type LedgerEntry } from "@/lib/production-repo";
 import { findLocalProject } from "@/lib/repo";
+import { trialSpend } from "@/lib/trial";
 
 export const dynamic = "force-dynamic";
 
@@ -31,10 +32,16 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
   const byShot = new Map<string, LedgerEntry[]>();
   for (const j of jobs) byShot.set(j.shotCode || "（不属于镜头）", [...(byShot.get(j.shotCode || "（不属于镜头）") ?? []), j]);
   const kinds = [...new Set(jobs.map((j) => j.kind))];
+  const trial = trialSpend();
 
   return (
     <>
       <PageHeader title="费用" description="每个生成任务一条记录：属于哪个镜头、用的什么模型、花了多少。" />
+      {trial ? (
+        <p className="mb-4 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
+          试用版从开通到现在花了 <b>{usd(trial.spent)}</b>，最多 {usd(trial.budget)}（就是左上角那个数）。下面的金额是这个产品从一开始的全部花费，包括开通试用以前做的视频，开通前的不算进 {usd(trial.budget)}。
+        </p>
+      ) : null}
       <div className="mb-4 flex gap-1">
         {FILTERS.map(([k, label]) => (
           <Link key={k} href={k === "all" ? "?" : `?f=${k}`} className={`rounded-lg px-3 py-1 text-sm ${f === k ? "bg-amber-400/15 text-amber-200" : "text-neutral-400 hover:bg-white/5"}`}>
@@ -78,8 +85,8 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
             <ul className="list-inside list-disc space-y-1 text-sm text-neutral-300">
               <li>单价用 Higgsfield 估价接口的标准价：Seedance 2.5 720p 每秒 $0.2647，首帧约 $0.10 一张。时长读每个任务的输入参数，读不到按 5 秒算</li>
               <li>“用上了”是按输出文件和定稿素材的文件大小对上的，个别任务可能对错</li>
-              <li>提交记录只到 11/11 0 点；之后的 6c v2、6d 等任务只出现在下面 Higgsfield 的每日用量里</li>
-              <li>11/9 以前的视频编辑和 ElevenLabs 声音是按时长估的，单价没核实</li>
+              <li>11/11 以前的长视频任务只记到当天；之后的一部分只在下面「Higgsfield 每日用量」里</li>
+              <li>11/9 以前的视频编辑和配音是按时长估的，可能和实际账单差一点</li>
               <li>精确金额以 Higgsfield 后台账单为准</li>
             </ul>
           </Card>

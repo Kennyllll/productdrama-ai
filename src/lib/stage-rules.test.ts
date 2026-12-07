@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { estimateRig, KB002_RIG, type FigureSpec } from "@/lib/figures";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { handContacts } from "@/lib/shorts-blocking";
-import { attachCarried, carryBlock, carryHand, castTextIssues, freeSpot, isStructure, isUpright, itemAt, itemLabel, needsHolder, needsPusher, normalizeStage, relSpot, rideBlock, roomBox, stageRuleIssues, stageTextNotes, wallBetween, type StagePose } from "@/lib/stage-rules";
+import { attachCarried, carryBlock, carryHand, castTextIssues, freeSpot, isStructure, isUpright, itemAt, holdsGrip, itemLabel, needsHolder, needsPusher, normalizeStage, relSpot, rideBlock, roomBox, stageRuleIssues, stageTextNotes, viewScore, wallBetween, type StagePose } from "@/lib/stage-rules";
 
 const fig = (o: Partial<FigureSpec> = {}): FigureSpec => ({ id: "f1", kind: "child", pose: "stand", onProduct: false, dx: 1, dy: 0, yaw: 0, ...o });
 const doc = (figures: FigureSpec[], o: Partial<StagePose> = {}): StagePose => ({ figures, bike: [0, 0], bikeYaw: 0, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, ...o });
@@ -226,8 +226,12 @@ test("写了扶车座：大人站到车座旁边，一只手碰到车座；车�
   const { doc: n, notes } = normalizeStage(d, KB002_RIG, [], [1, -1.6]);
   assert.match(notes.join(), /扶住车座/);
   assert.equal(n.figures[0].onProduct, true);
-  // 站在车后面（车头朝 +y），不跨在车上
-  assert.ok(n.figures[1].dy <= -0.5, String(n.figures[1].dy));
+  // 不跨在车上，从镜头看也不叠在车上
+  assert.ok(Math.hypot(n.figures[1].dx, n.figures[1].dy) >= 0.52, JSON.stringify(n.figures[1]));
+  // 从机位 [1,-1.6] 看，和车横向错开至少 0.4 米
+  const [cx, cy] = [1, -1.6];
+  const perp = Math.abs(-cx * (n.figures[1].dy - cy) - -cy * (n.figures[1].dx - cx)) / Math.hypot(cx, cy);
+  assert.ok(perp >= 0.4, `${perp} ${JSON.stringify(n.figures[1])}`);
   const l = { ...n, camPos: [1, -1.6, 1.35], camTarget: [0, 0, 0.4] } as never;
   assert.ok(handContacts(n.figures[1], l, KB002_RIG).includes("seat"));
   assert.ok(Math.hypot(n.figures[1].dx, n.figures[1].dy) >= 0.35);
@@ -244,4 +248,13 @@ test("旧摆法：大人蹲在车把跟前（看着像骑童车）→ 重新站�
   const d = doc([fig({ id: "m", kind: "adult", h: 1.68, pose: "hold", dx: 0.47, dy: 0.14, yaw: -90, custom: { hip: [0, 0.4536, 0], handL: [0, 0.51, 0.3], handR: [0, 0.51, 0.47] }, action: "Maya一手扶着白色平衡车车把，把车推到 Zoe 面前" })]);
   const { doc: n } = normalizeStage(d, KB002_RIG);
   assert.ok(Math.hypot(n.figures[0].dx, n.figures[0].dy) >= 0.52, JSON.stringify(n.figures[0]));
+});
+
+test("机位从侧面正对车把：大人扶车把不站在车后（从镜头看叠在车上），换到不挡车的位置", () => {
+  const d = doc([fig({ id: "m", kind: "adult", h: 1.68, pose: "hold", dx: 0.6, dy: 0.2, yaw: -90, action: "Maya扶着车把" })]);
+  const cam: [number, number] = [-3, 0.2];
+  const { doc: n } = normalizeStage(d, KB002_RIG, [], cam);
+  const m = n.figures[0];
+  assert.ok(viewScore(cam, [0, 0], [m.dx, m.dy]) < 1, JSON.stringify(m));
+  assert.ok(holdsGrip(m, n, KB002_RIG));
 });

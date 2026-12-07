@@ -212,12 +212,15 @@ export function StageEditor({
     setFuture((f) => [docRef.current, ...f]);
     setDoc(past[past.length - 1]);
     setPast((p) => p.slice(0, -1));
+    // 撤销以后，“平台自动改了”那句说的改动已经不在了
+    setNote("");
   };
   const redo = () => {
     if (!future.length) return;
     setPast((p) => [...p, docRef.current]);
     setDoc(future[0]);
     setFuture((f) => f.slice(1));
+    setNote("");
   };
   useEffect(() => {
     onDocChange?.({ figures: doc.figures, bike: doc.bike, bikeYaw: doc.bikeYaw, bikeLift: doc.bikeLift, bikePitch: doc.bikePitch, bikeRoll: doc.bikeRoll, bikeGround: doc.bikeGround, items: doc.items });
@@ -1108,7 +1111,7 @@ export function StageEditor({
       if (auto.note) setNote(`${auto.note}${auto.moves.length ? "；道具挪动保存时会存成场地新版本，别的镜头不受影响" : ""}`);
       return;
     }
-    if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length || needsHolder(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG) || needsPusher(docRef.current).length || needsGripper(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG).length) commit((x) => x);
+    if (clearOfProduct(docRef.current.figures, docRef.current.bikeYaw, productLen).moved.length || needsHolder(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG) || needsPusher(docRef.current).length || needsGripper(docRef.current, docRef.current.rig ?? autoRig ?? KB002_RIG, [layout.camPos[0], layout.camPos[1]]).length) commit((x) => x);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shotCode, locked, ro]);
   const problems = useMemo(() => (ro ? [] : camProblems({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene)), [ro, camNow.camPos, camNow.lookAt, camNow.lens, camScene]);

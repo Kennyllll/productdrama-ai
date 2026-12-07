@@ -202,7 +202,7 @@ function gripsOf(d: StagePose, rig: ProductRig): [P3, P3] {
   const w = (p: P3): P3 => [p[0] * Math.cos(th) + p[2] * Math.sin(th) + px, p[1], -p[0] * Math.sin(th) + p[2] * Math.cos(th) + pz];
   return [w([r.gripX, r.gripY, r.gripZ]), w([-r.gripX, r.gripY, r.gripZ])];
 }
-const holdsGrip = (f: FigureSpec, d: StagePose, rig: ProductRig) =>
+export const holdsGrip = (f: FigureSpec, d: StagePose, rig: ProductRig) =>
   !f.onProduct &&
   (["handL", "handR"] as const).some((k) => {
     const h = f.custom?.[k];
@@ -226,15 +226,35 @@ export function holdUpright(d: StagePose, rig: ProductRig, members: Pick<CastOpt
 /** 动作写了握 / 扶 / 抓车把（不在车上、不是推车）；「从车把上解蝴蝶结」只是提到车把，不算 */
 export const GRIP_RE = /(?:扶|握|抓|推|攥|把住|按)(?:住|着|紧)?[^，。；,.;从]{0,12}(?:车把|把手|握把)|\b(?:hold|grip|grab|push)\w*\b[^,.;]{0,20}handlebar/i;
 export const wantsGrip = (f: Pick<FigureSpec, "action" | "actionEn">) => GRIP_RE.test(f.action ?? "") || GRIP_RE.test(f.actionEn ?? "");
-/** 大人蹲在车跟前、身体和车叠在一起：看着像大人骑童车（旧摆法留下的也算） */
-export const adultTooClose = (f: Pick<FigureSpec, "kind" | "onProduct" | "dx" | "dy">) => f.kind === "adult" && !f.onProduct && Math.hypot(f.dx, f.dy) < 0.52;
+/** 从机位看，站在 p（地图坐标）的人：和车横向错开不到 0.55 米会叠在车上；偏离车超过 15° 容易出画。分数越小越好 */
+export function viewScore(cam: [number, number] | undefined, bike: [number, number], p: [number, number]): number {
+  if (!cam) return 0;
+  const v = [bike[0] - cam[0], bike[1] - cam[1]];
+  const w = [p[0] - cam[0], p[1] - cam[1]];
+  const lv = Math.hypot(v[0], v[1]) || 1;
+  const lw = Math.hypot(w[0], w[1]) || 1;
+  const perp = Math.abs(v[0] * w[1] - v[1] * w[0]) / lv;
+  const ang = (Math.acos(Math.max(-1, Math.min(1, (v[0] * w[0] + v[1] * w[1]) / (lv * lw)))) * 180) / Math.PI;
+  return Math.max(0, 0.55 - perp) * 10 + Math.max(0, ang - 15);
+}
+/** 从机位看大人和车叠在一起（横向错开不到 0.4 米） */
+const crowdsInView = (f: Pick<FigureSpec, "dx" | "dy">, d: StagePose, cam?: [number, number]) => {
+  if (!cam || !d.bike || Math.hypot(f.dx, f.dy) > 0.9) return false;
+  const [bx, by] = d.bike;
+  const v = [bx - cam[0], by - cam[1]];
+  const w = [bx + f.dx - cam[0], by + f.dy - cam[1]];
+  return Math.abs(v[0] * w[1] - v[1] * w[0]) / (Math.hypot(v[0], v[1]) || 1) < 0.4;
+};
+/** 大人蹲在车跟前、身体和车叠在一起（或从镜头看叠在车上）：看着像大人骑童车（旧摆法留下的也算） */
+export const adultTooClose = (f: Pick<FigureSpec, "kind" | "onProduct" | "dx" | "dy">, d?: StagePose, cam?: [number, number]) =>
+  f.kind === "adult" && !f.onProduct && (Math.hypot(f.dx, f.dy) < 0.52 || (!!d && crowdsInView(f, d, cam)));
 /** 写了握车把、3D 里手还没在握把上的人 */
-export const needsGripper = (d: StagePose, rig: ProductRig) =>
-  d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsGrip(f) && (adultTooClose(f) || (!PUSH_RE.test(f.action ?? "") && !holdsGrip(f, d, rig)))) : [];
+export const needsGripper = (d: StagePose, rig: ProductRig, cam?: [number, number]) =>
+  d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsGrip(f) && (adultTooClose(f, d, cam) || (!PUSH_RE.test(f.action ?? "") && !holdsGrip(f, d, rig)))) : [];
 export const gripsBoth = (f: Pick<FigureSpec, "action" | "actionEn">) => !/单手|一只手|one hand/i.test(`${f.action ?? ""} ${f.actionEn ?? ""}`);
 
 /** 人站到车把一侧（离得近的那边）、面朝车、弯腰：双手各握一个握把，或一只手握近侧握把、一只手扶车把中间；动作文字不改 */
-export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, both: boolean): FigureSpec {
+export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, both: boolean, cam?: [number, number]): FigureSpec {
   if (!d.bike) return who;
   const [g1, g2] = gripsOf(d, rig);
   const lat = [g1[0] - g2[0], g1[2] - g2[2]];
@@ -242,14 +262,24 @@ export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, bo
   const u = [lat[0] / n, lat[1] / n];
   const F = figWorld(who, d, [0, 0, 0]);
   const mid = [(g1[0] + g2[0]) / 2, (g1[2] + g2[2]) / 2];
-  const sign = (F[0] - mid[0]) * u[0] + (F[2] - mid[1]) * u[1] >= 0 ? 1 : -1;
-  const near = sign > 0 ? g1 : g2;
+  const side = (F[0] - mid[0]) * u[0] + (F[2] - mid[1]) * u[1] >= 0 ? 1 : -1;
   // 大人蹲下膝盖往前伸：站太近膝盖会插进车里，看着像大人骑童车
   const dist = who.kind === "adult" ? 0.42 : 0.25;
-  const P = [near[0] + u[0] * sign * dist, near[2] + u[1] * sign * dist];
-  // 面朝车：朝 -sign·u（three 坐标）；地图 y = -z
-  const fx = -u[0] * sign;
-  const fy = u[1] * sign;
+  // 车头方向（three 坐标）
+  const yb = rad(d.bikeYaw);
+  const h3 = [-Math.sin(yb), -Math.cos(yb)];
+  // 候选：车把左边、右边、车头前面（面朝车）；有机位就挑从镜头看不跟车叠、也不出画的那个
+  const cands = [side, -side].map((sg) => {
+    const g = sg > 0 ? g1 : g2;
+    return { near: g, P: [g[0] + u[0] * sg * dist, g[2] + u[1] * sg * dist], face: [-u[0] * sg, -u[1] * sg] };
+  });
+  cands.push({ near: g1, P: [mid[0] + h3[0] * (dist + 0.05), mid[1] + h3[1] * (dist + 0.05)], face: [-h3[0], -h3[1]] });
+  const bk = d.bike;
+  const pick = cam ? cands.reduce((a, c) => (viewScore(cam, bk, [c.P[0], -c.P[1]]) < viewScore(cam, bk, [a.P[0], -a.P[1]]) - 0.01 ? c : a)) : cands[0];
+  const { near, P } = pick;
+  // 面朝车；地图 y = -z
+  const fx = pick.face[0];
+  const fy = -pick.face[1];
   const yaw = r3(wrap((Math.atan2(fx, fy) * 180) / Math.PI));
   const dx = r3(P[0] - d.bike[0]);
   const dy = r3(-P[1] - d.bike[1]);
@@ -282,8 +312,8 @@ const touchesSeat = (f: FigureSpec, d: StagePose, rig: ProductRig) =>
     return !!h && Math.hypot(...(figWorld(f, d, h).map((v, i) => v - seatOf(d, rig)[i]) as P3)) < 0.12;
   });
 /** 写了扶车座、3D 里手还没在车座上的人（握车把、推车的另有摆法） */
-export const needsSeatHand = (d: StagePose, rig: ProductRig) =>
-  d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsSeat(f) && !wantsGrip(f) && !PUSH_RE.test(f.action ?? "") && (!touchesSeat(f, d, rig) || adultTooClose(f))) : [];
+export const needsSeatHand = (d: StagePose, rig: ProductRig, cam?: [number, number]) =>
+  d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsSeat(f) && !wantsGrip(f) && !PUSH_RE.test(f.action ?? "") && (!touchesSeat(f, d, rig) || adultTooClose(f, d, cam))) : [];
 
 /** 扶车座：人站到车后面偏离镜头的那一边、面朝车头，一只手扶在车座后沿（孩子坐在座上也不挡、不跨车） */
 export function touchSeat(d: StagePose, f: FigureSpec, rig: ProductRig, cam?: [number, number]): FigureSpec {
@@ -294,13 +324,22 @@ export function touchSeat(d: StagePose, f: FigureSpec, rig: ProductRig, cam?: [n
   const [bx, by] = d.bike;
   const back = rig.seatBack + 0.08;
   const dist = back + (f.kind === "adult" ? 0.5 : 0.35);
-  const toCam = cam ? (cam[0] - bx) * lat[0] + (cam[1] - by) * lat[1] : 0;
-  const off = Math.abs(toCam) > 0.2 ? -Math.sign(toCam) * 0.3 : 0.3;
-  const P = [bx - head[0] * dist + lat[0] * off, by - head[1] * dist + lat[1] * off];
-  const yaw = r3(wrap(-d.bikeYaw));
-  const th = Math.PI - rad(yaw);
   const hx = bx - head[0] * (rig.seatBack + 0.1);
   const hm = by - head[1] * (rig.seatBack + 0.1);
+  const toCam = cam ? (cam[0] - bx) * lat[0] + (cam[1] - by) * lat[1] : 0;
+  const off = Math.abs(toCam) > 0.2 ? -Math.sign(toCam) * 0.3 : 0.3;
+  // 候选：车后偏一边（不挡车）、车后另一边、车座左右两侧；有机位就挑从镜头看不跟车叠、也不出画的那个
+  const side = f.kind === "adult" ? 0.62 : 0.45;
+  const cands: [number, number][] = [
+    [bx - head[0] * dist + lat[0] * off, by - head[1] * dist + lat[1] * off],
+    [bx - head[0] * dist - lat[0] * off, by - head[1] * dist - lat[1] * off],
+    [hx + lat[0] * side, hm + lat[1] * side],
+    [hx - lat[0] * side, hm - lat[1] * side],
+  ];
+  const P = cam ? cands.reduce((a, c) => (viewScore(cam, d.bike!, c) < viewScore(cam, d.bike!, a) - 0.01 ? c : a)) : cands[0];
+  // 面朝扶的那只手（车座后沿）
+  const yaw = r3(wrap((Math.atan2(hx - P[0], hm - P[1]) * 180) / Math.PI));
+  const th = Math.PI - rad(yaw);
   const ox = hx - P[0];
   const oz = -hm + P[1];
   const hand: P3 = [r3(ox * Math.cos(th) - oz * Math.sin(th)), r3(rig.seatY + 0.03), r3(ox * Math.sin(th) + oz * Math.cos(th))];
@@ -372,15 +411,15 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
     out = { ...out, figures: out.figures.map((f) => (pushers.includes(f) ? pushFromBehind(out, f, rig, cam) : f)) };
     notes.push(`${pushers.map((f) => figName(d.figures, f, members)).join("、")}写了推车：已站到车后面，双手扶住靠背`);
   }
-  const grippers = needsGripper(out, rig);
+  const grippers = needsGripper(out, rig, cam);
   if (grippers.length) {
-    out = { ...out, figures: out.figures.map((f) => (grippers.includes(f) ? gripHandlebar(out, f, rig, gripsBoth(f)) : f)) };
+    out = { ...out, figures: out.figures.map((f) => (grippers.includes(f) ? gripHandlebar(out, f, rig, gripsBoth(f), cam) : f)) };
     notes.push(`${grippers.map((f) => figName(d.figures, f, members)).join("、")}写了握车把：已站到车把旁边，手放到握把上`);
   }
-  const seaters = needsSeatHand(out, rig);
+  const seaters = needsSeatHand(out, rig, cam);
   if (seaters.length) {
     out = { ...out, figures: out.figures.map((f) => (seaters.includes(f) ? touchSeat(out, f, rig, cam) : f)) };
-    notes.push(`${seaters.map((f) => figName(d.figures, f, members)).join("、")}写了扶车座：已站到车后面，一只手扶住车座`);
+    notes.push(`${seaters.map((f) => figName(d.figures, f, members)).join("、")}写了扶车座：已站到车座旁边（从镜头看不挡车），一只手扶住车座`);
   }
   if (needsHolder(out, rig)) {
     const h = holdUpright(out, rig, members);
