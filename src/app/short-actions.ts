@@ -3203,6 +3203,7 @@ export async function retargetTextAction(videoId: string): Promise<Result<{ note
     const to = kind(rideKindOf(p?.rideKind, p?.category));
     const shots = v.shots.map((s) => ({ id: s.id, caption: s.caption, ...Object.fromEntries(TEXT_FIELDS.map((k) => [k, s[k]])) }));
     // 字幕里没提到产品就原样保留（比如结尾引导评论的关键词）
+    const oldHoliday = ft.fromTheme && ft.fromTheme !== videoTheme(v).theme ? THEME_WORDS[ft.fromTheme] : undefined;
     const productWords = /bike|balance|tricycle|trike|scooter|ride|riding|pedal|kriddo|seat|handlebar|平衡|三轮|车/i;
     const { data } = await chatJson({
       system:
@@ -3230,7 +3231,7 @@ export async function retargetTextAction(videoId: string): Promise<Result<{ note
         if (typeof x === "string" && x.trim()) s[k] = x.trim().slice(0, lim[k]);
       }
       if (Array.isArray(d.notes)) d.notes.filter((n): n is string => typeof n === "string" && !!n.trim()).slice(0, 3).forEach((n) => notes.push(`#${i + 1} ${n.trim().slice(0, 120)}`));
-      return typeof d.caption === "string" && d.caption.trim() && productWords.test(s.caption) ? d.caption.trim().slice(0, 160) : s.caption;
+      return typeof d.caption === "string" && d.caption.trim() && (productWords.test(s.caption) || !!oldHoliday?.test(s.caption)) ? d.caption.trim().slice(0, 160) : s.caption;
     });
     const en = await ensureEnglish(caps, billOf(v, ""));
     v.shots.forEach((s, i) => {

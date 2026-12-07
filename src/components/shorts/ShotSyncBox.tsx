@@ -29,7 +29,10 @@ export function ShotSyncBox({
   rig,
   filmerId,
   locked = false,
+  theme,
 }: {
+  /** 这一镜的节日（没传就当无节日，检查会误报） */
+  theme?: string;
   /** 镜头锁定（已确认 / 已采用）：不提示保存 */
   locked?: boolean;
   /** 这一镜谁拿手机（家庭成员 id） */
@@ -75,10 +78,10 @@ export function ShotSyncBox({
     const changed = !!live && !(same(live.figures, figuresOf(layout)) && same(live.bike, layout.bike) && same(live.bikeYaw, layout.bikeYaw ?? 0) && same(live.bikeLift, layout.bikeLift ?? 0) && same(live.bikePitch, layout.bikePitch ?? 0) && same(live.bikeRoll, layout.bikeRoll ?? 0));
     const text = Object.values(texts0).join("\n");
     const s = { ...texts0, layout: l } as unknown as ShortShot;
-    const full = [...shotChecks(s, basisOf(s, null)), ...promptConflicts(s, rig ?? KB002_RIG).map((c) => c.msg)];
+    const full = [...shotChecks(s, basisOf(s, theme ? { name: "", outdoor: false, theme } : null)), ...promptConflicts(s, rig ?? KB002_RIG).map((c) => c.msg)];
     const extra = [...stageRuleIssues(d, members, filmerId), ...castTextIssues(stripFilmer(text), members, d.figures)];
     return { moved: changed || camMoved, stale: changed || camMoved || !saved, figs: d.figures.length, full: [...new Set([...full, ...extra])], extra, notes: stageTextNotes(text, d) };
-  }, [layout, texts0, live, cam, saved, members, rig, filmerId]);
+  }, [theme, layout, texts0, live, cam, saved, members, rig, filmerId]);
   if (!st) return null;
   const { sync, draft, texts } = st;
   const liveBox = now ? (
