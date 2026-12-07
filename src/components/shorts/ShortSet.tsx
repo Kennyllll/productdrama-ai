@@ -392,7 +392,10 @@ export function ShortSet({
             }}
             onCapture={async (c, png) => {
               const r = await saveShortCompAction(videoId, c, png);
-              if (r.error) (tellParent(c, r.error), setLeaving(false));
+              if (r.error) {
+                tellParent(c, r.error);
+                setLeaving(false);
+              }
               // 构图存好后 3D 页还要再存同角度产品参考图：等它存完再跳走 / 通知视频页，不然出首帧时少一张参考图
               if (!r.error && autoCapture) {
                 const go = () => {
