@@ -135,7 +135,12 @@ function load(videoId: string): ShortVideo {
   return v;
 }
 
-const refresh = (v: { projectId: string; id: string }) => revalidatePath(`/projects/${v.projectId}/shorts/${v.id}`);
+// 后台跑的任务（剧本对账、出图）在请求结束后也会调到这里，Next 不让那时刷新缓存：刷不了就算了，页面自己会轮询
+const refresh = (v: { projectId: string; id: string }) => {
+  try {
+    revalidatePath(`/projects/${v.projectId}/shorts/${v.id}`);
+  } catch {}
+};
 
 /** checks=true：给自动检查用，只发已确认的资料（没确认的可能写错，照着查会误报） */
 function productText(projectId: string, checks = false): string {
