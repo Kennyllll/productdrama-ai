@@ -226,6 +226,7 @@ export function StageEditor({
   undoRef.current = { undo, redo };
 
   const [noGl, setNoGl] = useState(false);
+  const [glbLoad, setGlbLoad] = useState<number | "err" | null>(null);
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
@@ -348,8 +349,10 @@ export function StageEditor({
     const rigMarks = new THREE.Group();
     rigMarks.userData.rig = true;
     bike.add(rigMarks);
+    if (glbUrl) setGlbLoad(0);
     if (glbUrl)
       new GLTFLoader().load(glbUrl, (g) => {
+        setGlbLoad(null);
         const obj = g.scene;
         const box = new THREE.Box3().setFromObject(obj);
         const c = box.getCenter(new THREE.Vector3());
@@ -358,7 +361,9 @@ export function StageEditor({
         bike.add(obj);
         const sz = box.getSize(new THREE.Vector3());
         setAutoRig(estimateRig(sz.x, sz.z, sz.y));
-      });
+      },
+      (e) => e.total && setGlbLoad(Math.round((e.loaded / e.total) * 100)),
+      () => setGlbLoad("err"));
 
     const byKey = new Map<string, THREE.Object3D>();
     const dispose = (o: THREE.Object3D) => o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
@@ -1394,6 +1399,7 @@ export function StageEditor({
       <div className="relative text-xs">
         <canvas ref={canvas} className="h-[62vh] min-h-[26.25rem] w-full touch-none rounded-xl border border-white/10 bg-black" />
         {noGl ? <p className="rounded-lg border border-rose-400/40 bg-rose-400/5 p-3 text-sm text-rose-200">这个浏览器打不开 3D 画面（WebGL）：换最新版 Chrome，或在浏览器设置里打开「硬件加速」后刷新。</p> : null}
+        {glbLoad !== null ? <p className={`pointer-events-none absolute inset-x-2 bottom-2 z-10 rounded-lg border p-2 text-sm ${glbLoad === "err" ? "border-rose-400/40 bg-rose-950/80 text-rose-200" : "border-amber-400/40 bg-black/80 text-amber-200"}`}>{glbLoad === "err" ? "车的 3D 模型没加载出来，白色方块只是占位。请刷新页面再试。" : `车的 3D 模型加载中 ${glbLoad}%… 白色方块只是占位，加载完会换成车。第一次打开要等一会。`}</p> : null}
         <div className={`absolute left-2 top-2 flex flex-wrap gap-1 ${shotView ? "right-2" : "right-32"}`}>
           {ro ? null : (
             <>
@@ -1501,6 +1507,7 @@ export function StageEditor({
       <div className="relative">
           <canvas ref={canvas} className="h-[78vh] w-full touch-none rounded-xl border border-white/10 bg-black" />
           {noGl ? <p className="rounded-lg border border-rose-400/40 bg-rose-400/5 p-3 text-sm text-rose-200">这个浏览器打不开 3D 画面（WebGL）：换最新版 Chrome，或在浏览器设置里打开「硬件加速」后刷新。</p> : null}
+          {glbLoad !== null ? <p className={`pointer-events-none absolute inset-x-2 bottom-2 z-10 rounded-lg border p-2 text-sm ${glbLoad === "err" ? "border-rose-400/40 bg-rose-950/80 text-rose-200" : "border-amber-400/40 bg-black/80 text-amber-200"}`}>{glbLoad === "err" ? "车的 3D 模型没加载出来，白色方块只是占位。请刷新页面再试。" : `车的 3D 模型加载中 ${glbLoad}%… 白色方块只是占位，加载完会换成车。第一次打开要等一会。`}</p> : null}
           {shotView ? null : (
             <div className="absolute right-2 top-2 flex gap-1 text-xs">
               <button type="button" aria-label="放大" className="rounded bg-black/70 px-2 py-1 text-white hover:bg-black" onClick={() => api.current?.zoom(1 / 1.25)}>

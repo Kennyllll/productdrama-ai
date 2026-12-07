@@ -486,7 +486,7 @@ export function ShortStudio({
     act(() => saveShortVideoAction(v.id, { shots: next }), "已加一个镜头并保存");
   };
   // 出首帧前免费自检：打开的镜头构图确认后，查要发给 AI 的东西都在；有缺的先补齐，补齐前不能点生成
-  const [checks, setChecks] = useState<Record<string, { name: string; ok: boolean; fix?: "recap" }[]>>({});
+  const [checks, setChecks] = useState<Record<string, { name: string; ok: boolean; fix?: "recap"; warn?: true }[]>>({});
   const fShot = shots.find((x) => x.id === focus);
   const fKey = fShot ? `${fShot.id}|${fShot.stage}|${fShot.compFile}|${fShot.frameModel ?? ""}` : "";
   useEffect(() => {
@@ -1501,7 +1501,7 @@ export function ShortStudio({
                         key={label}
                         className={`rounded-full px-3 py-1 ${k + 1 < stepNo ? "bg-emerald-500/15 text-emerald-200" : k + 1 === stepNo ? "bg-amber-400 text-black" : "bg-white/5 text-neutral-500"}`}
                       >
-                        {k + 1 < stepNo ? "✓ " : `${k + 1} `}
+                        {k + 1 < stepNo ? "✓ " : ""}
                         {label}
                       </li>
                     ))}
@@ -2010,8 +2010,8 @@ export function ShortStudio({
                         <span className="flex basis-full flex-wrap items-center gap-2 text-xs">
                           <span className="text-neutral-400">生成前自检：</span>
                           {checks[s.id].map((c) => (
-                            <span key={c.name} className={c.ok ? "text-emerald-300" : "text-rose-300"}>
-                              {c.ok ? "✓" : "✗"} {c.name}
+                            <span key={c.name} className={c.ok ? "text-emerald-300" : c.warn ? "text-amber-300" : "text-rose-300"} title={c.warn && !c.ok ? "只是建议，不影响出首帧" : undefined}>
+                              {c.ok ? "✓" : c.warn ? "建议：" : "✗"} {c.name}
                             </span>
                           ))}
                           {checks[s.id].some((c) => !c.ok && c.fix === "recap") ? (
@@ -2046,7 +2046,7 @@ export function ShortStudio({
                           !hfReady ||
                           wait > 0 ||
                           runBusy ||
-                          (checks[s.id] ?? []).some((c) => !c.ok)
+                          (checks[s.id] ?? []).some((c) => !c.ok && !c.warn)
                         }
                         onClick={() => open("frame")}
                       >

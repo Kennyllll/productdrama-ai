@@ -2173,12 +2173,12 @@ async function angleRef(v: ShortVideo, s: ShortShot): Promise<string | null> {
 }
 
 /** 出首帧前免费自检：要发给 AI 的东西都在不在。缺构图图 / 同角度产品图的可以一键重存补齐 */
-export async function frameCheckAction(videoId: string, shotId: string): Promise<{ name: string; ok: boolean; fix?: "recap" }[]> {
+export async function frameCheckAction(videoId: string, shotId: string): Promise<{ name: string; ok: boolean; fix?: "recap"; warn?: true }[]> {
   try {
     const v = load(videoId);
     const s = v.shots.find((x) => x.id === shotId);
     if (!s || s.hook?.scene === "car") return [];
-    const out: { name: string; ok: boolean; fix?: "recap" }[] = [];
+    const out: { name: string; ok: boolean; fix?: "recap"; warn?: true }[] = [];
     const comp = s.compFile ? path.join(videoDir(v.projectId, v.id), s.compFile) : null;
     out.push({ name: "3D 构图图", ok: !!comp && fs.existsSync(comp), fix: "recap" });
     if (compStale(v, s)) out.push({ name: "构图用的是现在的产品模型", ok: false, fix: "recap" });
@@ -2193,8 +2193,8 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
       out.push({ name: "随手拍那句在提示词里", ok: /Handheld phone snapshot/.test(fp) });
       const body = v.shots.filter((x) => !x.hook && !x.endCard && x.layout);
       if (body.length >= 2 && body.includes(s)) {
-        out.push({ name: "拍法有变化（站着拍 / 蹲低拍 / 特写混着用）", ok: new Set(body.map((x) => camKind(x.layout!))).size >= 2 });
-        out.push({ name: "至少一镜露出拍的人（手、影子或脚尖）", ok: body.some((x) => operatorShows(x.operator, x.layout)) });
+        out.push({ name: "拍法有变化（站着拍 / 蹲低拍 / 特写混着用）", ok: new Set(body.map((x) => camKind(x.layout!))).size >= 2, warn: true });
+        out.push({ name: "至少一镜露出拍的人（手、影子或脚尖）", ok: body.some((x) => operatorShows(x.operator, x.layout)), warn: true });
       }
     }
     return out;

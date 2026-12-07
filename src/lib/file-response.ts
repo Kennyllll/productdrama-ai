@@ -34,8 +34,11 @@ function toWeb(s: fs.ReadStream): ReadableStream<Uint8Array> {
 
 export function fileResponse(req: Request, filePath: string, mime: string, extra: Record<string, string> = {}): Response {
   let size: number;
+  let etag: string;
   try {
-    size = fs.statSync(filePath).size;
+    const st = fs.statSync(filePath);
+    size = st.size;
+    etag = `"${size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
   } catch {
     return new Response("Not found", { status: 404 });
   }
@@ -43,9 +46,12 @@ export function fileResponse(req: Request, filePath: string, mime: string, extra
     "Content-Type": mime,
     "Accept-Ranges": "bytes",
     "Cache-Control": "private, no-cache",
+    ETag: etag,
     "X-Content-Type-Options": "nosniff",
     ...extra,
   };
+  // 文件没变就不用再传一遍（3D 模型 40 MB，从外网打开每次都下载很慢）
+  if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
   const m = req.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
   if (m && (m[1] || m[2])) {
     const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
