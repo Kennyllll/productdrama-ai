@@ -588,6 +588,12 @@ export function Set3D({
       router.refresh();
     });
 
+  // 短视频：以前整镜清空（人偶、改过的人和车全没了）；现在只放回相机
+  const resetCam = () => {
+    const o = shot.original;
+    update({ camPos: o.camPos, lookAt: o.lookAt, lens: o.lens });
+    setMsg("相机放回自动位置了，人和车没动；点「保存」才生效");
+  };
   const saveRef = useRef(save);
   saveRef.current = save;
   const autoDone = useRef(false);
@@ -669,7 +675,7 @@ export function Set3D({
             <>
               <Slider label="看向点高度" value={layout.lookAt[2]} min={-2} max={20} step={0.05} unit="米" onChange={(v) => update({ lookAt: [layout.lookAt[0], layout.lookAt[1], v] })} />
               <div>
-                <button type="button" disabled={pending || (!shot.edited && !dirty) || Boolean(shot.locked)} onClick={() => save(null)} className="rounded-lg border border-white/15 px-3 py-1 text-sm text-neutral-300 disabled:opacity-40">
+                <button type="button" disabled={pending || (!shot.edited && !dirty) || Boolean(shot.locked)} onClick={resetCam} title="只把相机放回自动位置，人和车不动；点保存才生效" className="rounded-lg border border-white/15 px-3 py-1 text-sm text-neutral-300 disabled:opacity-40">
                   恢复自动机位
                 </button>
                 <button type="button" disabled={pending || Boolean(shot.locked)} onClick={() => update(frameShot(layout, opRef.current !== null ? (OP_POSES.find((p) => p.id === parseOp(opRef.current ?? undefined).pose)?.lo ?? 0) : 0))} title="照真实手机广告：车和人占画面一半左右，车轮下面少留地面，机位放低" className="ml-2 rounded-lg border border-amber-400/40 px-3 py-1 text-sm text-amber-200 disabled:opacity-40">
@@ -731,7 +737,7 @@ export function Set3D({
             <button type="button" disabled={(!dirty && !(onSave && (!shot.edited || shot.needsCapture))) || pending || Boolean(shot.locked)} onClick={() => save(layout)} className="rounded-lg bg-amber-400 px-3 py-1 text-sm font-medium text-black disabled:opacity-40">
               {onCapture ? "保存机位 + 3D 构图" : "保存我的修改"}
             </button>
-            <button type="button" disabled={pending || (!shot.edited && !dirty) || Boolean(shot.locked)} onClick={() => save(null)} className="rounded-lg border border-white/15 px-3 py-1 text-sm text-neutral-300 disabled:opacity-40">
+            <button type="button" disabled={pending || (!shot.edited && !dirty) || Boolean(shot.locked)} onClick={onSave ? resetCam : () => save(null)} className="rounded-lg border border-white/15 px-3 py-1 text-sm text-neutral-300 disabled:opacity-40">
               {onSave ? "恢复自动机位" : "恢复当时的数据"}
             </button>
           </div>
