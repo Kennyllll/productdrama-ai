@@ -60,7 +60,8 @@ export function getFamily(id: string): Family | null {
 }
 /** 视频某个家庭位选的家庭；没选 / 已删 = null */
 export function castOf(families: Record<string, string> | undefined, slot: number): Family | null {
-  const id = families?.[String(slot)];
+  // 模板照抄来的镜头可能指向新视频没有的第 2 家：退回第 1 家，不然 3D 里一个人都摆不出来
+  const id = families?.[String(slot)] ?? families?.["1"] ?? Object.values(families ?? {})[0];
   return id ? getFamily(id) : null;
 }
 export const createFamily = (data: FamilyData) => createFamilyIn(db(), data);

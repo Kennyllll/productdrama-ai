@@ -153,6 +153,7 @@ export function Set3D({
   const viewRef = useRef({ cx: 0, cz: 0, span: 30 });
   const propsRef = useRef<THREE.Group | null>(null);
   const previewRef = useRef<number | null>(null);
+  const drawRef = useRef<(() => void) | null>(null);
   const shotProps = useMemo(() => (shot.original.props?.length ? shot.original.props : mapProps), [shot, mapProps]);
   const shotItems = sceneItems?.[shot.code] ?? null;
 
@@ -458,6 +459,10 @@ export function Set3D({
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
+    drawRef.current = () => {
+      cancelAnimationFrame(raf);
+      frame();
+    };
 
     const ground3 = (e: PointerEvent | WheelEvent) => {
       const r = mapEl.getBoundingClientRect();
@@ -528,6 +533,7 @@ export function Set3D({
       freeGl();
       propsRef.current = null;
       productShotRef.current = null;
+      drawRef.current = null;
     };
   }, [glbUrl]);
 
@@ -564,11 +570,9 @@ export function Set3D({
       // 短视频：保存机位时同时截下 3D 构图，少一步也不会忘
       if (data && onCapture) {
         previewRef.current = null;
-        await new Promise((res) => requestAnimationFrame(() => res(null)));
-        if (placeholderProduct) {
-          proxyRef.current?.(true);
-          for (let i = 0; i < 2; i++) await new Promise((res) => requestAnimationFrame(() => res(null)));
-        }
+        // 直接画一帧再截：一键摆好的小窗看不见时浏览器会停掉 requestAnimationFrame，等它会一直卡住
+        if (placeholderProduct) proxyRef.current?.(true);
+        drawRef.current?.();
         const png = camCanvas.current?.toDataURL("image/png");
         proxyRef.current?.(false);
         const c = png ? await onCapture(code, png) : { error: "截图失败" };
