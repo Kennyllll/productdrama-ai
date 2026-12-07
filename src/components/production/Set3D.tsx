@@ -606,6 +606,7 @@ export function Set3D({
     sessionStorage.setItem(k, String(Date.now()));
     window.history.replaceState(window.history.state, "", `?shot=${code}`);
     setMsg("正在自动更新 3D 构图…");
+    window.dispatchEvent(new Event("pd-auto-saving"));
     // 等左边自动摆人 / 扶车 / 推近机位都合进来，再存当前画面
     setTimeout(() => saveRef.current(layoutRef.current), 2500);
   }, [autoCapture, onCapture, shot.locked, modelReady, code, layout]);

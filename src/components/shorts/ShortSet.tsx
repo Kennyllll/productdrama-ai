@@ -99,14 +99,22 @@ export function ShortSet({
   const [camLive, setCamLive] = useState<Pick<SetLayout, "camPos" | "lookAt" | "lens"> | null>(null);
   const [brainCam, setBrainCam] = useState<(Pick<SetLayout, "camPos" | "lookAt" | "lens"> & { n: number }) | null>(null);
   const [cap, setCap] = useState(0);
-  // 一键摆好：顶部写进度；一镜 75 秒还没存好就记下来，接着做下一镜
+  // 一键摆好：顶部写进度；3D 加载慢（外网、电脑慢）时别中途跳走打断保存：开始保存前最多等 4 分钟，开始保存后再等 2.5 分钟
   const [autoTip, setAutoTip] = useState<string | null>(null);
   useEffect(() => {
     const run = autoCapture ? readAutoRun(videoId) : null;
     if (!run) return;
     setAutoTip(`平台正在自动摆 ${run.labels[run.cur] ?? ""}（第 ${run.ids.indexOf(run.cur) + 1}/${run.ids.length} 镜）：摆人、扶车、修机位、查冲突、保存。不用动，做完自动回到视频页…`);
-    const t = setTimeout(() => autoNext(videoId, run.cur, "75 秒内没存好"), 75_000);
-    return () => clearTimeout(t);
+    let t = setTimeout(() => autoNext(videoId, run.cur, "4 分钟内 3D 没加载好"), 240_000);
+    const saving = () => {
+      clearTimeout(t);
+      t = setTimeout(() => autoNext(videoId, run.cur, "保存超过 2.5 分钟没回来"), 150_000);
+    };
+    window.addEventListener("pd-auto-saving", saving);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("pd-auto-saving", saving);
+    };
   }, [autoCapture, videoId]);
   // 视频页在后台打开的 3D 页：存好或存失败都告诉视频页，让它接着做下一镜
   const tellParent = (shot: string, error?: string) => {

@@ -577,7 +577,7 @@ export function ShortStudio({
       if (e.origin === window.location.origin && (e.data as { type?: string } | null)?.type === "pd-auto-done") done();
     };
     window.addEventListener("message", on);
-    const t = setTimeout(done, (readAutoRun(v.id)?.ids.length ?? 1) * 100_000);
+    const t = setTimeout(done, (readAutoRun(v.id)?.ids.length ?? 1) * 400_000);
     return () => {
       window.removeEventListener("message", on);
       clearTimeout(t);
