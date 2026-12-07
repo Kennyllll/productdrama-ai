@@ -7,7 +7,7 @@ const btn = "rounded border border-white/15 px-2 py-1 text-xs text-neutral-200 h
 const primary = "rounded bg-amber-400 px-3 py-1 text-xs font-medium text-black disabled:opacity-40";
 
 /** 文字和 3D 不一致：只给一句话和一个按钮，具体哪几处收起来 */
-export function SyncNotice({ sync, busy, working, canRewrite, canFix, why, msg, onRewrite, figHref, onFix3d }: { canFix?: boolean; onFix3d?: () => void; figHref?: (fig?: string) => string; sync: ShotSync; busy: boolean; working: boolean; canRewrite: boolean; why?: string; msg?: string; onRewrite: () => void }) {
+export function SyncNotice({ sync, busy, working, canRewrite, canFix, why, msg, onRewrite, figHref, onFix3d, fixing }: { fixing?: boolean; canFix?: boolean; onFix3d?: () => void; figHref?: (fig?: string) => string; sync: ShotSync; busy: boolean; working: boolean; canRewrite: boolean; why?: string; msg?: string; onRewrite: () => void }) {
   const list = [...sync.issues, ...sync.changes];
   const in3d = sync.fix3d ?? [];
   if (!list.length && !in3d.length) return null;
@@ -39,7 +39,7 @@ export function SyncNotice({ sync, busy, working, canRewrite, canFix, why, msg, 
           ))}
           {onFix3d ? (
             <button className={primary} disabled={busy || !(canFix ?? canRewrite)} onClick={onFix3d}>
-              一键修复（免费）
+              {fixing ? "修复中，等几秒…" : "一键修复（免费）"}
             </button>
           ) : null}
         </div>

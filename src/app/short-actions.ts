@@ -2318,15 +2318,15 @@ async function translateActions(l: SetLayout, prev: SetLayout | null, bill?: { p
 /** 人偶动作栏写了 3D 做不到的，程序换成做得到的（免费，不调 AI；动作不进 3D 构图图，构图不作废） */
 export async function fitShotActionsAction(videoId: string, shotId: string): Promise<Result<StudioState>> {
   try {
-    // 只改动作文字，不动位置和构图图：构图已确认的镜头也能直接修
+    // 先改动作文字；要挪人（扶车把、扶车座）时构图图作废，回到草稿重存
     const v = load(videoId);
     const s = v.shots.find((x) => x.id === shotId);
     if (!s) throw new Error("镜头不存在");
     if (s.stage !== "draft" && s.stage !== "comp_ok") throw new Error("首帧已出：要改动作先退回构图");
-    const shape = () => JSON.stringify([s.layout?.bikeYaw ?? 0, (s.layout?.figures ?? []).map((f) => [f.pose, !!f.onProduct])]);
+    const shape = () => JSON.stringify([s.layout?.bikeYaw ?? 0, (s.layout?.figures ?? []).map((f) => [f.pose, !!f.onProduct, f.dx, f.dy, f.yaw, f.custom ?? null])]);
     const before = shape();
     if (!fitFigureActions(s.layout, rigOf(v)).length) throw new Error("没有要改的动作");
-    // 转了车头、换了姿势或有人放到车上：画面变了，构图要重存（一键摆好 / 自动补齐会重截）
+    // 转了车头、人挪了位置、换了姿势或有人放到车上：画面变了，构图要重存（一键摆好 / 自动补齐会重截）
     if (shape() !== before) {
       s.compFile = null;
       s.stage = "draft";

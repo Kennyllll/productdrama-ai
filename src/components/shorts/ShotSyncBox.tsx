@@ -53,6 +53,7 @@ export function ShotSyncBox({
   const [prop, setProp] = useState<Proposal | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, start] = useTransition();
+  const [fixing, setFixing] = useState(false);
   const load = useCallback(() => {
     void shotSyncAction(videoId, shotId).then((r) => r.result && setSt(r.result));
   }, [videoId, shotId]);
@@ -123,7 +124,7 @@ export function ShotSyncBox({
     <div className="space-y-2 text-xs">
       {showLive ? liveBox : null}
       {now?.stale ? null : n ? (
-        <SyncNotice onFix3d={() => start(async () => { const r = await fitShotActionsAction(videoId, shotId); if (r.error) setMsg(`⚠ ${r.error}`); else { setMsg("已把 3D 做不到的动作改好"); load(); } })} figHref={(id) => `?shot=${shotId}${id ? `&fig=${id}` : ""}`} sync={sync} busy={busy} working={busy && !prop} canRewrite={draft} why={draft ? "" : "构图已确认：要改文字先在工作台点“退回构图”"} msg={msg} onRewrite={() => rewrite()} />
+        <SyncNotice fixing={fixing} onFix3d={() => start(async () => { setFixing(true); const r = await fitShotActionsAction(videoId, shotId); if (r.error) { setFixing(false); setMsg(`⚠ ${r.error}`); } else { setMsg("已把 3D 做不到的动作改好，正在重新打开这一镜…"); /* 整页重开：3D 画面换成修好的摆法 */ window.location.reload(); } })} figHref={(id) => `?shot=${shotId}${id ? `&fig=${id}` : ""}`} sync={sync} busy={busy} working={busy && !prop} canRewrite={draft} why={draft ? "" : "构图已确认：要改文字先在工作台点“退回构图”"} msg={msg} onRewrite={() => rewrite()} />
       ) : (
         <p className="rounded-lg border border-emerald-400/30 bg-emerald-400/5 p-3 text-emerald-200">
           {label} 文字检查（免费）：文字和 3D 没有冲突
