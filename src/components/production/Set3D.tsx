@@ -286,6 +286,9 @@ export function Set3D({
     const camR = new THREE.WebGLRenderer({ canvas: camEl, antialias: true, preserveDrawingBuffer: true });
     const mapR = new THREE.WebGLRenderer({ canvas: mapEl, antialias: true });
     for (const r of [camR, mapR]) r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // 一键摆好会连着换好几镜：离开页面时马上还掉 WebGL，不然浏览器的 3D 名额用完，后面的镜头画不出来
+    const freeGl = () => [camR, mapR].forEach((r) => (r.dispose(), r.forceContextLoss()));
+    window.addEventListener("pagehide", freeGl);
 
     const fit = (r: THREE.WebGLRenderer, el: HTMLCanvasElement) => {
       const w = el.clientWidth;
@@ -521,8 +524,8 @@ export function Set3D({
       mapEl.removeEventListener("wheel", wheel);
       mapEl.removeEventListener("pointerdown", arm);
       mapEl.removeEventListener("pointerleave", disarm);
-      camR.dispose();
-      mapR.dispose();
+      window.removeEventListener("pagehide", freeGl);
+      freeGl();
       propsRef.current = null;
       productShotRef.current = null;
     };

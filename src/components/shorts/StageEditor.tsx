@@ -240,6 +240,8 @@ export function StageEditor({
       queueMicrotask(() => setNoGl(true));
       return;
     }
+    const freeGl = () => (renderer.dispose(), renderer.forceContextLoss());
+    window.addEventListener("pagehide", freeGl);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     const s3 = new THREE.Scene();
     s3.background = new THREE.Color("#1c1f24");
@@ -593,7 +595,8 @@ export function StageEditor({
       el.removeEventListener("wheel", wheelGate, { capture: true });
       lastView.set(shotCode, [cam.position.x, cam.position.y, cam.position.z, orbit.target.x, orbit.target.y, orbit.target.z]);
       orbit.dispose();
-      renderer.dispose();
+      window.removeEventListener("pagehide", freeGl);
+      freeGl();
     };
     // 场景只建一次；之后靠 sync() 按 doc 重建物件
     // eslint-disable-next-line react-hooks/exhaustive-deps
