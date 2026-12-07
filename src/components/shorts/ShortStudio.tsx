@@ -2930,7 +2930,7 @@ function Approval({
                 ? row("看图检查", "出视频后自动看 1 次：抽几帧对照首帧和产品照（约 $0.02，另算）")
                 : null}
             {storyCheck && (pending.kind === "frame" || pending.kind === "video")
-              ? row("生成前对账", "剧本改过，先用 K3 对账 1 次（约 $0.01–$0.03，另算）；没过就不出图，出图的钱不花")
+              ? row("生成前对账", "剧本改过，先用 K3 对账（约 $0.05–$0.15，另算；有问题会自动改写再查，最多 3 轮）；没过就不出图，出图的钱不花")
               : null}
             {row("这是本镜第几次", q.total > q.attempt ? `第 ${q.total} 次（这一版构图第 ${q.attempt} 次）` : `第 ${q.attempt} 次`)}
             {row("本镜累计（含本次）", usd(q.shotSpent + q.costUsd))}
