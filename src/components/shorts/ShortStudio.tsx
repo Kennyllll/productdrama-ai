@@ -102,7 +102,7 @@ import {
   shotLen,
   shotSpeed,
 } from "@/lib/shorts";
-import { THEMES } from "@/lib/shorts-scenes";
+import { findTheme, THEMES } from "@/lib/shorts-scenes";
 import { MOVES } from "@/lib/shorts-set";
 import { basisOf, shotChecks, type TextField } from "@/lib/shorts-sync";
 import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
@@ -772,6 +772,7 @@ export function ShortStudio({
               <p>
                 从模板「{v.fromTemplate.name}」v{v.fromTemplate.v} 套用{v.fromTemplate.fromProduct ? `（原来是 ${v.fromTemplate.fromProduct} 做的）` : ""}：每镜要重新打开 3D 看一眼、点保存。
                 {v.fromTemplate.rewritten ? "文字已经按这个产品改写过。" : "产品的零件、卖点、价格还是原产品的，出首帧前剧本对账会逐条查。"}
+                {!v.fromTemplate.rewritten && v.fromTemplate.fromTheme && v.fromTemplate.fromTheme !== videoTheme(v).theme ? ` 模板原来是「${findTheme(v.fromTemplate.fromTheme).label}」，这条选的是「${findTheme(videoTheme(v).theme).label}」：点下面的按钮，会把节日一起改掉。` : ""}
               </p>
               {v.fromTemplate.swapped ? <p className="text-emerald-300/90">✓ 已免费把旧产品名、家庭名、人名换成这个产品和家庭的，共 {v.fromTemplate.swapped} 处</p> : null}
               {v.fromTemplate.left?.length ? (

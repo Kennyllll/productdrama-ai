@@ -72,7 +72,7 @@ import type { Scene } from "@/lib/shorts-scenes";
 import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision } from "@/lib/model-repo";
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
-import { basisOf, shotChecks, shotSync, TEXT_FIELDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
+import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
 import { cleanCarDraft, cleanShotNotes, dropGlare, dropSlow, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
 import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
@@ -3130,7 +3130,16 @@ function retargetFree(v: ShortVideo, tp: NonNullable<ReturnType<typeof getTempla
     v.shots.map((s, i) => ({ label: `#${i + 1}`, text: fields.map((k) => s[k] ?? "").join("\n") })),
     [...prodWords, ...mc.unmatched, ...famLeft],
   );
-  v.fromTemplate = { ...v.fromTemplate!, swapped: n, left };
+  const was = tp.theme ?? "none";
+  const re = was !== v.theme ? THEME_WORDS[was] : undefined;
+  if (re) {
+    const g = new RegExp(re.source, "gi");
+    v.shots.forEach((s, i) => {
+      const hit = [...new Set(fields.flatMap((k) => (s[k] ?? "").match(g) ?? []))];
+      if (hit.length) left.push(`#${i + 1}：还写着${findTheme(was).label}的 ${hit.map((h) => `「${h}」`).join("、")}（这条选的是${findTheme(v.theme ?? "none").label}）`);
+    });
+  }
+  v.fromTemplate = { ...v.fromTemplate!, fromTheme: was, swapped: n, left };
 }
 
 export async function createFromTemplateAction(projectId: string, templateId: string, title: string, theme: string, themeText = "", families?: Record<string, string>): Promise<Result<string>> {
@@ -3198,7 +3207,14 @@ export async function retargetTextAction(videoId: string): Promise<Result<{ note
     const { data } = await chatJson({
       system:
         "You adapt the text of a TikTok-style product video that was written for one product (sourceProduct) to a different product (targetProduct). Change only what depends on the product: its name, type, parts, colors, materials, features, and how a child rides or uses it (a balance bike is pushed along with both feet on the ground and has no pedals; a tricycle is pedaled with the feet on the pedals and steered with the handlebars). Use only facts from targetProduct.facts; never invent features, logos, colors, stickers or accessories. Keep everything else as it is: story beats, people, wardrobe, location, holiday decorations, camera and framing, mood, the casual phone-footage style and roughly the same length. A sentence that does not mention the product stays word for word. Keep each field's scope: framePrompt must not gain positions, poses, distances or camera details. Fields description, camera and productNote are in Simplified Chinese; framePrompt, motionPrompt and caption are in English (caption: short casual American English, keep any 'POV:' prefix; a caption that does not mention the product, such as a comment keyword call to action, stays exactly as it is). Output json: {\"shots\":[{\"id\":\"\",\"description\":\"\",\"camera\":\"\",\"productNote\":\"\",\"framePrompt\":\"\",\"motionPrompt\":\"\",\"caption\":\"\",\"notes\":[\"one short Simplified Chinese line per change\"]}]} with every input shot, same ids, same order.",
-      user: JSON.stringify({ sourceProduct: { name: ft.fromProduct, type: from }, targetProduct: { facts: productText(v.projectId), type: to }, shots }),
+      user: JSON.stringify({
+        sourceProduct: { name: ft.fromProduct, type: from },
+        targetProduct: { facts: productText(v.projectId), type: to },
+        ...(ft.fromTheme && ft.fromTheme !== videoTheme(v).theme
+          ? { holidayChange: `The template was written for ${findTheme(ft.fromTheme).mood || "an ordinary day"}; this video is ${videoTheme(v).theme === "custom" ? videoTheme(v).themeText : findTheme(videoTheme(v).theme).mood || "an ordinary day with no holiday"}. Replace every old-holiday word, character, decoration and gift wrap (e.g. Santa, Christmas tree, stockings) with the new occasion in every field including caption; this overrides 'keep holiday decorations'.` }
+          : {}),
+        shots,
+      }),
       maxTokens: 12_000,
       thinking: false,
       timeoutMs: 240_000,
