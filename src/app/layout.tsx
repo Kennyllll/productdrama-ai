@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { AppShell } from "@/components/AppShell";
 import { ConfirmHost } from "@/components/ConfirmHost";
 import { NavProgress } from "@/components/NavProgress";
+import { UpdateBanner } from "@/components/UpdateBanner";
 import { Suspense } from "react";
 import { listLocalProjects } from "@/lib/repo";
 import { currentActor } from "@/lib/admin";
@@ -31,6 +32,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <AppShell projects={projects} trial={trial}>{children}</AppShell>
         </AdminProvider>
         <ConfirmHost />
+        <UpdateBanner />
         <Suspense fallback={null}>
           <NavProgress />
         </Suspense>
