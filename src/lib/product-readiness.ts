@@ -4,6 +4,8 @@ import type { LocalProduct } from "@/lib/types";
 
 /** 出首帧和写脚本一定要用、照片看不出来的细节 */
 export const MUST_CONFIRM = ["color-main", "size", "age"];
+/** 标了「可不填」又空着的产品细节：不算没确认 */
+export const skippable = (f: { label: string; value: string }) => f.label.includes("可不填") && !f.value.trim();
 
 export interface ProductGap {
   /** 产品资料页第几步 */

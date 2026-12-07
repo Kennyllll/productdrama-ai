@@ -1,6 +1,7 @@
 "use client";
 
 // 产品资料：一页 4 步（基本信息 → 照片 → 3D 模型 → 产品细节），做完的步骤默认收起；顶部列出还差什么。
+import { skippable } from "@/lib/product-readiness";
 import { askConfirm } from "@/components/ConfirmHost";
 import Link from "next/link";
 import { useActionState, useRef, useState, type ReactNode } from "react";
@@ -154,7 +155,7 @@ export function LocalProductWorkbench({
   const done1 = !!product.name.trim() && product.sellingPoints.length > 0;
   const done2 = !!logo && (!!model || (kit.white.length > 0 && missingWhite.length === 0));
   const done3 = !!model && reviewing.length === 0;
-  const done4 = unconfirmed.length === 0;
+  const done4 = unconfirmed.every(skippable);
   const precision3: Precision = model ? precisionOf({ source: model.source ?? "upload", cad: model.cad }) : "approx";
   const shapeJobBusy = kit.jobs.some((j) => j.target === "shape" && j.colorId === null && ["submitting", "submitted", "unknown"].includes(j.status));
   const asking = (!model && !reviewing.length) || path3 !== "" || shapeJobBusy;

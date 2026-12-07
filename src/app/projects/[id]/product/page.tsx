@@ -1,3 +1,4 @@
+import { skippable } from "@/lib/product-readiness";
 import { notFound } from "next/navigation";
 import { sideUnknown } from "@/lib/shorts-set";
 import { ProductBibleEditor } from "@/components/workbench/ProductBibleEditor";
@@ -25,7 +26,7 @@ async function LocalProductPage({ id }: { id: string }) {
   const inGrid = new Set(assets.filter((a) => a.kind === "white_photo").map((a) => a.originalName));
   const missing = WHITE_REQUIRED.filter((a) => !kit.white.some((w) => w.angle === a));
   const reviewing = kit.models.filter((m) => m.colorId === null && m.status === "review").length;
-  const pending = product.bible.filter((f) => f.needsConfirmation).length;
+  const pending = product.bible.filter((f) => f.needsConfirmation && !skippable(f)).length;
   const photoWarnings = await photoWarningsFor(assets.filter((a) => a.kind === "white_photo" || a.kind === "product_photo" || a.kind === "color_photo").map((a) => ({ id: a.id, file: assetPath(a) })));
   // 侧面 / 45° 的细节照没写左右：出图时不当同角度照用（可能是另一边，车头会画反）
   for (const x of assets) if (x.kind === "product_photo" && sideUnknown(x.angle)) photoWarnings[x.id] = [...(photoWarnings[x.id] ?? []), "没写拍的是左边还是右边：出图时只看零件，不当同角度照用。要当同角度照，请放进上面的角度照格子"];
