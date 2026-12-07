@@ -123,8 +123,8 @@ export function fitFigureActions(l: SetLayout | null, rig: ProductRig | null | u
       return gripHandlebar(l as unknown as StagePose, f, rig, gripsBoth(f));
     }
     if (l.bike && rig && !f.onProduct && (SEAT.test(f.action ?? "") || SEAT.test(f.actionEn ?? ""))) {
-      notes.push(`人偶${k + 1}「${f.action}」：已站到车座旁边，一只手放到车座上`);
-      return touchSeat(l as unknown as StagePose, f, rig);
+      notes.push(`人偶${k + 1}「${f.action}」：已站到车后面，一只手扶住车座`);
+      return touchSeat(l as unknown as StagePose, f, rig, [l.camPos[0], l.camPos[1]]);
     }
     const ok = safeAction(f, l, rig);
     notes.push(`人偶${k + 1}「${f.action || "（空）"}」3D 里做不到，改成「${ok.action}」`);

@@ -283,25 +283,27 @@ const touchesSeat = (f: FigureSpec, d: StagePose, rig: ProductRig) =>
 export const needsSeatHand = (d: StagePose, rig: ProductRig) =>
   d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsSeat(f) && !wantsGrip(f) && !PUSH_RE.test(f.action ?? "") && !touchesSeat(f, d, rig)) : [];
 
-/** 人站到车座旁边（离得近的那一侧）、面朝车、弯腰，一只手扶在车座上；车上有人骑也够得着 */
-export function touchSeat(d: StagePose, who: FigureSpec, rig: ProductRig): FigureSpec {
-  if (!d.bike) return who;
-  const [g1, g2] = gripsOf(d, rig);
-  const lat = [g1[0] - g2[0], g1[2] - g2[2]];
-  const n = Math.hypot(lat[0], lat[1]) || 1;
-  const u = [lat[0] / n, lat[1] / n];
-  const S = seatOf(d, rig);
-  const F = figWorld(who, d, [0, 0, 0]);
-  const sign = (F[0] - S[0]) * u[0] + (F[2] - S[2]) * u[1] >= 0 ? 1 : -1;
-  const dist = who.kind === "adult" ? 0.4 : 0.3;
-  const P = [S[0] + u[0] * sign * dist, S[2] + u[1] * sign * dist];
-  const yaw = r3(wrap((Math.atan2(-u[0] * sign, u[1] * sign) * 180) / Math.PI));
+/** 扶车座：人站到车后面偏离镜头的那一边、面朝车头，一只手扶在车座后沿（孩子坐在座上也不挡、不跨车） */
+export function touchSeat(d: StagePose, f: FigureSpec, rig: ProductRig, cam?: [number, number]): FigureSpec {
+  if (!d.bike) return f;
+  const y = rad(d.bikeYaw);
+  const head = [-Math.sin(y), Math.cos(y)];
+  const lat = [head[1], -head[0]];
+  const [bx, by] = d.bike;
+  const back = rig.seatBack + 0.08;
+  const dist = back + (f.kind === "adult" ? 0.5 : 0.35);
+  const toCam = cam ? (cam[0] - bx) * lat[0] + (cam[1] - by) * lat[1] : 0;
+  const off = Math.abs(toCam) > 0.2 ? -Math.sign(toCam) * 0.3 : 0.3;
+  const P = [bx - head[0] * dist + lat[0] * off, by - head[1] * dist + lat[1] * off];
+  const yaw = r3(wrap(-d.bikeYaw));
   const th = Math.PI - rad(yaw);
-  const ox = S[0] - P[0];
-  const oz = S[2] - P[1];
-  const hand: P3 = [r3(ox * Math.cos(th) - oz * Math.sin(th)), r3(S[1]), r3(ox * Math.sin(th) + oz * Math.cos(th))];
-  const base = presetPose(who.kind, who.kind === "adult" && S[1] < 0.8 ? "crouch" : "hold", rideOf(rig), who.h);
-  return { ...who, pose: "hold", dx: r3(P[0] - d.bike[0]), dy: r3(-P[1] - d.bike[1]), yaw, custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, handR: hand } };
+  const hx = bx - head[0] * (rig.seatBack + 0.1);
+  const hm = by - head[1] * (rig.seatBack + 0.1);
+  const ox = hx - P[0];
+  const oz = -hm + P[1];
+  const hand: P3 = [r3(ox * Math.cos(th) - oz * Math.sin(th)), r3(rig.seatY + 0.03), r3(ox * Math.sin(th) + oz * Math.cos(th))];
+  const base = presetPose(f.kind, f.kind === "adult" && rig.seatY < 0.8 ? "crouch" : "hold", rideOf(rig), f.h);
+  return { ...f, pose: "hold", dx: r3(P[0] - bx), dy: r3(P[1] - by), yaw, custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, [hand[0] >= 0 ? "handL" : "handR"]: hand } };
 }
 
 /** 动作写了推车（不是推人）：人站到车后面、双手扶靠背推 */
@@ -375,8 +377,8 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
   }
   const seaters = needsSeatHand(out, rig);
   if (seaters.length) {
-    out = { ...out, figures: out.figures.map((f) => (seaters.includes(f) ? touchSeat(out, f, rig) : f)) };
-    notes.push(`${seaters.map((f) => figName(d.figures, f, members)).join("、")}写了扶车座：已站到车座旁边，一只手放到车座上`);
+    out = { ...out, figures: out.figures.map((f) => (seaters.includes(f) ? touchSeat(out, f, rig, cam) : f)) };
+    notes.push(`${seaters.map((f) => figName(d.figures, f, members)).join("、")}写了扶车座：已站到车后面，一只手扶住车座`);
   }
   if (needsHolder(out, rig)) {
     const h = holdUpright(out, rig, members);
