@@ -230,9 +230,10 @@ export function ShortSet({
     <div className="space-y-3">
       <div className="sticky top-11 z-20 space-y-1 rounded-xl bg-neutral-950">
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-neutral-950/95 p-2 backdrop-blur">
-        <Link href={`/projects/${projectId}/shorts/${videoId}?shot=${code}`} className="rounded-lg border border-white/15 px-3 py-1.5 text-sm text-neutral-200 hover:bg-white/5">
+        {/* 整页跳转：3D 页后台还在存图时，站内跳转会排在后面，点了像没反应 */}
+        <a href={`/projects/${projectId}/shorts/${videoId}?shot=${code}`} className="rounded-lg border border-white/15 px-3 py-1.5 text-sm text-neutral-200 hover:bg-white/5">
           ← 回到镜头
-        </Link>
+        </a>
         <div className="flex flex-wrap gap-1">
           {shotsView.map((s) => (
             <button
