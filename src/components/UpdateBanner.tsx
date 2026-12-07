@@ -2,19 +2,23 @@
 
 import { useEffect, useState } from "react";
 
-const MINE = process.env.NEXT_PUBLIC_BUILD_ID ?? "";
-
 /** 平台更新以后，开着的旧页面按钮会点了没反应：发现版本变了就提示刷新 */
 export function UpdateBanner() {
   const [stale, setStale] = useState(false);
   useEffect(() => {
-    if (!MINE) return;
     let live = true;
+    let mine = "";
+    // 打开页面时记下当时的构建编号，之后变了就说明平台更新过
     const check = () =>
       fetch("/api/build", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
-        .then((j: { id?: string } | null) => live && j?.id && j.id !== MINE && setStale(true))
+        .then((j: { id?: string } | null) => {
+          if (!live || !j?.id) return;
+          if (!mine) mine = j.id;
+          else if (j.id !== mine) setStale(true);
+        })
         .catch(() => {});
+    check();
     const t = setInterval(check, 60_000);
     const vis = () => document.visibilityState === "visible" && check();
     document.addEventListener("visibilitychange", vis);

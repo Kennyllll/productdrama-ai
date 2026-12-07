@@ -268,7 +268,8 @@ export function ShortSet({
               const r = await shotStageAction(videoId, code, "reopen_comp");
               setReopening(false);
               if (r.error) setReopenMsg(`⚠ ${r.error}`);
-              else router.refresh();
+              // 整页重开：只刷数据时 3D 编辑器还停在“已确认，只能看”
+              else window.location.reload();
             }}
             className="rounded border border-amber-400/50 px-2 py-0.5 text-amber-100 disabled:opacity-40"
           >
