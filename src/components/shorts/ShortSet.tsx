@@ -225,7 +225,7 @@ export function ShortSet({
     setCode(c);
   };
   const nextTodo = shotsView.find((s) => s.code !== code && !s.locked && (!s.edited || s.needsCapture));
-  const saveAll = () => (stageDirty ? setStageSave((n) => n + 1) : setCap((n) => n + 1));
+  const saveAll = () => (stageDirty ? setStageSave((n) => n + 1) : (setLeaving(true), setCap((n) => n + 1)));
   return (
     <div className="space-y-3">
       <div className="sticky top-11 z-20 space-y-1 rounded-xl bg-neutral-950">
@@ -247,7 +247,7 @@ export function ShortSet({
           ))}
         </div>
         <span className="ml-auto text-xs text-neutral-400">{lockedMsg ? "" : leaving ? "已保存，正在更新构图…" : dirty ? "有改动未保存" : canSave ? "这一镜的构图还没保存" : "已保存"}</span>
-        <button type="button" disabled={!canSave} onClick={saveAll} className="rounded-lg bg-amber-400 px-5 py-1.5 text-sm font-medium text-black disabled:opacity-40">
+        <button type="button" disabled={!canSave || leaving} onClick={saveAll} className="rounded-lg bg-amber-400 px-5 py-1.5 text-sm font-medium text-black disabled:opacity-40">
           保存
         </button>
       </div>
@@ -392,7 +392,7 @@ export function ShortSet({
             }}
             onCapture={async (c, png) => {
               const r = await saveShortCompAction(videoId, c, png);
-              if (r.error) tellParent(c, r.error);
+              if (r.error) (tellParent(c, r.error), setLeaving(false));
               // 构图存好后 3D 页还要再存同角度产品参考图：等它存完再跳走 / 通知视频页，不然出首帧时少一张参考图
               if (!r.error && autoCapture) {
                 const go = () => {
@@ -418,6 +418,8 @@ export function ShortSet({
               const go = afterCapture.current;
               afterCapture.current = null;
               go?.();
+              // 自己点保存的：构图和产品图都存好了，整页重开显示「已保存」
+              if (!autoCapture) window.location.reload();
               return r;
             }}
             moveExtra={operatorBox}
