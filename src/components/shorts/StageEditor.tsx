@@ -596,7 +596,7 @@ export function StageEditor({
       lastView.set(shotCode, [cam.position.x, cam.position.y, cam.position.z, orbit.target.x, orbit.target.y, orbit.target.z]);
       orbit.dispose();
       window.removeEventListener("pagehide", freeGl);
-      freeGl();
+      renderer.dispose();
     };
     // 场景只建一次；之后靠 sync() 按 doc 重建物件
     // eslint-disable-next-line react-hooks/exhaustive-deps

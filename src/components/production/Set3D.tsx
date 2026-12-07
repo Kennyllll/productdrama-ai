@@ -530,7 +530,9 @@ export function Set3D({
       mapEl.removeEventListener("pointerdown", arm);
       mapEl.removeEventListener("pointerleave", disarm);
       window.removeEventListener("pagehide", freeGl);
-      freeGl();
+      // 只在离开页面时强制丢掉 3D：同一个画布重建时还要用这份 3D，丢了就只能截出全黑的图
+      camR.dispose();
+      mapR.dispose();
       propsRef.current = null;
       productShotRef.current = null;
       drawRef.current = null;

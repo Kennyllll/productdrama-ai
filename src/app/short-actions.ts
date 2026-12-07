@@ -2220,6 +2220,12 @@ export async function angleGapsAction(videoId: string): Promise<string[]> {
 }
 
 /** 保存同角度产品参考图（浏览器 3D 截图，PNG data URL），跟着当前 3D 构图走 */
+/** 浏览器 3D 坏了时截出来的是全黑/全透明的一张：别存成构图，存了出首帧也白花钱 */
+async function blankPng(bytes: Buffer) {
+  const { channels } = await sharp(bytes).stats();
+  return channels.every((ch) => ch.max - ch.min < 2);
+}
+
 export async function saveShortAngleAction(videoId: string, shotId: string, dataUrl: string): Promise<{ error?: string }> {
   try {
     const { v, s } = draftShot(videoId, shotId);
@@ -2228,6 +2234,7 @@ export async function saveShortAngleAction(videoId: string, shotId: string, data
     const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
     const bytes = m ? Buffer.from(m[1], "base64") : null;
     if (!bytes || bytes.length < 1000 || bytes.length > 8 * 1024 * 1024) throw new Error("产品参考图无效");
+    if (await blankPng(bytes)) throw new Error("产品参考图是空白的（浏览器的 3D 没画出来），刷新页面再保存");
     putFile(keyFromPath(out), bytes);
     return {};
   } catch (e) {
@@ -2525,6 +2532,7 @@ export async function saveShortCompAction(videoId: string, shotId: string, dataU
     const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
     const bytes = m ? Buffer.from(m[1], "base64") : null;
     if (!bytes || bytes.length < 1000 || bytes.length > 12 * 1024 * 1024) throw new Error("构图图片无效");
+    if (await blankPng(bytes)) throw new Error("构图图是空白的（浏览器的 3D 没画出来），刷新页面再保存");
     const name = `comp-${s.id}-${Date.now()}.png`;
     putFile(storageKey(v.projectId, "shorts", v.id, name), bytes);
     s.compFile = name;
