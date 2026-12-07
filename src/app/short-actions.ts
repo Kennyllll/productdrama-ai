@@ -2625,12 +2625,25 @@ export async function runJobAction(
   try {
     // 花钱前先对账剧本（K3 约 $0.03）：剧本改过就重查；这一镜还有问题就拦住。没配 K3 Key 就跳过
     if ((kind === "frame" || kind === "video") && brainKey()) {
+      // 对账要 1–3 分钟：放后台跑，跑完自动接着出图；不让一个请求挂太久（外网隧道约 100 秒就断，页面会报错）
       if (storyStale(load(videoId))) {
-        try {
-          await runStoryCheck(videoId);
-        } catch (e) {
-          throw new Error(`剧本对账没跑成（${e instanceof Error ? e.message : "未知错误"}），这次没花钱，稍后再点`);
-        }
+        const key = runKey(videoId, shotId);
+        const cur = runs.get(key);
+        if (cur && !cur.error) throw new Error("这一镜正在生成，等它完成");
+        const info = { kind, startedAt: Date.now(), step: "prep" as const, story: true, usd: approvedUsd };
+        runs.set(key, info);
+        void (async () => {
+          try {
+            await runStoryCheck(videoId);
+          } catch (e) {
+            runs.set(key, { ...info, error: `剧本对账没跑成（${e instanceof Error ? e.message : "未知错误"}），这次没花钱，稍后再点` });
+            return;
+          }
+          if (runs.get(key) === info) runs.delete(key);
+          const r = await runJobAction(videoId, shotId, kind, seconds, reason, overLimit, approvedUsd, fix);
+          if (r.error) runs.set(key, { ...info, error: r.error });
+        })();
+        return { result: state(videoId) };
       }
       const b = storyBlock(load(videoId), shotId, kind);
       if (b) throw new Error(b);

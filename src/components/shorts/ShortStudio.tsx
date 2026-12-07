@@ -1931,7 +1931,9 @@ export function ShortStudio({
                   const lj = st.jobs.find((j) => j.id === r.jobId);
                   const model = r.kind === "video" ? "Seedance" : "Sunburst";
                   const step =
-                    r.step === "prep"
+                    r.story
+                      ? "先对一遍剧本（约 1–3 分钟，没问题自动接着出）"
+                      : r.step === "prep"
                       ? r.kind === "video"
                         ? "第 1 步：上传首帧"
                         : r.kind === "scene"

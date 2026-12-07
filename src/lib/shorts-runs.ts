@@ -7,6 +7,8 @@ export interface RunInfo {
   step: "prep" | "gen";
   jobId?: string;
   error?: string;
+  /** 正在花钱前的剧本对账（K3），还没开始出图 */
+  story?: boolean;
   /** 审批通过的金额：还没建任务（prep）时也算进预算，防止两个镜头同时审批用掉同一笔钱 */
   usd?: number;
 }
