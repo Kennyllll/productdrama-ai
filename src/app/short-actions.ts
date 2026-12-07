@@ -2649,7 +2649,7 @@ export async function runJobAction(
           try {
             await runStoryCheck(videoId);
           } catch (e) {
-            runs.set(key, { ...info, error: `剧本对账没跑成（${e instanceof Error ? e.message : "未知错误"}），这次没花钱，稍后再点` });
+            runs.set(key, { ...info, error: `剧本对账没跑成（${e instanceof Error ? e.message : "未知错误"}），出图的钱没花（对账已花的几美分照常记账），稍后再点` });
             return;
           }
           if (runs.get(key) === info) runs.delete(key);
