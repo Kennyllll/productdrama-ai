@@ -1056,9 +1056,13 @@ export function ShortStudio({
         );
       })()}
       {autoFrame ? (
-        <div className="fixed bottom-4 right-4 z-40 w-[350px] overflow-hidden rounded-xl border border-sky-400/40 bg-neutral-950 shadow-xl">
-          <p className="px-3 py-2 text-xs text-sky-100">平台正在自动摆 3D（免费）。这页可以接着看，做完会在「下一步」里写结果</p>
-          <div className="h-[225px] w-[350px] overflow-hidden">
+        <div className="fixed bottom-4 left-4 z-40 rounded-full border border-sky-400/40 bg-neutral-950/95 shadow-xl">
+          <p className="flex items-center gap-2 px-3 py-1.5 text-xs text-sky-100">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />
+            正在自动摆 3D（免费），可以接着看
+          </p>
+          {/* 摆 3D 在这个小窗里跑，不能卸掉；只是不挡页面 */}
+          <div aria-hidden className="pointer-events-none fixed bottom-0 left-0 -z-10 h-[225px] w-[350px] overflow-hidden opacity-0">
             <iframe src={autoFrame} title="自动摆 3D" className="pointer-events-none h-[900px] w-[1400px]" style={{ transform: "scale(0.25)", transformOrigin: "0 0" }} />
           </div>
         </div>

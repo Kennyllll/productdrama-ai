@@ -2186,7 +2186,8 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
     if (modelPrecision(modelFor(v.projectId, v.colorId)) !== "none" && ap) out.push({ name: "同角度产品图", ok: fs.existsSync(ap), fix: "recap" });
     const refs = (await productRefFiles(v.projectId, v.colorId)).length;
     const real = listAssets(v.projectId).some((a) => a.kind === "product_photo" || a.kind === "white_photo");
-    out.push({ name: real ? "产品照" : refs ? "产品参考图（只有 3D 渲染图，没有实物照）" : "产品照", ok: refs > 0 });
+    if (!real && refs) out.push({ name: "没有产品实物照，只能参考 3D 渲染图，出来的车可能不像：到「产品资料」上传 2–3 张实物照", ok: false, warn: true });
+    else out.push({ name: "产品照", ok: refs > 0 });
     const fp = framePromptOf(v, s);
     out.push({ name: `提示词 ${fp.length} 字`, ok: fp.length <= frameLimit(frameModelOf(s).id) });
     if (!s.hook?.selfie && findTemplate(v.templateId).look !== "cinematic") {

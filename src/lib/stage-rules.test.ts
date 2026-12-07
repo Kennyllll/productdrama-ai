@@ -220,3 +220,20 @@ test("双手握车把的静帧提示词：写明手握在横杆两头的握把�
   const t = blockingText(l as never, rig, true);
   assert.ok(t.includes("both hands on the end grips of the handlebar, not the bar between"), t);
 });
+
+test("写了扶车座：大人站到车座旁边，一只手碰到车座；车上的孩子不动", () => {
+  const d = doc([fig({ id: "k", onProduct: true, pose: "ride", dx: 0, dy: 0 }), fig({ id: "m", kind: "adult", h: 1.68, pose: "hold", dx: 0.45, dy: 0.32, yaw: -125, action: "Maya在旁边跟着，伸手扶了一下车座" })]);
+  const { doc: n, notes } = normalizeStage(d, KB002_RIG);
+  assert.match(notes.join(), /扶车座/);
+  assert.equal(n.figures[0].onProduct, true);
+  const l = { ...n, camPos: [1, -1.6, 1.35], camTarget: [0, 0, 0.4] } as never;
+  assert.ok(handContacts(n.figures[1], l, KB002_RIG).includes("seat"));
+  assert.ok(Math.hypot(n.figures[1].dx, n.figures[1].dy) >= 0.35);
+  assert.deepEqual(normalizeStage(n, KB002_RIG).notes.filter((x) => /扶车座/.test(x)), []);
+});
+
+test("大人扶车把蹲下：站得离车够远，膝盖不插进车里", () => {
+  const d = doc([fig({ id: "m", kind: "adult", h: 1.68, pose: "stand", dx: 0.8, dy: 0, action: "一手扶着车把" })]);
+  const { doc: n } = normalizeStage(d, KB002_RIG);
+  assert.ok(Math.abs(n.figures[0].dx) >= 0.55, String(n.figures[0].dx));
+});

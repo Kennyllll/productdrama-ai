@@ -5,7 +5,7 @@ import type { Conflict, ShortShot } from "@/lib/shorts";
 import { handContacts } from "@/lib/shorts-blocking";
 import { BACK_CAM, FACE_RE, productView } from "@/lib/shorts-set";
 import { stripNeg } from "@/lib/shorts-sync";
-import { GRIP_RE as GRIP, gripHandlebar, gripsBoth, type StagePose } from "@/lib/stage-rules";
+import { GRIP_RE as GRIP, gripHandlebar, gripsBoth, SEAT_RE as SEAT, touchSeat, type StagePose } from "@/lib/stage-rules";
 
 const RIDE_EN = /\b(?:rid(?:e|es|ing)\b|straddl\w*|astride|seated on|sit(?:s|ting)? on (?:the |its |a )?(?:bike|seat|saddle|product|balance))/i;
 const RIDE_ZH = /骑|跨坐|跨在|坐在(?:车|平衡车|座)/;
@@ -67,6 +67,7 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     if (!ride && rig && l.bike) {
       const grips = handContacts(f, l, rig).filter((h) => h === "grip").length;
       if ((GRIP.test(a) || GRIP.test(f.actionEn ?? "")) && !grips) fig(`${who}的动作写扶车把，3D 里手没碰到车把`);
+      else if ((SEAT.test(a) || SEAT.test(f.actionEn ?? "")) && !handContacts(f, l, rig).includes("seat")) fig(`${who}的动作写扶车座，3D 里手没碰到车座`);
       if (grips && !HANDLE.test(a) && !/扶|握|推/.test(a)) fig(`${who}在 3D 里手放在车把上，动作栏没写${f.action ? "" : "（动作栏是空的）"}`);
     }
   });
@@ -120,6 +121,10 @@ export function fitFigureActions(l: SetLayout | null, rig: ProductRig | null | u
     if (l.bike && rig && !f.onProduct && (GRIP.test(f.action ?? "") || GRIP.test(f.actionEn ?? ""))) {
       notes.push(`人偶${k + 1}「${f.action}」：已站到车把旁边，手放到握把上`);
       return gripHandlebar(l as unknown as StagePose, f, rig, gripsBoth(f));
+    }
+    if (l.bike && rig && !f.onProduct && (SEAT.test(f.action ?? "") || SEAT.test(f.actionEn ?? ""))) {
+      notes.push(`人偶${k + 1}「${f.action}」：已站到车座旁边，一只手放到车座上`);
+      return touchSeat(l as unknown as StagePose, f, rig);
     }
     const ok = safeAction(f, l, rig);
     notes.push(`人偶${k + 1}「${f.action || "（空）"}」3D 里做不到，改成「${ok.action}」`);
