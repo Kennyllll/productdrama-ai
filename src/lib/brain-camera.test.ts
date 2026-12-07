@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SceneItem } from "@/lib/shorts-scenes";
-import { camProblems, checkCam, fitProduct, productSpan, productPts, project, type CamScene, dodgeProps } from "@/lib/brain-camera";
+import { camProblems, checkCam, fitProduct, productSpan, productPts, project, type CamScene, dodgeProps, unstackCam } from "@/lib/brain-camera";
 
 const item = (o: Partial<SceneItem>): SceneItem => ({ id: "i", type: "box", x: 0, y: 0, z: 0, yaw: 0, w: 1, d: 1, h: 1, rgb: [0.5, 0.5, 0.5], ...o });
 const room = [
@@ -164,4 +164,13 @@ test("要看表情的人头被裁掉：查得出来，自动拉远 / 换短焦�
   }
   assert.ok(!camProblems(r!.cam, s).some((p) => p.heads));
   assert.ok(!camProblems(c, { ...s, close: true }).some((p) => p.heads));
+});
+
+test("从镜头看大人和车叠在一起：报出来，绕车转机位以后分开", () => {
+  const s: CamScene = { bike: [0, 0], bikeYaw: 0, len: 0.8, h: 0.55, items: [], people: [{ name: "Maya", x: -0.6, y: 0, h: 1.68, adult: true }] };
+  const c = { camPos: [2.5, 0, 1.2] as [number, number, number], lookAt: [0, 0, 0.5] as [number, number, number], lens: 24 };
+  assert.ok(camProblems(c, s).some((p) => p.crowd));
+  const d = unstackCam(c, s);
+  assert.ok(d, "转得开");
+  assert.ok(!camProblems(d!.cam, s).some((p) => p.crowd));
 });

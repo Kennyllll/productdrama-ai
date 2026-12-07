@@ -12,7 +12,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { saveProductRigAction, saveSceneVersionAction, sceneConflictsAction } from "@/app/scene-actions";
 import { saveShortLayoutAction } from "@/app/short-actions";
-import { camProblems, checkCam, fitProduct, fitHeads, dodgeProps, moveProps } from "@/lib/brain-camera";
+import { camProblems, checkCam, fitProduct, fitHeads, dodgeProps, moveProps, unstackCam } from "@/lib/brain-camera";
 import { awayFromCam, clearOfProduct } from "@/lib/auto-cast";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
@@ -1096,7 +1096,7 @@ export function StageEditor({
               h: Math.max(0.4, (doc.rig ?? rig)?.gripY ?? 0.6),
               items: activeItems(doc.items, scene.theme),
               close: closeUp,
-              people: doc.figures.map((f, k) => ({ id: f.id, face: FACE_RE.test(f.action ?? ""), name: members.find((m) => m.id === f.memberId)?.name ?? `人偶${k + 1}`, x: (doc.bike?.[0] ?? 0) + (f.onProduct ? 0 : f.dx), y: (doc.bike?.[1] ?? 0) + (f.onProduct ? 0 : f.dy), h: f.h ?? (f.kind === "adult" ? 1.7 : 1) })),
+              people: doc.figures.map((f, k) => ({ id: f.id, face: FACE_RE.test(f.action ?? ""), adult: f.kind === "adult" && !f.onProduct, name: members.find((m) => m.id === f.memberId)?.name ?? `人偶${k + 1}`, x: (doc.bike?.[0] ?? 0) + (f.onProduct ? 0 : f.dx), y: (doc.bike?.[1] ?? 0) + (f.onProduct ? 0 : f.dy), h: f.h ?? (f.kind === "adult" ? 1.7 : 1) })),
     }),
     [noProduct, doc.bike, doc.bikeYaw, doc.rig, doc.items, doc.figures, rig, productLen, scene.theme, members, closeUp],
   );
@@ -1187,6 +1187,16 @@ export function StageEditor({
     setNote((n) => [n, `平台已自动修好机位（免费）：${d.note}`].filter(Boolean).join("；"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [headCut, shotCode]);
+  // 从镜头看大人和车叠在一起（像大人骑童车）：打开就把机位绕车转一点（不保存，用户看一眼再点保存）
+  const crowdHit = problems.some((p) => p.crowd);
+  useEffect(() => {
+    if (!crowdHit || ro || locked || auto) return;
+    const d = unstackCam({ camPos: camNow.camPos, lookAt: camNow.lookAt, lens: camNow.lens }, camScene);
+    if (!d) return;
+    onBrainCam?.(d.cam);
+    setNote((n) => [n, `平台已自动修好机位（免费）：${d.note}`].filter(Boolean).join("；"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [crowdHit, shotCode]);
   // 骑车的人写了表情、镜头却在车后面只拍到后背：打开就把车头转向镜头（不保存，用户看一眼再点保存）
   useEffect(() => {
     if (ro || locked || !doc.bike || auto) return;

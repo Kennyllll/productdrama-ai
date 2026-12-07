@@ -120,7 +120,9 @@ export function ShortSet({
   useEffect(() => setTip(!localStorage.getItem("pd-3d-tip")), []);
   const [stageDirty, setStageDirty] = useState(false);
   const [camDirty, setCamDirty] = useState(false);
-  const dirty = stageDirty || camDirty;
+  // 摆位已存、正在截构图：不再算“有改动未保存”，刷新也不拦
+  const [leaving, setLeaving] = useState(false);
+  const dirty = (stageDirty || camDirty) && !leaving;
   const wasDirty = useRef<string | null>(null);
   useEffect(() => {
     if (dirty) wasDirty.current = code;
@@ -244,7 +246,7 @@ export function ShortSet({
             </button>
           ))}
         </div>
-        <span className="ml-auto text-xs text-neutral-400">{lockedMsg ? "" : dirty ? "有改动未保存" : canSave ? "这一镜的构图还没保存" : "已保存"}</span>
+        <span className="ml-auto text-xs text-neutral-400">{lockedMsg ? "" : leaving ? "已保存，正在更新构图…" : dirty ? "有改动未保存" : canSave ? "这一镜的构图还没保存" : "已保存"}</span>
         <button type="button" disabled={!canSave} onClick={saveAll} className="rounded-lg bg-amber-400 px-5 py-1.5 text-sm font-medium text-black disabled:opacity-40">
           保存
         </button>
@@ -357,7 +359,7 @@ export function ShortSet({
               initialSel={initialSel}
               backHref={`/projects/${projectId}/shorts/${videoId}/set?shot=${code}`}
               onDocChange={onDocChange}
-              onSaved={() => setCap((n) => n + 1)}
+              onSaved={() => (setLeaving(true), setCap((n) => n + 1))}
               onDirty={setStageDirty}
               listSlot={listSlot}
               propsSlot={propsSlot}
@@ -382,7 +384,7 @@ export function ShortSet({
             rig={rig}
             initialCode={code}
             codePrefix="#"
-            onShotChange={(c) => (setCode(c), setDraft(null), setLive(null), setCamLive(null), setBrainCam(null), setStageDirty(false), window.history.replaceState(window.history.state, "", `?shot=${c}`))}
+            onShotChange={(c) => (setCode(c), setDraft(null), setLive(null), setCamLive(null), setBrainCam(null), setStageDirty(false), setLeaving(false), window.history.replaceState(window.history.state, "", `?shot=${c}`))}
             onSave={async (c, layout) => {
               const r = await saveShortLayoutAction(videoId, c, layout);
               if (r.error) tellParent(c, r.error);

@@ -37,7 +37,7 @@ export interface CamScene {
   len: number;
   h: number;
   items: SceneItem[];
-  people: { id?: string; name: string; x: number; y: number; h: number; face?: boolean }[];
+  people: { id?: string; name: string; x: number; y: number; h: number; face?: boolean; adult?: boolean }[];
   /** 分镜写的是特写 / 近景：只拍手和产品，不该拍到整个人 */
   close?: boolean;
 }
@@ -107,8 +107,8 @@ export function checkCam(raw: Cam, s: CamScene): { cam: Cam | null; fixes: strin
 }
 
 /** 3D 页实时检查当前机位：每条问题带一句写好的要求，点「让大脑修好」直接交给大脑 */
-export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; small?: boolean; near?: string; heads?: boolean }[] {
-  const out: { msg: string; ask: string; small?: boolean; near?: string; heads?: boolean }[] = [];
+export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; small?: boolean; near?: string; heads?: boolean; crowd?: boolean }[] {
+  const out: { msg: string; ask: string; small?: boolean; near?: string; heads?: boolean; crowd?: boolean }[] = [];
   const keep = "人和产品的位置保持原样";
   const z = c.camPos[2];
   if (wallBetween([c.camPos[0], c.camPos[1]], z, s.items)) out.push({ msg: "机位在墙外", ask: `机位在墙外：把机位挪回屋里，拍全产品；${keep}` });
@@ -128,6 +128,17 @@ export function camProblems(c: Cam, s: CamScene): { msg: string; ask: string; sm
   if (cut.length) {
     const who = cut.map((p) => p.name).join("、");
     out.push({ msg: `${who} 的头被画面裁掉了，可这一镜要看到表情`, ask: `${who} 的头被裁掉了：镜头往后拉或换短一点的焦段，把头拍进来，产品完整入画；${keep}`, heads: true });
+  }
+  // 身子一半在画面外（不是特写）：出图会把人补全或乱裁
+  const half = s.close ? [] : s.people.filter((p) => !cut.includes(p) && halfCut(c, p));
+  if (half.length) {
+    const who = half.map((p) => p.name).join("、");
+    out.push({ msg: `${who} 的身子被画面边缘切掉了一半`, ask: `${who} 半个身子在画面外：镜头往后拉或换短一点的焦段，把人整个拍进来，产品完整入画；${keep}`, heads: true });
+  }
+  const crowd = s.people.filter((p) => crowds(c, s, p));
+  if (crowd.length) {
+    const who = crowd.map((p) => p.name).join("、");
+    out.push({ msg: `从镜头看 ${who} 和车叠在一起，像大人骑童车`, ask: `从镜头看 ${who} 和车叠在一起：机位绕车转一点，让人和车在画面里分开，产品完整入画；${keep}`, crowd: true });
   }
   const [bx, by] = s.bike;
   const sx = bx - c.camPos[0];
@@ -306,12 +317,43 @@ export function dodgeProps(c0: Cam, s: CamScene): { cam: Cam; note: string } | n
   return null;
 }
 
+/** 身子中间在画面边上（一半在外面） */
+const halfCut = (c: Cam, p: CamScene["people"][number]) => {
+  const q = project(c, [p.x, p.y, p.h * 0.5]);
+  return q !== null && Math.abs(q[1]) <= 1 && Math.abs(q[0]) > 0.8 && Math.abs(q[0]) < 1.2;
+};
+/** 从机位看大人和车横向错开不到 0.4 米：蹲着就像骑在童车上 */
+const crowds = (c: Cam, s: CamScene, p: CamScene["people"][number]) => {
+  if (!p.adult || !s.bike) return false;
+  const [bx, by] = s.bike;
+  if (Math.hypot(p.x - bx, p.y - by) > 0.9) return false;
+  const v = [bx - c.camPos[0], by - c.camPos[1]];
+  const w = [p.x - c.camPos[0], p.y - c.camPos[1]];
+  return Math.abs(v[0] * w[1] - v[1] * w[0]) / (Math.hypot(v[0], v[1]) || 1) < 0.4;
+};
+
+/** 从镜头看大人和车叠在一起：机位绕车转，转到人和车分开、产品和人都在画面里 */
+export function unstackCam(c0: Cam, s: CamScene): { cam: Cam; note: string } | null {
+  if (!s.bike) return null;
+  const [cx, cy] = s.bike;
+  const dx = c0.camPos[0] - cx;
+  const dy = c0.camPos[1] - cy;
+  for (const deg of [15, -15, 25, -25, 35, -35, 45, -45, 60, -60]) {
+    const a = (deg * Math.PI) / 180;
+    const cam: Cam = { ...c0, camPos: [r2(cx + dx * Math.cos(a) - dy * Math.sin(a)), r2(cy + dx * Math.sin(a) + dy * Math.cos(a)), c0.camPos[2]] };
+    if (!camProblems(cam, s).some((p) => p.crowd || p.heads || /墙外|穿进|裁掉|挡在画面最前面/.test(p.msg))) return { cam, note: `机位绕车转 ${Math.abs(deg)}°，从镜头看人和车分开了，不再像大人骑童车` };
+  }
+  return null;
+}
+
 /** 要看脸的人头被裁掉：先换短焦段，不够再沿原方向往后退，镜头对准产品和人中间；产品要完整入画 */
 export function fitHeads(c0: Cam, s: CamScene): { cam: Cam; note: string } | null {
   if (!s.bike) return null;
-  const who = s.people.filter((p) => p.face);
+  const who = s.people.filter((p) => p.face || halfCut(c0, p));
   const heads = who.map((p): P3 => [p.x, p.y, p.h * 0.92]);
   if (!heads.length) return null;
+  // 半个身子在外面的人：身子中间要进到画面里面一些
+  const bodies = who.filter((p) => halfCut(c0, p)).map((p): P3 => [p.x, p.y, p.h * 0.5]);
   const pts = productPts(s);
   const z = c0.camPos[2];
   const [bx, by] = s.bike;
@@ -320,14 +362,14 @@ export function fitHeads(c0: Cam, s: CamScene): { cam: Cam; note: string } | nul
   const d = Math.hypot(dx, dy) || 1;
   const all: P3[] = [[bx, by, Math.min(s.h / 2, 0.5)], ...who.map((p): P3 => [p.x, p.y, p.h * 0.6])];
   const mid = [0, 1, 2].map((k) => r2(all.reduce((t, p) => t + p[k], 0) / all.length)) as P3;
-  const ok = (x: Cam) => inFrame(x, pts) && inFrame(x, heads) && !wallBetween([x.camPos[0], x.camPos[1]], z, s.items) && !itemAt([x.camPos[0], x.camPos[1]], z, s.items);
+  const ok = (x: Cam) => inFrame(x, pts) && inFrame(x, heads) && inFrame(x, bodies, 0.7) && !wallBetween([x.camPos[0], x.camPos[1]], z, s.items) && !itemAt([x.camPos[0], x.camPos[1]], z, s.items);
   for (let back = 0; back <= 2.5; back = r2(back + 0.1))
     for (const look of [c0.lookAt, mid])
       for (const L of [c0.lens, ...LENSES.filter((x) => x < c0.lens).reverse()]) {
         const c: Cam = { camPos: [r2(c0.camPos[0] + (dx / d) * back), r2(c0.camPos[1] + (dy / d) * back), z], lookAt: look, lens: L };
         if (!ok(c)) continue;
         const note = [back > 0 && `机位往后退 ${back} 米`, L !== c0.lens && `焦段换成 ${L}mm`, look !== c0.lookAt && "镜头对准产品和人中间"].filter(Boolean).join("，");
-        return { cam: c, note: `${note}，把 ${who.map((p) => p.name).join("、")} 的头拍进来` };
+        return { cam: c, note: `${note}，把 ${who.map((p) => p.name).join("、")} ${bodies.length ? "整个人" : "的头"}拍进来` };
       }
   return null;
 }

@@ -62,7 +62,7 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     if (!ride && RIDE_ZH.test(own)) fig(`${who}的动作写「${f.action}」，3D 里没在产品上`);
     // 「滑向站在车道另一头的 Emily」：站的是别人
     if (ride && /站|蹲/.test(own.replace(/[站蹲]在[^，,。；;]*?的/g, ""))) fig(`${who}的动作写「${f.action}」，3D 里是坐在产品上`);
-    if (!ride && l.bike && adultTooClose(f, l as unknown as StagePose, [l.camPos[0], l.camPos[1]]) && crouched(f)) fig(`${who}蹲得离车太近，身体和车叠在一起，看着像大人骑童车`);
+    if (!ride && l.bike && adultTooClose(f, l as unknown as StagePose, [l.camPos[0], l.camPos[1]]) && crouched(f)) fig(`${who}蹲得离车太近，从镜头看身体和车叠在一起，像大人骑童车：点一键修复挪人，或打开 3D 页让平台自动转机位`);
     if (!ride && /蹲/.test(a) && !crouched(f)) fig(`${who}的动作写了蹲，3D 人偶不是蹲姿`);
     if (!ride && /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit") fig(`${who}的动作写了坐，3D 人偶不是坐姿`);
     if (!ride && rig && l.bike) {
