@@ -110,10 +110,13 @@ export function ShortSet({
       clearTimeout(t);
       t = setTimeout(() => autoNext(videoId, run.cur, "保存超过 2.5 分钟没回来"), 150_000);
     };
+    const failed = (e: Event) => autoNext(videoId, run.cur, String((e as CustomEvent).detail ?? "3D 没打开"));
     window.addEventListener("pd-auto-saving", saving);
+    window.addEventListener("pd-auto-fail", failed);
     return () => {
       clearTimeout(t);
       window.removeEventListener("pd-auto-saving", saving);
+      window.removeEventListener("pd-auto-fail", failed);
     };
   }, [autoCapture, videoId]);
   // 视频页在后台打开的 3D 页：存好或存失败都告诉视频页，让它接着做下一镜

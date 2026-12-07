@@ -2,10 +2,16 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { autoNext, readAutoRun } from "@/lib/auto-run";
 
 /** 页面出错：不显示英文堆栈，只给两个能点的出路 */
 export default function PageError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  useEffect(() => console.error(error), [error]);
+  useEffect(() => {
+    console.error(error);
+    // 一键摆好在后台小窗里出错：记下这一镜，接着做下一镜，别让视频页一直转圈
+    const run = new URLSearchParams(window.location.search).has("capture") ? readAutoRun() : null;
+    if (run) autoNext(run.videoId, run.cur, "3D 页出错了，刷新页面再试");
+  }, [error]);
   return (
     <div role="alert" className="mx-auto max-w-xl px-6 py-16 text-center">
       <p className="text-xl font-semibold text-white">这个页面出错了</p>

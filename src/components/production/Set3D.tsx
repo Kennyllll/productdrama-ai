@@ -284,8 +284,19 @@ export function Set3D({
     const mapCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
     mapCam.layers.enable(MARKER_LAYER);
     mapCam.up.set(0, 0, -1);
-    const camR = new THREE.WebGLRenderer({ canvas: camEl, antialias: true, preserveDrawingBuffer: true });
-    const mapR = new THREE.WebGLRenderer({ canvas: mapEl, antialias: true });
+    let camR: THREE.WebGLRenderer | null = null;
+    let mapR: THREE.WebGLRenderer;
+    try {
+      camR = new THREE.WebGLRenderer({ canvas: camEl, antialias: true, preserveDrawingBuffer: true });
+      mapR = new THREE.WebGLRenderer({ canvas: mapEl, antialias: true });
+    } catch {
+      camR?.dispose();
+      // 浏览器这会儿开不出 3D（名额用完或显卡出错）：别整页崩掉，说清楚；一键摆好记下这镜接着做下一镜
+      const why = "浏览器这会儿打不开 3D 画面，刷新页面再试";
+      queueMicrotask(() => setMsg(`⚠ ${why}`));
+      setTimeout(() => window.dispatchEvent(new CustomEvent("pd-auto-fail", { detail: why })));
+      return;
+    }
     for (const r of [camR, mapR]) r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     // 一键摆好会连着换好几镜：离开页面时马上还掉 WebGL，不然浏览器的 3D 名额用完，后面的镜头画不出来
     const freeGl = () => [camR, mapR].forEach((r) => (r.dispose(), r.forceContextLoss()));
