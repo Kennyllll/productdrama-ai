@@ -231,6 +231,7 @@ export function ShortStudio({
     );
   };
   const closeMsg = useCallback(() => setMsg(null), []);
+  const [fixingId, setFixingId] = useState<string | null>(null);
   const act = (
     fn: () => Promise<{ error?: string; result?: StudioState }>,
     ok?: string,
@@ -1887,7 +1888,16 @@ export function ShortStudio({
                           msg={rw?.shotId === s.id ? rw.text : ""}
                           onRewrite={() => rewrite(s.id)}
                           figHref={(fig) => `/projects/${v.projectId}/shorts/${v.id}/set?shot=${s.id}${fig ? `&fig=${fig}` : ""}`}
-                          onFix3d={() => act(() => fitShotActionsAction(v.id, s.id), "已把 3D 做不到的动作改好")}
+                          fixing={fixingId === s.id}
+                          onFix3d={() =>
+                            start(async () => {
+                              setFixingId(s.id);
+                              const r = await fitShotActionsAction(v.id, s.id);
+                              if (r.error) return setFixingId(null), apply(r);
+                              // 整页重开：缩略图和审核换成修好的摆法
+                              window.location.reload();
+                            })
+                          }
                         />
                       );
                     })()}
