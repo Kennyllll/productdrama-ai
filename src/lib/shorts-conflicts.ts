@@ -5,7 +5,7 @@ import type { Conflict, ShortShot } from "@/lib/shorts";
 import { handContacts } from "@/lib/shorts-blocking";
 import { BACK_CAM, FACE_RE, productView } from "@/lib/shorts-set";
 import { stripNeg } from "@/lib/shorts-sync";
-import { GRIP_RE as GRIP, gripHandlebar, gripsBoth, SEAT_RE as SEAT, touchSeat, type StagePose } from "@/lib/stage-rules";
+import { adultTooClose, GRIP_RE as GRIP, gripHandlebar, gripsBoth, SEAT_RE as SEAT, touchSeat, type StagePose } from "@/lib/stage-rules";
 
 const RIDE_EN = /\b(?:rid(?:e|es|ing)\b|straddl\w*|astride|seated on|sit(?:s|ting)? on (?:the |its |a )?(?:bike|seat|saddle|product|balance))/i;
 const RIDE_ZH = /骑|跨坐|跨在|坐在(?:车|平衡车|座)/;
@@ -62,6 +62,7 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     if (!ride && RIDE_ZH.test(own)) fig(`${who}的动作写「${f.action}」，3D 里没在产品上`);
     // 「滑向站在车道另一头的 Emily」：站的是别人
     if (ride && /站|蹲/.test(own.replace(/[站蹲]在[^，,。；;]*?的/g, ""))) fig(`${who}的动作写「${f.action}」，3D 里是坐在产品上`);
+    if (!ride && l.bike && adultTooClose(f) && crouched(f)) fig(`${who}蹲得离车太近，身体和车叠在一起，看着像大人骑童车`);
     if (!ride && /蹲/.test(a) && !crouched(f)) fig(`${who}的动作写了蹲，3D 人偶不是蹲姿`);
     if (!ride && /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit") fig(`${who}的动作写了坐，3D 人偶不是坐姿`);
     if (!ride && rig && l.bike) {

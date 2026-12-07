@@ -226,9 +226,11 @@ export function holdUpright(d: StagePose, rig: ProductRig, members: Pick<CastOpt
 /** 动作写了握 / 扶 / 抓车把（不在车上、不是推车）；「从车把上解蝴蝶结」只是提到车把，不算 */
 export const GRIP_RE = /(?:扶|握|抓|推|攥|把住|按)(?:住|着|紧)?[^，。；,.;从]{0,12}(?:车把|把手|握把)|\b(?:hold|grip|grab|push)\w*\b[^,.;]{0,20}handlebar/i;
 export const wantsGrip = (f: Pick<FigureSpec, "action" | "actionEn">) => GRIP_RE.test(f.action ?? "") || GRIP_RE.test(f.actionEn ?? "");
+/** 大人蹲在车跟前、身体和车叠在一起：看着像大人骑童车（旧摆法留下的也算） */
+export const adultTooClose = (f: Pick<FigureSpec, "kind" | "onProduct" | "dx" | "dy">) => f.kind === "adult" && !f.onProduct && Math.hypot(f.dx, f.dy) < 0.52;
 /** 写了握车把、3D 里手还没在握把上的人 */
 export const needsGripper = (d: StagePose, rig: ProductRig) =>
-  d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsGrip(f) && !PUSH_RE.test(f.action ?? "") && !holdsGrip(f, d, rig)) : [];
+  d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsGrip(f) && (adultTooClose(f) || (!PUSH_RE.test(f.action ?? "") && !holdsGrip(f, d, rig)))) : [];
 export const gripsBoth = (f: Pick<FigureSpec, "action" | "actionEn">) => !/单手|一只手|one hand/i.test(`${f.action ?? ""} ${f.actionEn ?? ""}`);
 
 /** 人站到车把一侧（离得近的那边）、面朝车、弯腰：双手各握一个握把，或一只手握近侧握把、一只手扶车把中间；动作文字不改 */
@@ -281,7 +283,7 @@ const touchesSeat = (f: FigureSpec, d: StagePose, rig: ProductRig) =>
   });
 /** 写了扶车座、3D 里手还没在车座上的人（握车把、推车的另有摆法） */
 export const needsSeatHand = (d: StagePose, rig: ProductRig) =>
-  d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsSeat(f) && !wantsGrip(f) && !PUSH_RE.test(f.action ?? "") && !touchesSeat(f, d, rig)) : [];
+  d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsSeat(f) && !wantsGrip(f) && !PUSH_RE.test(f.action ?? "") && (!touchesSeat(f, d, rig) || adultTooClose(f))) : [];
 
 /** 扶车座：人站到车后面偏离镜头的那一边、面朝车头，一只手扶在车座后沿（孩子坐在座上也不挡、不跨车） */
 export function touchSeat(d: StagePose, f: FigureSpec, rig: ProductRig, cam?: [number, number]): FigureSpec {

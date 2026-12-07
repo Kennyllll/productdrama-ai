@@ -239,3 +239,9 @@ test("大人扶车把蹲下：站得离车够远，膝盖不插进车里", () =>
   const { doc: n } = normalizeStage(d, KB002_RIG);
   assert.ok(Math.abs(n.figures[0].dx) >= 0.55, String(n.figures[0].dx));
 });
+
+test("旧摆法：大人蹲在车把跟前（看着像骑童车）→ 重新站远", () => {
+  const d = doc([fig({ id: "m", kind: "adult", h: 1.68, pose: "hold", dx: 0.47, dy: 0.14, yaw: -90, custom: { hip: [0, 0.4536, 0], handL: [0, 0.51, 0.3], handR: [0, 0.51, 0.47] }, action: "Maya一手扶着白色平衡车车把，把车推到 Zoe 面前" })]);
+  const { doc: n } = normalizeStage(d, KB002_RIG);
+  assert.ok(Math.hypot(n.figures[0].dx, n.figures[0].dy) >= 0.52, JSON.stringify(n.figures[0]));
+});
