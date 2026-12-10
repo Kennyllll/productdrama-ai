@@ -2,7 +2,7 @@
 import type { SetLayout } from "@/lib/production-repo";
 import { figureDims, figuresOf, type ProductRig } from "@/lib/figures";
 import type { Conflict, ShortShot } from "@/lib/shorts";
-import { handContacts } from "@/lib/shorts-blocking";
+import { figureInFrame, handContacts } from "@/lib/shorts-blocking";
 import { BACK_CAM, FACE_RE, productView } from "@/lib/shorts-set";
 import { stripNeg } from "@/lib/shorts-sync";
 import { adultTooClose, GRIP_RE as GRIP, gripHandlebar, gripsBoth, SEAT_RE as SEAT, touchSeat, type StagePose } from "@/lib/stage-rules";
@@ -59,6 +59,9 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     const own = a.replace(/(?:看着|望着|盯着|看)[^，,。；;]*/g, "");
     const ride = f.onProduct && !!l.bike;
     const fig = (msg: string) => out.push({ msg, fix: "3d", fig: f.id });
+    // 人在画面外、手也没碰到车，动作栏却写了在做事：出图要么把人硬塞进来，要么跟 3D 对不上
+    if (!ride && (f.action ?? "").trim() && !figureInFrame(f, l) && !(rig && handContacts(f, l, rig).some(Boolean)))
+      out.push({ msg: `${who}写了动作「${(f.action ?? "").slice(0, 30)}」，从镜头看却在画面外：打开 3D 页，把这个人挪进画面或换个机位`, fix: "3d" });
     if (!ride && RIDE_ZH.test(own)) fig(`${who}的动作写「${f.action}」，3D 里没在产品上`);
     // 「滑向站在车道另一头的 Emily」：站的是别人
     if (ride && /站|蹲/.test(own.replace(/[站蹲]在[^，,。；;]*?的/g, ""))) fig(`${who}的动作写「${f.action}」，3D 里是坐在产品上`);

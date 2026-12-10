@@ -102,3 +102,12 @@ test("脚踏规则：从正前/正后看一样高是正常的，只拦两个脚�
   assert.match(PEDAL_RULE, /same height left and right is normal/);
   assert.doesNotMatch(PEDAL_RULE, /never both at the same height/);
 });
+
+test("人在画面外：不算进画面人数；写了动作就报冲突", () => {
+  const out = fig({ id: "f2", kind: "adult", dx: 4, action: "松开座管夹" });
+  const l = lay([fig(), out]);
+  const t = blockingText(l, KB002_RIG, true);
+  assert.match(t, /Person 2 \(an adult\) is outside the frame/);
+  assert.match(t, /Exactly 1 person in the frame/);
+  assert.ok(promptConflicts({ layout: l, description: "", framePrompt: "", motionPrompt: "" }, KB002_RIG).some((c) => /画面外/.test(c.msg)));
+});

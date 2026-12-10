@@ -199,6 +199,15 @@ function facingWord(f: FigureSpec, l: SetLayout): string {
   return d > 0 ? "turned toward frame right" : "turned toward frame left";
 }
 
+/** 人偶有没有进画面：脚或头在画面横向范围内 */
+export function figureInFrame(f: FigureSpec, l: SetLayout): boolean {
+  const proj = projector(l);
+  const [x, y] = figPos(f, l);
+  const head = proj([x, y, figureDims(f.kind, f.h).H * 0.9]);
+  const feet = proj([x, y, 0]);
+  return Number.isFinite(feet.nx) && (Math.abs(feet.nx) <= 1.1 || Math.abs(head.nx) <= 1.1);
+}
+
 /** 3D 摆位描述（英文，写进首帧提示词） */
 export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig | null, still = false): string {
   if (!l) return "";
@@ -217,14 +226,21 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
     );
   }
   const figs = figuresOf(l);
+  const hands: number[] = [];
   if (!figs.length) out.push("No people are in the frame except what is described for the person filming.");
   figs.forEach((f, k) => {
     const [x, y] = figPos(f, l);
     const head = proj([x, y, figureDims(f.kind, f.h).H * 0.9]);
     const feet = proj([x, y, 0]);
     const who = f.kind === "adult" ? "an adult" : "a small child";
-    const inFrame = Number.isFinite(feet.nx) && (Math.abs(feet.nx) <= 1.1 || Math.abs(head.nx) <= 1.1);
-    if (!inFrame) return void out.push(`Person ${k + 1} (${who}) is outside the frame.`);
+    if (!figureInFrame(f, l)) {
+      // 特写里人在画面外、手扶着车：只有手伸进画面，不算画面里的人
+      if (handContacts(f, l, rig).some(Boolean)) {
+        hands.push(k + 1);
+        return void out.push(`Only the hands and forearms of person ${k + 1} (${who}) reach into the frame${f.actionEn ? `, ${f.actionEn}` : ""}; the rest of their body is outside the frame.`);
+      }
+      return void out.push(`Person ${k + 1} (${who}) is outside the frame.`);
+    }
     let rel = "";
     const facts = bodyFacts(f, l, rig);
     if (l.bike && !(f.onProduct && l.bike)) {
@@ -244,7 +260,9 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
     out.push(`Person ${k + 1}: ${who}, ${act}, ${facingWord(f, l)}, in the ${hPos(feet.nx)} of the frame, about ${feet.z.toFixed(1)} m from the camera${rel}${cut}${f.custom && !f.actionEn ? "; arms and legs exactly as posed in the 3D blocking" : ""}.`);
   });
   if (still && figs.some((f) => !f.onProduct && handContacts(f, l, rig).includes("grip"))) out.push("Handlebar points straight ahead, square to the front wheel, not turned: its crossbar is parallel to the rear axle and the stem meets it at its middle.");
-  out.push(`Exactly ${figs.length} ${figs.length === 1 ? "person" : "people"} in the frame, nobody else.`);
+  const n = figs.filter((f) => figureInFrame(f, l)).length;
+  const extra = hands.length ? `, plus only the hands of person ${hands.join(" and ")}` : "";
+  if (figs.length) out.push(n ? `Exactly ${n} ${n === 1 ? "person" : "people"} in the frame${extra}, nobody else.` : `Nobody's whole body is in the frame${extra}.`);
   return out.join(" ");
 }
 
