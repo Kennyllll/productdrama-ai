@@ -17,6 +17,7 @@ const STAGE: Record<string, string> = {
   frame_ok: "首帧通过",
   frame_ok_force: "首帧通过（看图检查没过，人工放行）",
   frame_reject: "退回首帧",
+  frame_restore: "用回上一张首帧",
   accept: "采用视频",
   rework: "退回返工",
 };

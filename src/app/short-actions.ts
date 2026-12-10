@@ -1100,7 +1100,7 @@ export async function issueScopeAction(videoId: string, shotId: string, issueId:
   }
 }
 
-export type StageAction = "confirm_comp" | "reopen_comp" | "frame_ok" | "frame_ok_force" | "frame_reject" | "accept" | "accept_force" | "rework";
+export type StageAction = "confirm_comp" | "reopen_comp" | "frame_ok" | "frame_ok_force" | "frame_reject" | "frame_restore" | "accept" | "accept_force" | "rework";
 
 /** 关口动作：只有这里能改变镜头的关口状态 */
 export async function shotStageAction(videoId: string, shotId: string, action: StageAction, note = "", issueScope: "shot" | "video" = "shot"): Promise<Result<StudioState>> {
@@ -1147,6 +1147,14 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
         need(s.stage === "frame_ready" || s.stage === "frame_ok", "当前没有可退回的首帧");
         s.stage = "comp_ok";
         break;
+      case "frame_restore": {
+        // 退回首帧后又不想重出：3D 构图没动过，就把上一张首帧拿回来
+        const fj = listJobs(videoId).find((j) => j.id === s.frameJobId);
+        need(s.stage === "comp_ok" && fj?.status === "completed", "没有上一张首帧可以用回");
+        need(compSavedAt(s.compFile) <= Date.parse(fj!.createdAt), "3D 构图改过了，上一张首帧对不上，要重出");
+        s.stage = "frame_ready";
+        break;
+      }
       case "accept":
       case "accept_force": {
         need(s.stage === "video_ready" && !!s.videoJobId, "还没有待审的视频");

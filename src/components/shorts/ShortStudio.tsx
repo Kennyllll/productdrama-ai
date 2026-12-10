@@ -2072,6 +2072,11 @@ export function ShortStudio({
                         {s.stage === "frame_ready" ? "重做首帧…" : "生成首帧…"}
                       </button>
                       ) : null}
+                      {s.stage === "comp_ok" && frames.some((j) => j.id === s.frameJobId && j.status === "completed") && compSavedAt(s.compFile) <= Date.parse(frames.find((j) => j.id === s.frameJobId)!.createdAt) ? (
+                        <button type="button" className={btn} disabled={busy || runBusy} onClick={() => act(() => shotStageAction(v.id, s.id, "frame_restore"), "已用回上一张首帧（免费）")}>
+                          用回上一张首帧（免费）
+                        </button>
+                      ) : null}
                       {!hfReady && (s.stage === "comp_ok" || s.stage === "frame_ready") ? <NeedKey name="Higgsfield" anchor="higgsfield" /> : null}
                       {s.stage === "frame_ready" ? (
                         <span className="self-center text-xs text-amber-300">
@@ -2125,11 +2130,7 @@ export function ShortStudio({
                                             type="button"
                                             className={primary}
                                             disabled={busy || runBusy || s.stage !== "frame_ready"}
-                                            onClick={async () => {
-                                              const r = await shotStageAction(v.id, s.id, "frame_reject");
-                                              apply(r);
-                                              if (!r.error) open("frame", `${RULE1_REDO}：${fc.product!.join("；")}`.slice(0, 300));
-                                            }}
+                                            onClick={() => open("frame", `${RULE1_REDO}：${fc.product!.join("；")}`.slice(0, 300))}
                                           >
                                             车不对，重出首帧（第 {tries + 1}/{RULE1_MAX} 次）
                                           </button>
@@ -2160,9 +2161,8 @@ export function ShortStudio({
                                           disabled={busy || runBusy}
                                           onClick={async () => {
                                             if (!plan.redo.length) return act(() => shotStageAction(v.id, s.id, "frame_ok_force", `一键解决：${plan.ignore.map((x) => x.issue).join("；")}`.slice(0, 300)), "一键解决：这张首帧可以用，已通过（免费）");
-                                            const r = await shotStageAction(v.id, s.id, "frame_reject");
-                                            apply(r);
-                                            if (!r.error) open("frame", `一键解决：${plan.redo.join("；")}`.slice(0, 300));
+                                            // 只弹审批框：点取消时首帧和检查结果原样留着
+                                            open("frame", `一键解决：${plan.redo.join("；")}`.slice(0, 300));
                                           }}
                                         >
                                           {plan.redo.length ? "一键解决：重出首帧（先弹框告诉你价格）" : "一键解决（免费）：这张可以用，通过"}
