@@ -195,7 +195,7 @@ export function layoutText(l: SetLayout): string {
   // 景别按产品（约 0.6 米高）占画面高度的比例算，和摆位描述里的「large / medium / small」一致；焦段也算进去
   const tanV = 18 / (l.lens || 44) / (l.aspect || 9 / 16);
   const frac = d > 0.05 ? 0.6 / (2 * d * tanV) : 1;
-  const size = frac > 0.7 ? "close-up" : frac > 0.45 ? "medium close shot" : frac > 0.2 ? "medium shot" : "wide shot";
+  const size = frac > 0.7 ? "close-up" : frac > 0.45 ? "medium close shot" : frac > 0.2 ? "medium shot" : frac > 0.13 ? "full shot, whole bodies in view" : "wide shot";
   const h = l.camPos[2] < 0.6 ? "low angle near the floor" : l.camPos[2] > 1.7 ? "high angle looking down" : "eye level";
   return [`Camera: ${Math.round(l.lens)}mm, ${size}, ${h}, about ${l.camPos[2].toFixed(1)} m above the floor, about ${d.toFixed(1)} m from the product.`, facingText(l), l.move?.kind === "handheld" ? "Handheld phone snapshot: horizon tilted a couple of degrees, framing slightly off-center, a touch of motion blur on fast-moving hands." : ""].filter(Boolean).join(" ");
 }
