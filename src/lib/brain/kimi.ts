@@ -115,7 +115,12 @@ export async function kimiChat(opts: {
     }
   }
   if (!res) throw new BrainError("网络错误，无法连接 Kimi");
-  if (!res.ok) throw new BrainError(STATUS_MESSAGES[res.status] ?? `Kimi 返回错误（HTTP ${res.status}）`);
+  if (!res.ok) {
+    // 余额用完 Kimi 也回 429，只是错误类型不同：说清是要充值，不是等一会儿就好
+    const err = await res.text().catch(() => "");
+    if (/quota|balance|suspended/i.test(err)) throw new BrainError(STATUS_MESSAGES[402]);
+    throw new BrainError(STATUS_MESSAGES[res.status] ?? `Kimi 返回错误（HTTP ${res.status}）`);
+  }
   const data = (await res.json().catch(() => null)) as {
     choices?: { message?: KimiMessage; finish_reason?: string }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number; cached_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
