@@ -1915,7 +1915,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     out = build();
   }
   // 还超：一张图用不到的「整段视频」句子删掉，最后删视线这类次要句，保证新手不会卡在字数上
-  for (const cut of [/\s*They stay behind the phone for the whole clip[^.]*\./, /^Nobody looks into the lens:.*$/]) {
+  for (const cut of [/\s*They stay behind the (?:phone|camera) for the whole clip[^.]*\./, /^Nobody looks into the lens:.*$/]) {
     if (out.length <= FRAME_PROMPT_MAX) break;
     const k = parts.findIndex((x) => cut.test(x));
     if (k >= 0) parts[k] = parts[k].replace(cut, "").trim();
@@ -1946,6 +1946,16 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     cl.splice(d, 1);
     parts[ki] = parts[ki].replace(m[1], cl.join("；"));
     out = build();
+  }
+  // 兜底：画风、拍的人两段从最后一句往前删，保证一定能出，不让新手卡在字数上
+  for (const re of [/^Vertical 9:16/, /^The person holding the phone/, /^Image 1 is a 3D blocking/]) {
+    const k = parts.findIndex((x) => re.test(x));
+    while (k >= 0 && out.length > FRAME_PROMPT_MAX) {
+      const ss = parts[k].split(/(?<=\.)\s+/);
+      if (ss.length <= 1) break;
+      parts[k] = ss.slice(0, -1).join(" ");
+      out = build();
+    }
   }
   return out;
 }

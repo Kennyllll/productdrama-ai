@@ -218,14 +218,14 @@ function opPromptOf(o: OpSpec, l: SetLayout | null | undefined, who: string | un
       const hidden = (Object.keys(PART_EN) as OpPart[]).filter((k) => !v.parts.includes(k));
       bits.push(`The person filming is ${p.en}; from this exact camera angle only ${v.parts.map((k) => PART_EN[k]).join(", ")} show at the ${v.en} of the frame, ${who ? "in the clothes described above" : "in home clothes"}, exactly where the 3D blocking shows them.`);
       if (hidden.length) bits.push(`Do not show ${hidden.map((k) => PART_EN[k]).join(", ")}.`);
-    } else if (v) bits.push(`The person filming is ${p.en} behind the phone; from this camera angle none of their body is in frame: no feet, slippers, legs or knees.`);
-    else bits.push(`The person filming is ${p.en} behind the phone.`);
+    } else if (v) bits.push(`The person filming is ${p.en} behind the camera; from this camera angle none of their body is in frame: no feet, slippers, legs or knees.`);
+    else bits.push(`The person filming is ${p.en} behind the camera.`);
   }
   if (o.hand) {
     const fh = freeHand(o);
     bits.push(`Their free ${fh.side} hand (their ${fh.other} hand holds the phone) enters from the bottom-${fh.side} corner of the frame${o.act ? `, ${actOf(o.act)!.en}` : ""}, slightly out of focus, exactly where the 3D blocking shows it. The hand stays small at the edge of the frame for the whole clip: it never moves toward the lens, never grows, and never covers the product or anyone's face.`);
   }
-  if (o.shadow) bits.push("Their soft shadow, holding up a phone, falls on the ground in the foreground; it is the only shadow from behind the camera: no second person's shadow appears.");
-  bits.push("This image is taken with their phone, so the phone itself never appears in the image; at most one of their empty hands can appear. Never show the filming person's face. They stay behind the phone for the whole clip and never walk into the frame.");
+  if (o.shadow) bits.push("Their soft shadow falls on the ground in the foreground; it is the only shadow from behind the camera: no second person's shadow appears.");
+  bits.push("We see the scene directly, exactly as the lens sees it: no device, screen, viewfinder or camera interface anywhere in the image; at most one of their empty hands can appear. Never show the filming person's face. They stay behind the camera for the whole clip and never walk into the frame.");
   return bits.join(" ");
 }
