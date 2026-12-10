@@ -318,7 +318,9 @@ export function ShotCanvas(p: Props) {
   const center = () => {
     const w = box.current?.clientWidth ?? 1200;
     const h = box.current?.clientHeight ?? 700;
-    return { x: Math.round((w / 2 - view.current.x) / view.current.zoom - 100), y: Math.round((h / 2 - view.current.y) / view.current.zoom - 80) };
+    // 连着加的卡错开一点，不叠在一起
+    const k = canvas.nodes.length % 6;
+    return { x: Math.round((w / 2 - view.current.x) / view.current.zoom - 100 + k * 36), y: Math.round((h / 2 - view.current.y) / view.current.zoom - 80 + k * 36) };
   };
   const famSlot = (s: ShortShot) => slotOf(p.families, s);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -533,14 +535,15 @@ export function ShotCanvas(p: Props) {
           colorMode="dark"
           minZoom={0.15}
           fitView
-          fitViewOptions={{ padding: { top: "70px", left: "190px", right: "40px", bottom: "40px" }, nodes: firstView }}
+          fitViewOptions={{ padding: { top: "90px", left: "30px", right: "30px", bottom: "50px" }, nodes: firstView, minZoom: 0.7, maxZoom: 1 }}
+          autoPanSpeed={6}
           onMove={(_, vp) => (view.current = vp)}
           proOptions={{ hideAttribution: true }}
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} />
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable nodeStrokeWidth={3} />
-          <Panel position="top-left" className="flex flex-col gap-2 rounded-xl border border-white/10 bg-neutral-900/95 p-2 text-sm">
+          <Panel position="top-left" className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-neutral-900/95 p-2 text-sm">
             <Link href={`/projects/${video.projectId}/shorts/${video.id}`} className={btn}>
               ← 回到镜头列表
             </Link>
@@ -563,7 +566,7 @@ export function ShotCanvas(p: Props) {
             </button>
             <span className="text-center text-[11px] text-neutral-400">{saved ? "已自动保存" : "保存中…"}</span>
           </Panel>
-          <Panel position="top-center" className="rounded-lg bg-neutral-900/90 px-3 py-1.5 text-xs text-neutral-200">
+          <Panel position="bottom-left" className="ml-12 max-w-md rounded-lg bg-neutral-900/90 px-3 py-1.5 text-xs text-neutral-200">
             拖卡片随便摆 · 从镜头「结尾」拉线到下一镜「开头」 · 把产品 / 家庭 / 场景卡拉到镜头上 = 这一镜用它 · 滚轮缩放
           </Panel>
           {msg ? (
