@@ -1,0 +1,531 @@
+"use client";
+/* eslint-disable @next/next/no-img-element -- 图片走带权限的 /api 路由，不经 next/image */
+
+import "@xyflow/react/dist/style.css";
+import Link from "next/link";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  applyNodeChanges,
+  Background,
+  BackgroundVariant,
+  Controls,
+  Handle,
+  MiniMap,
+  Panel,
+  Position,
+  ReactFlow,
+  type Connection,
+  type Edge,
+  type Node,
+  type NodeChange,
+  type NodeProps,
+} from "@xyflow/react";
+import { canvasLinkAction, pickFrameAction, saveCanvasAction } from "@/app/short-actions";
+import { askConfirm } from "@/components/ConfirmHost";
+import type { GenJob, ShortShot, ShortVideo } from "@/lib/shorts";
+import { cleanSeq, nodeId, seqChains, type CanvasNode, type CanvasState } from "@/lib/shorts-canvas";
+
+export interface CanvasFamily {
+  slot: string;
+  name: string;
+  members: { name: string; age: number; img: string | null }[];
+}
+export interface CanvasScene {
+  id: string;
+  name: string;
+  outdoor: boolean;
+  img: string | null;
+}
+interface Props {
+  video: ShortVideo;
+  jobs: GenJob[];
+  initial: CanvasState;
+  product: { name: string; img: string | null };
+  families: CanvasFamily[];
+  scenes: CanvasScene[];
+  library: CanvasScene[];
+  finalUrl: string | null;
+}
+
+const STAGE: Record<ShortShot["stage"], { text: string; tone: string }> = {
+  draft: { text: "下一步：摆 3D", tone: "bg-neutral-700 text-neutral-200" },
+  comp_ok: { text: "下一步：出首帧", tone: "bg-amber-400/20 text-amber-200" },
+  frame_ready: { text: "下一步：看首帧", tone: "bg-amber-400/20 text-amber-200" },
+  frame_ok: { text: "下一步：出视频", tone: "bg-amber-400/20 text-amber-200" },
+  video_ready: { text: "下一步：看视频", tone: "bg-amber-400/20 text-amber-200" },
+  accepted: { text: "已采用", tone: "bg-emerald-500/20 text-emerald-200" },
+};
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const btn = "nodrag rounded-md border border-white/15 bg-white/5 px-2 py-1 text-xs text-neutral-100 hover:bg-white/10 disabled:opacity-40";
+const pin = "!h-4 !w-4 !border-2 !border-neutral-900";
+
+interface Ctx {
+  video: ShortVideo;
+  jobs: GenJob[];
+  families: CanvasFamily[];
+  scenes: CanvasScene[];
+  product: Props["product"];
+  finalUrl: string | null;
+  order: string;
+  busy: boolean;
+  branch: (shotId: string) => void;
+  pick: (shotId: string, jobId: string) => void;
+  setText: (id: string, text: string) => void;
+  play: () => void;
+}
+const CanvasCtx = createContext<Ctx | null>(null);
+const useCtx = () => useContext(CanvasCtx)!;
+
+const labelOf = (v: ShortVideo, s: ShortShot) => (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.filter((x) => !x.hook).indexOf(s) + 1}`);
+const done = (jobs: GenJob[], id: string | null | undefined) => !!id && jobs.some((j) => j.id === id && j.status === "completed");
+const thumbOf = (v: ShortVideo, s: ShortShot, jobs: GenJob[]) =>
+  done(jobs, s.frameJobId) ? `/api/shorts/${s.frameJobId}` : s.compFile ? `/api/shorts/${v.id}?comp=${s.id}&t=${encodeURIComponent(s.compFile)}` : null;
+const framesOf = (jobs: GenJob[], shotId: string) => jobs.filter((j) => j.shotId === shotId && j.kind === "frame" && j.status === "completed").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+function Pins({ use = true }: { use?: boolean }) {
+  return (
+    <>
+      <Handle type="target" position={Position.Left} id="start" className={`${pin} !bg-sky-400`} />
+      <span className="pointer-events-none absolute -left-2 top-1/2 -translate-x-full -translate-y-1/2 text-[11px] font-semibold text-sky-300">开头</span>
+      <Handle type="source" position={Position.Right} id="end" className={`${pin} !bg-amber-400`} />
+      <span className="pointer-events-none absolute -right-2 top-1/2 translate-x-full -translate-y-1/2 text-[11px] font-semibold text-amber-300">结尾</span>
+      {use ? <Handle type="target" position={Position.Top} id="use" className={`${pin} !bg-neutral-300`} /> : null}
+    </>
+  );
+}
+
+function ShotNode({ data }: NodeProps<Node<{ shotId: string }>>) {
+  const c = useCtx();
+  const s = c.video.shots.find((x) => x.id === data.shotId);
+  if (!s) return null;
+  const img = thumbOf(c.video, s, c.jobs);
+  const st = STAGE[s.stage];
+  const n = framesOf(c.jobs, s.id).length;
+  return (
+    <div className="relative w-56 rounded-xl border border-white/15 bg-neutral-900 p-2 shadow-xl">
+      <Pins />
+      <Handle type="source" position={Position.Bottom} id="ver" isConnectable={false} className="!h-2 !w-2 !border-0 !bg-violet-400" />
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span className="text-base font-bold text-white">{labelOf(c.video, s)}</span>
+        <span className={`rounded px-1.5 py-0.5 text-[11px] ${st.tone}`}>{st.text}</span>
+      </div>
+      {img ? <img src={img} alt="" className="h-40 w-full rounded-md bg-neutral-800 object-cover" draggable={false} /> : <div className="flex h-40 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有画面</div>}
+      <p className="mt-1 line-clamp-2 text-xs text-neutral-300">{s.description || s.beat}</p>
+      <div className="mt-2 flex gap-1.5">
+        <Link href={`/projects/${c.video.projectId}/shorts/${c.video.id}?shot=${s.id}`} className={btn}>
+          打开这一镜
+        </Link>
+        <button type="button" className={btn} onClick={() => c.branch(s.id)} title={n < 2 ? "这一镜只有 1 张首帧" : ""}>
+          分版本{n > 1 ? `（${n}）` : ""}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function VersionNode({ data }: NodeProps<Node<{ shotId: string; job: string }>>) {
+  const c = useCtx();
+  const s = c.video.shots.find((x) => x.id === data.shotId);
+  if (!s) return null;
+  const k = framesOf(c.jobs, s.id).findIndex((j) => j.id === data.job);
+  const cur = s.frameJobId === data.job && s.stage !== "comp_ok";
+  return (
+    <div className={`relative w-48 rounded-xl border-2 bg-neutral-900 p-2 shadow-xl ${cur ? "border-emerald-400" : "border-violet-400/50"}`}>
+      <Pins use={false} />
+      <Handle type="target" position={Position.Top} id="ver" isConnectable={false} className="!h-2 !w-2 !border-0 !bg-violet-400" />
+      <div className="mb-1 flex items-center justify-between">
+        <span className="text-sm font-bold text-white">
+          {labelOf(c.video, s)} · 版本 {LETTERS[k] ?? "?"}
+        </span>
+        {cur ? <span className="rounded bg-emerald-500/20 px-1.5 text-[11px] text-emerald-200">正在用</span> : null}
+      </div>
+      <img src={`/api/shorts/${data.job}`} alt="" className="h-48 w-full rounded-md bg-neutral-800 object-cover" draggable={false} />
+      {!cur ? (
+        <button type="button" disabled={c.busy} className={`${btn} mt-2 w-full`} onClick={() => c.pick(s.id, data.job)}>
+          用这一版（免费）
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function Res({ title, tone, children }: { title: string; tone: string; children: React.ReactNode }) {
+  return (
+    <div className={`relative w-52 rounded-xl border-2 bg-neutral-900 p-2 shadow-xl ${tone}`}>
+      <Handle type="source" position={Position.Right} id="use" className={`${pin} !bg-neutral-200`} />
+      <div className="mb-1 text-sm font-bold text-white">{title}</div>
+      {children}
+      <p className="mt-1 text-[11px] text-neutral-400">从右边圆点拉到镜头上 = 这一镜用它</p>
+    </div>
+  );
+}
+
+function ProductNode() {
+  const c = useCtx();
+  return (
+    <Res title={`产品 · ${c.product.name}`} tone="border-amber-400/60">
+      {c.product.img ? <img src={c.product.img} alt="" className="h-28 w-full rounded-md bg-white object-contain" draggable={false} /> : <div className="flex h-28 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有实物照</div>}
+    </Res>
+  );
+}
+
+function FamilyNode({ data }: NodeProps<Node<{ slot: string }>>) {
+  const c = useCtx();
+  const f = c.families.find((x) => x.slot === data.slot);
+  return (
+    <Res title={`模特家庭 · ${f?.name ?? ""}`} tone="border-sky-400/60">
+      <div className="grid grid-cols-3 gap-1">
+        {(f?.members ?? []).map((m) => (
+          <div key={m.name} className="text-center">
+            {m.img ? <img src={m.img} alt="" className="aspect-square w-full rounded bg-neutral-800 object-cover" draggable={false} /> : <div className="aspect-square w-full rounded bg-neutral-800" />}
+            <div className="truncate text-[11px] text-neutral-300">
+              {m.name} {m.age}岁
+            </div>
+          </div>
+        ))}
+      </div>
+    </Res>
+  );
+}
+
+function SceneNode({ data }: NodeProps<Node<{ sceneId: string }>>) {
+  const c = useCtx();
+  const sc = c.scenes.find((x) => x.id === data.sceneId);
+  return (
+    <Res title={`场景 · ${sc?.name ?? ""}`} tone="border-emerald-400/60">
+      {sc?.img ? <img src={sc.img} alt="" className="h-28 w-full rounded-md bg-neutral-800 object-cover" draggable={false} /> : <div className="flex h-28 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有场地照片</div>}
+    </Res>
+  );
+}
+
+function NoteNode({ id, data }: NodeProps<Node<{ text: string }>>) {
+  const c = useCtx();
+  return (
+    <div className="w-48 rounded-lg bg-yellow-200 p-2 shadow-xl">
+      <textarea defaultValue={data.text} placeholder="写点什么…" onBlur={(e) => e.target.value !== data.text && c.setText(id, e.target.value)} className="nodrag h-24 w-full resize-none bg-transparent text-sm text-neutral-900 outline-none placeholder:text-neutral-500" />
+    </div>
+  );
+}
+
+function PreviewNode() {
+  const c = useCtx();
+  return (
+    <div className="relative w-56 rounded-xl border-2 border-amber-400 bg-neutral-900 p-3 shadow-xl">
+      <div className="text-base font-bold text-white">成片预览</div>
+      <p className="mt-1 text-xs text-neutral-300">{c.order || "还没连线：从一张卡的「结尾」拉到下一张的「开头」"}</p>
+      <button type="button" className="nodrag mt-2 w-full rounded-md bg-amber-400 px-2 py-1.5 text-sm font-semibold text-neutral-900 hover:bg-amber-300" onClick={c.play}>
+        ▶ 按连线播放
+      </button>
+      {c.finalUrl ? (
+        <a href={c.finalUrl} target="_blank" rel="noreferrer" className={`${btn} mt-2 block text-center`}>
+          看已导出的正式成片
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+const nodeTypes = { shot: ShotNode, version: VersionNode, product: ProductNode, family: FamilyNode, scene: SceneNode, note: NoteNode, preview: PreviewNode };
+
+interface Clip {
+  label: string;
+  video?: string;
+  img?: string;
+  start: number;
+  len: number;
+}
+
+function Player({ clips, onClose }: { clips: Clip[]; onClose: () => void }) {
+  const [i, setI] = useState(0);
+  const ref = useRef<HTMLVideoElement>(null);
+  const c = clips[i];
+  const next = useCallback(() => setI((k) => (k + 1 < clips.length ? k + 1 : k)), [clips.length]);
+  useEffect(() => {
+    if (c && !c.video) {
+      const t = setTimeout(next, c.len * 1000);
+      return () => clearTimeout(t);
+    }
+  }, [c, next]);
+  if (!c) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={onClose}>
+      <div className="flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
+        <div className="text-lg font-semibold text-white">
+          {c.label}（{i + 1}/{clips.length}）{!c.video ? " · 还没视频，先放首帧" : ""}
+        </div>
+        {c.video ? (
+          <video
+            key={i}
+            ref={ref}
+            src={c.video}
+            autoPlay
+            playsInline
+            className="h-[70vh] rounded-lg bg-black"
+            onLoadedMetadata={(e) => (e.currentTarget.currentTime = c.start)}
+            onTimeUpdate={(e) => e.currentTarget.currentTime >= c.start + c.len && next()}
+            onEnded={next}
+          />
+        ) : c.img ? (
+          <img src={c.img} alt="" className="h-[70vh] rounded-lg bg-black object-contain" />
+        ) : (
+          <div className="flex h-[70vh] w-[40vh] items-center justify-center rounded-lg bg-neutral-800 text-neutral-400">还没有画面</div>
+        )}
+        <div className="flex gap-2">
+          <button type="button" className={btn} onClick={() => setI(0)}>
+            从头放
+          </button>
+          <button type="button" className={btn} onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ShotCanvas(p: Props) {
+  const [video, setVideo] = useState(p.video);
+  const [jobs, setJobs] = useState(p.jobs);
+  const [canvas, setCanvas] = useState(p.initial);
+  const [scenes, setScenes] = useState(p.scenes);
+  const [msg, setMsg] = useState("");
+  const [saved, setSaved] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [clips, setClips] = useState<Clip[] | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const commit = useCallback(
+    (next: CanvasState) => {
+      setCanvas(next);
+      setSaved(false);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(async () => {
+        const r = await saveCanvasAction(video.id, next);
+        if (r.error) setMsg(r.error);
+        else setSaved(true);
+      }, 600);
+    },
+    [video.id],
+  );
+
+  const toRf = useCallback(
+    (n: CanvasNode): Node => ({
+      id: n.id,
+      type: n.kind,
+      position: { x: n.x, y: n.y },
+      deletable: n.kind === "note" || n.kind === "version",
+      data: n.kind === "shot" ? { shotId: n.ref } : n.kind === "version" ? { shotId: n.ref, job: n.job } : n.kind === "family" ? { slot: n.ref } : n.kind === "scene" ? { sceneId: n.ref } : n.kind === "note" ? { text: n.text ?? "" } : {},
+    }),
+    [],
+  );
+  const [nodes, setNodes] = useState<Node[]>(() => p.initial.nodes.map(toRf));
+  const syncNodes = (next: CanvasState) => setNodes((cur) => next.nodes.map((n) => ({ ...(cur.find((x) => x.id === n.id) ?? {}), ...toRf(n), selected: cur.find((x) => x.id === n.id)?.selected })));
+
+  const update = (fn: (c: CanvasState) => CanvasState) => {
+    const next = fn(canvas);
+    commit(next);
+    syncNodes(next);
+  };
+
+  const edges = useMemo<Edge[]>(() => {
+    const has = new Set(canvas.nodes.map((n) => n.id));
+    const out: Edge[] = canvas.seq.map((e) => ({ id: `seq:${e.from}->${e.to}`, source: e.from, sourceHandle: "end", target: e.to, targetHandle: "start", animated: true, style: { stroke: "#fbbf24", strokeWidth: 3 } }));
+    for (const n of canvas.nodes) {
+      const s = n.ref ? video.shots.find((x) => x.id === n.ref) : null;
+      if (!s) continue;
+      if (n.kind === "version") {
+        out.push({ id: `ver:${n.id}`, source: nodeId("shot", s.id), sourceHandle: "ver", target: n.id, targetHandle: "ver", deletable: false, style: { stroke: "#a78bfa", strokeDasharray: "6 4" } });
+        continue;
+      }
+      if (n.kind !== "shot") continue;
+      const use = (src: string, color: string, op = 0.9) => has.has(src) && out.push({ id: `use:${src}->${n.id}`, source: src, sourceHandle: "use", target: n.id, targetHandle: "use", deletable: false, style: { stroke: color, strokeDasharray: "6 5", opacity: op } });
+      use("product", "#fbbf24", 0.35);
+      use(nodeId("family", String(s.family ?? 1)), "#38bdf8");
+      if (s.scene) use(nodeId("scene", s.scene.id), "#34d399");
+    }
+    return out;
+  }, [canvas, video]);
+
+  const shotLabel = (id: string) => {
+    const n = canvas.nodes.find((x) => x.id === id);
+    const s = video.shots.find((x) => x.id === n?.ref);
+    if (!n || !s) return "";
+    return n.kind === "version" ? `${labelOf(video, s)}${LETTERS[framesOf(jobs, s.id).findIndex((j) => j.id === n.job)] ?? ""}` : labelOf(video, s);
+  };
+  const chain = seqChains(canvas)[0] ?? [];
+  const order = chain.map(shotLabel).filter(Boolean).join(" → ");
+
+  const apply = (r: { error?: string; result?: { video: ShortVideo; jobs: GenJob[] } }, ok: string) => {
+    if (r.error) return setMsg(r.error);
+    if (r.result) {
+      setVideo(r.result.video);
+      setJobs(r.result.jobs);
+    }
+    setMsg(ok);
+  };
+
+  const ctx: Ctx = {
+    video,
+    jobs,
+    families: p.families,
+    scenes,
+    product: p.product,
+    finalUrl: p.finalUrl,
+    order,
+    busy,
+    branch: (shotId) => {
+      const fs = framesOf(jobs, shotId);
+      if (fs.length < 2) return setMsg("这一镜只出过 1 张首帧，还没有别的版本：点「打开这一镜」再出一张（会先弹价格），出好回来点「分版本」");
+      const base = canvas.nodes.find((n) => n.id === nodeId("shot", shotId))!;
+      const add = fs.filter((j) => !canvas.nodes.some((n) => n.id === nodeId("version", shotId, j.id)));
+      if (!add.length) return setMsg("版本卡都已经在画布上了");
+      update((c) => ({ ...c, nodes: [...c.nodes, ...add.map((j, k) => ({ id: nodeId("version", shotId, j.id), kind: "version" as const, ref: shotId, job: j.id, x: base.x + (k - (add.length - 1) / 2) * 230, y: base.y + 380 }))] }));
+      setMsg(`分出了 ${add.length} 个版本，并排放在下面：选一个点「用这一版」`);
+    },
+    pick: async (shotId, jobId) => {
+      setBusy(true);
+      apply(await pickFrameAction(video.id, shotId, jobId), "已换成这一版首帧（免费）：回到镜头页就能接着出视频");
+      setBusy(false);
+    },
+    setText: (id, text) => update((c) => ({ ...c, nodes: c.nodes.map((n) => (n.id === id ? { ...n, text: text.slice(0, 500) } : n)) })),
+    play: () => {
+      if (!chain.length) return setMsg("还没连线：从一张镜头卡右边的「结尾」拉到下一张左边的「开头」");
+      setClips(
+        chain.flatMap((id): Clip[] => {
+          const n = canvas.nodes.find((x) => x.id === id);
+          const s = video.shots.find((x) => x.id === n?.ref);
+          if (!n || !s) return [];
+          const len = s.useSeconds || 2;
+          const own = n.kind === "shot" || n.job === s.frameJobId;
+          if (own && done(jobs, s.videoJobId)) return [{ label: shotLabel(id), video: `/api/shorts/${s.videoJobId}`, start: s.trimStart || 0, len }];
+          return [{ label: shotLabel(id), img: n.kind === "version" ? `/api/shorts/${n.job}` : (thumbOf(video, s, jobs) ?? undefined), start: 0, len }];
+        }),
+      );
+    },
+  };
+
+  const onNodesChange = (ch: NodeChange[]) => {
+    setNodes((cur) => applyNodeChanges(ch, cur));
+    const removed = ch.filter((c) => c.type === "remove").map((c) => c.id);
+    if (removed.length) update((c) => ({ nodes: c.nodes.filter((n) => !removed.includes(n.id)), seq: c.seq.filter((e) => !removed.includes(e.from) && !removed.includes(e.to)) }));
+  };
+  const onDragStop = (_: unknown, __: Node, moved: Node[]) => {
+    const next = { ...canvas, nodes: canvas.nodes.map((n) => {
+      const m = moved.find((x) => x.id === n.id);
+      return m ? { ...n, x: Math.round(m.position.x), y: Math.round(m.position.y) } : n;
+    }) };
+    commit(next);
+  };
+  const kindOf = (id: string) => canvas.nodes.find((n) => n.id === id)?.kind;
+  const valid = (c: Connection | Edge) => {
+    const a = kindOf(c.source);
+    const b = kindOf(c.target);
+    if (c.sourceHandle === "end" && c.targetHandle === "start") return (a === "shot" || a === "version") && (b === "shot" || b === "version");
+    if (c.sourceHandle === "use" && c.targetHandle === "use") return b === "shot";
+    return false;
+  };
+  const onConnect = async (c: Connection) => {
+    if (!valid(c)) return;
+    if (c.sourceHandle === "end") {
+      const ids = new Set(canvas.nodes.map((n) => n.id));
+      return update((s) => ({ ...s, seq: cleanSeq([...s.seq, { from: c.source, to: c.target }], ids) }));
+    }
+    const src = canvas.nodes.find((n) => n.id === c.source)!;
+    const shot = video.shots.find((x) => x.id === canvas.nodes.find((n) => n.id === c.target)?.ref);
+    if (!shot) return;
+    if (src.kind === "product") return setMsg("这条视频的每一镜都用这件产品，不用连");
+    if (src.kind !== "family" && src.kind !== "scene") return;
+    const name = src.kind === "family" ? `「${p.families.find((f) => f.slot === src.ref)?.name}」家` : `场景「${scenes.find((x) => x.id === src.ref)?.name}」`;
+    if (!(await askConfirm(`${labelOf(video, shot)} 改用${name}？\n\n免费。这一镜的 3D 要重新摆（到镜头页点「自动摆好」，也免费）。`, "换"))) return;
+    setBusy(true);
+    apply(await canvasLinkAction(video.id, shot.id, src.kind, src.ref!), `${labelOf(video, shot)} 已改用${name}：回到镜头页重新摆 3D`);
+    setBusy(false);
+  };
+  const onEdgesDelete = (del: Edge[]) => {
+    const seq = del.filter((e) => e.id.startsWith("seq:"));
+    if (seq.length) update((c) => ({ ...c, seq: c.seq.filter((e) => !seq.some((d) => d.source === e.from && d.target === e.to)) }));
+  };
+
+  const addNote = () => {
+    const id = `note:${Date.now().toString(36)}`;
+    const y = Math.max(0, ...canvas.nodes.map((n) => n.y)) + 320;
+    update((c) => ({ ...c, nodes: [...c.nodes, { id, kind: "note", x: 420, y, text: "" }] }));
+  };
+  const addScene = (sceneId: string) => {
+    const sc = p.library.find((x) => x.id === sceneId);
+    if (!sc) return;
+    setScenes((cur) => (cur.some((x) => x.id === sc.id) ? cur : [...cur, sc]));
+    const id = nodeId("scene", sc.id);
+    if (canvas.nodes.some((n) => n.id === id)) return setMsg("这个场景已经在画布上了");
+    const y = Math.max(0, ...canvas.nodes.filter((n) => n.x < 300).map((n) => n.y)) + 260;
+    update((c) => ({ ...c, nodes: [...c.nodes, { id, kind: "scene", ref: sc.id, x: 0, y }] }));
+    setMsg(`加了场景卡「${sc.name}」：拉到镜头上，那一镜就用这个场景`);
+  };
+  const linkInOrder = () => {
+    const ids = video.shots.filter((s) => !s.hook?.partOf && !(s.hook && video.shots.filter((x) => x.hook && !x.hook.partOf)[0]?.id !== s.id)).map((s) => nodeId("shot", s.id));
+    const all = new Set(canvas.nodes.map((n) => n.id));
+    update((c) => ({ ...c, seq: cleanSeq(ids.slice(1).map((to, k) => ({ from: ids[k], to })), all) }));
+    setMsg("已按镜头顺序连好，可以拖线改");
+  };
+
+  return (
+    <CanvasCtx.Provider value={ctx}>
+      <div className="h-[calc(100vh-5rem)] min-h-[32rem] w-full overflow-hidden rounded-xl border border-white/10">
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onNodeDragStop={onDragStop}
+          onConnect={onConnect}
+          isValidConnection={valid}
+          onEdgesDelete={onEdgesDelete}
+          deleteKeyCode={["Backspace", "Delete"]}
+          colorMode="dark"
+          minZoom={0.15}
+          fitView
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} />
+          <Controls showInteractive={false} />
+          <MiniMap pannable zoomable nodeStrokeWidth={3} />
+          <Panel position="top-left" className="flex flex-col gap-2 rounded-xl border border-white/10 bg-neutral-900/95 p-2 text-sm">
+            <Link href={`/projects/${video.projectId}/shorts/${video.id}`} className={btn}>
+              ← 回到镜头列表
+            </Link>
+            <button type="button" className={btn} onClick={addNote}>
+              + 便签
+            </button>
+            <select className="nodrag rounded-md border border-white/15 bg-neutral-800 px-2 py-1 text-xs text-neutral-100" value="" onChange={(e) => addScene(e.target.value)}>
+              <option value="">+ 场景卡</option>
+              {p.library.map((sc) => (
+                <option key={sc.id} value={sc.id}>
+                  {sc.name}
+                </option>
+              ))}
+            </select>
+            <button type="button" className={btn} onClick={linkInOrder}>
+              按镜头顺序连好
+            </button>
+            <button type="button" className="rounded-md bg-amber-400 px-2 py-1 text-xs font-semibold text-neutral-900 hover:bg-amber-300" onClick={ctx.play}>
+              ▶ 按连线预览
+            </button>
+            <span className="text-center text-[11px] text-neutral-400">{saved ? "已自动保存" : "保存中…"}</span>
+          </Panel>
+          <Panel position="top-center" className="rounded-lg bg-neutral-900/90 px-3 py-1.5 text-xs text-neutral-200">
+            拖卡片随便摆 · 从镜头「结尾」拉线到下一镜「开头」 · 把产品 / 家庭 / 场景卡拉到镜头上 = 这一镜用它 · 滚轮缩放
+          </Panel>
+          {msg ? (
+            <Panel position="bottom-center" className="flex items-center gap-3 rounded-lg border border-amber-400/40 bg-neutral-900 px-3 py-2 text-sm text-amber-100">
+              {msg}
+              <button type="button" className={btn} onClick={() => setMsg("")}>
+                知道了
+              </button>
+            </Panel>
+          ) : null}
+        </ReactFlow>
+      </div>
+      {clips ? <Player clips={clips} onClose={() => setClips(null)} /> : null}
+    </CanvasCtx.Provider>
+  );
+}

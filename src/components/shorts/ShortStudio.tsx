@@ -752,6 +752,11 @@ export function ShortStudio({
                 场地
               </a>
             ) : null}
+            {shots.length ? (
+              <a href={`/projects/${v.projectId}/shorts/${v.id}/canvas`} className={btn}>
+                画布
+              </a>
+            ) : null}
             <span>开头：</span>
             {hookList.map((h) => (
               <button key={h.id} type="button" className={btn} onClick={() => setFocus(h.id)}>

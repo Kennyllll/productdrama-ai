@@ -2,6 +2,7 @@
 import type { SetLayout } from "@/lib/production-repo";
 import type { ShotScene } from "@/lib/shorts-scenes";
 import type { ShotBasis } from "@/lib/shorts-sync";
+import type { CanvasState } from "@/lib/shorts-canvas";
 import { PRESET_EFFECT, type HookEffectId } from "@/lib/hook-effects";
 
 /** 短视频硬约束：成片每秒的全部花费（含重做和废片）不超过这个数 */
@@ -312,6 +313,8 @@ export interface ShortVideoData {
   storyCheck?: StoryCheck;
   /** 剧本对账里用户点了「不用管」的问题（storyKey），以后不拦、不改 */
   storyIgnore?: string[];
+  /** 画布模式：卡片位置、便签、版本卡、用户拉的镜头连线 */
+  canvas?: CanvasState;
 }
 
 export interface ShortVideo extends ShortVideoData {

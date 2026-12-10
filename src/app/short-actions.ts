@@ -66,6 +66,7 @@ import { composeMusic, speak } from "@/lib/elevenlabs";
 import { ctaKeyword, maxWords, VOICE_MODEL, voiceLabel, VOICES, voiceSlots, voiceUsd } from "@/lib/short-voice";
 import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, rideDirText, T_BAR_RE, handlebarSource, handlebarRefText, camKind } from "@/lib/shorts-set";
 import { findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
+import { cleanCanvas } from "@/lib/shorts-canvas";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
 import type { Scene } from "@/lib/shorts-scenes";
@@ -3458,6 +3459,70 @@ export async function makeVoiceAction(videoId: string, approvedUsd: number): Pro
     saveShortVideo(cur);
     refresh(cur);
     if (error) throw error;
+    return { result: state(videoId) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 画布：存卡片位置、便签、版本卡和镜头连线（免费，不改镜头本身） */
+export async function saveCanvasAction(videoId: string, canvas: unknown): Promise<{ error?: string }> {
+  try {
+    const v = load(videoId);
+    v.canvas = cleanCanvas(canvas);
+    saveShortVideo(v);
+    return {};
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 画布上把场景卡 / 家庭卡连到镜头：这一镜改用它（免费）。只有还没确认构图、没出过图的镜头能换；换了要重新摆 3D */
+export async function canvasLinkAction(videoId: string, shotId: string, kind: "scene" | "family", ref: string): Promise<Result<StudioState>> {
+  try {
+    const v = load(videoId);
+    const s = v.shots.find((x) => x.id === shotId);
+    if (!s) throw new Error("镜头不存在");
+    if (kind === "scene" ? s.scene?.id === ref : famOf(s) === Number(ref)) return { result: state(videoId) };
+    if (s.stage !== "draft" || s.frameJobId || s.videoJobId) throw new Error("这一镜已经确认构图或出过图：要换，先在镜头页点「退回构图」");
+    if (listJobs(videoId).some((j) => j.shotId === s.id && (j.status === "submitting" || j.status === "submitted"))) throw new Error("这一镜正在生成，等生成完再换");
+    if (kind === "scene") {
+      const sc = getScene(ref);
+      if (!sc) throw new Error("场景不存在");
+      const { theme, themeText } = videoTheme(v);
+      s.scene = themedScene(sc, sc.versions[sc.versions.length - 1].v, theme, themeText);
+    } else {
+      const slot = Number(ref);
+      if (!Number.isInteger(slot) || slot < 1 || (slot > 1 && !v.families?.[String(slot)])) throw new Error("这条视频没有这个家庭");
+      s.family = slot;
+      s.filmer = undefined;
+      if (s.layout?.figures) s.layout.figures = s.layout.figures.map(({ memberId: _m, h: _h, ...f }) => (void _m, void _h, f));
+    }
+    s.compFile = null;
+    saveShortVideo(v);
+    refresh(v);
+    return { result: state(videoId) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 画布上的版本卡「用这一版」：换回这一镜以前出过的某张首帧（免费）。视频做好以后不能换；3D 改过的旧首帧对不上，也不能换 */
+export async function pickFrameAction(videoId: string, shotId: string, jobId: string): Promise<Result<StudioState>> {
+  try {
+    const v = load(videoId);
+    const s = v.shots.find((x) => x.id === shotId);
+    if (!s) throw new Error("镜头不存在");
+    const j = listJobs(videoId).find((x) => x.id === jobId);
+    if (!j || j.shotId !== s.id || j.kind !== "frame" || j.status !== "completed") throw new Error("这张首帧不存在");
+    if (s.frameJobId === jobId && s.stage !== "comp_ok") return { result: state(videoId) };
+    if (!["comp_ok", "frame_ready", "frame_ok"].includes(s.stage)) throw new Error("这一镜的视频已经做好了：要换首帧，先在镜头页点「退回返工」");
+    if (compSavedAt(s.compFile) > Date.parse(j.createdAt)) throw new Error("这张首帧出图以后 3D 构图改过了，对不上：只能用新出的");
+    s.frameJobId = jobId;
+    s.stage = "frame_ready";
+    await auditStage(v, s, "用回以前的首帧", jobId);
+    saveShortVideo(v);
+    refresh(v);
     return { result: state(videoId) };
   } catch (e) {
     return fail(e);
