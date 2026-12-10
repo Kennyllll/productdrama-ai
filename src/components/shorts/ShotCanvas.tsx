@@ -387,8 +387,14 @@ export function ShotCanvas(p: Props) {
     return n.kind === "version" ? `${labelOf(video, s)}${LETTERS[framesOf(jobs, s.id).findIndex((j) => j.id === n.job)] ?? ""}` : labelOf(video, s);
   };
   const chain = seqChains(canvas)[0] ?? [];
-  // 第一眼看左边的素材卡和前三镜，字看得清；其余拖着看或点「适应全部」
-  const [firstView] = useState(() => [...p.initial.nodes.filter((n) => n.kind !== "shot" && n.kind !== "preview" && n.kind !== "version" && n.kind !== "note"), ...p.initial.nodes.filter((n) => n.kind === "shot").sort((a, b) => a.x - b.x).slice(0, 3)].map((n) => ({ id: n.id })));
+  // 第一眼从左上角的素材卡看起，75% 大小字看得清；其余拖着看或点「适应全部」
+  const [firstView] = useState(() => {
+    const ns = p.initial.nodes.filter((n) => n.kind !== "note" && n.kind !== "version");
+    const x0 = Math.min(...ns.map((n) => n.x));
+    const y0 = Math.min(...ns.map((n) => n.y));
+    const zoom = 0.75;
+    return { x: 40 - x0 * zoom, y: 90 - y0 * zoom, zoom };
+  });
   const order = chain.map(shotLabel).filter(Boolean).join(" → ");
 
   const apply = (r: { error?: string; result?: { video: ShortVideo; jobs: GenJob[] } }, ok: string) => {
@@ -534,8 +540,7 @@ export function ShotCanvas(p: Props) {
           deleteKeyCode={["Backspace", "Delete"]}
           colorMode="dark"
           minZoom={0.15}
-          fitView
-          fitViewOptions={{ padding: { top: "90px", left: "30px", right: "30px", bottom: "50px" }, nodes: firstView, minZoom: 0.7, maxZoom: 1 }}
+          defaultViewport={firstView}
           autoPanSpeed={6}
           onMove={(_, vp) => (view.current = vp)}
           proOptions={{ hideAttribution: true }}
@@ -565,9 +570,7 @@ export function ShotCanvas(p: Props) {
               ▶ 按连线预览
             </button>
             <span className="text-center text-[11px] text-neutral-400">{saved ? "已自动保存" : "保存中…"}</span>
-          </Panel>
-          <Panel position="bottom-left" className="ml-12 max-w-md rounded-lg bg-neutral-900/90 px-3 py-1.5 text-xs text-neutral-200">
-            拖卡片随便摆 · 从镜头「结尾」拉线到下一镜「开头」 · 把产品 / 家庭 / 场景卡拉到镜头上 = 这一镜用它 · 滚轮缩放
+            <span className="text-[11px] text-neutral-400">拖卡片随便摆 · 从「结尾」拉线到下一镜「开头」 · 素材卡拖到镜头上 = 这一镜用它 · 滚轮缩放</span>
           </Panel>
           {msg ? (
             <Panel position="bottom-center" className="flex items-center gap-3 rounded-lg border border-amber-400/40 bg-neutral-900 px-3 py-2 text-sm text-amber-100">
