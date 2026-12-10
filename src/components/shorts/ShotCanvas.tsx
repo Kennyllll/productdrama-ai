@@ -318,9 +318,12 @@ export function ShotCanvas(p: Props) {
   const center = () => {
     const w = box.current?.clientWidth ?? 1200;
     const h = box.current?.clientHeight ?? 700;
-    // 连着加的卡错开一点，不叠在一起
-    const k = canvas.nodes.length % 6;
-    return { x: Math.round((w / 2 - view.current.x) / view.current.zoom - 100 + k * 36), y: Math.round((h / 2 - view.current.y) / view.current.zoom - 80 + k * 36) };
+    const x = Math.round((w / 2 - view.current.x) / view.current.zoom - 100);
+    const y = Math.round((h / 2 - view.current.y) / view.current.zoom - 80);
+    // 连着加的卡往右排开一张卡宽，不叠在一起
+    let k = 0;
+    while (k < 8 && canvas.nodes.some((n) => Math.abs(n.x - (x + k * 220)) < 200 && Math.abs(n.y - y) < 160)) k++;
+    return { x: x + k * 220, y };
   };
   const famSlot = (s: ShortShot) => slotOf(p.families, s);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
