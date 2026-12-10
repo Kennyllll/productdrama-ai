@@ -25,7 +25,7 @@ export default async function ShortCanvasPage({ params }: { params: Promise<{ id
   if (!project || !v || v.projectId !== id) notFound();
   const jobs = listJobs(videoId).map(toJobView);
   const theme = videoTheme(v).theme;
-  const slots = [...new Set(["1", ...Object.keys(v.families ?? {}), ...v.shots.map((s) => String(s.family ?? 1))])].sort();
+  const slots = [...new Set(["1", ...Object.keys(v.families ?? {})])].sort();
   const families: CanvasFamily[] = slots.map((slot) => {
     const f = castOf(v.families, Number(slot));
     return {

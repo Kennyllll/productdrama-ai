@@ -6,6 +6,7 @@ import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyNodeChanges,
+  type EdgeChange,
   Background,
   BackgroundVariant,
   Controls,
@@ -55,6 +56,8 @@ const STAGE: Record<ShortShot["stage"], { text: string; tone: string }> = {
   video_ready: { text: "下一步：看视频", tone: "bg-amber-400/20 text-amber-200" },
   accepted: { text: "已采用", tone: "bg-emerald-500/20 text-emerald-200" },
 };
+// 这条视频没选的家庭位（模板带来的）出图时用第 1 家
+const slotOf = (fams: CanvasFamily[], s: ShortShot) => (fams.some((f) => f.slot === String(s.family ?? 1)) ? String(s.family ?? 1) : "1");
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const btn = "nodrag rounded-md border border-white/15 bg-white/5 px-2 py-1 text-xs text-neutral-100 hover:bg-white/10 disabled:opacity-40";
 const pin = "!h-4 !w-4 !border-2 !border-neutral-900";
@@ -76,7 +79,8 @@ interface Ctx {
 const CanvasCtx = createContext<Ctx | null>(null);
 const useCtx = () => useContext(CanvasCtx)!;
 
-const labelOf = (v: ShortVideo, s: ShortShot) => (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.filter((x) => !x.hook).indexOf(s) + 1}`);
+// 编号跟镜头页一样：开头也算一镜
+const labelOf = (v: ShortVideo, s: ShortShot) => `#${v.shots.indexOf(s) + 1}${s.hook ? ` 开头「${s.hook.name}」` : ""}`;
 const done = (jobs: GenJob[], id: string | null | undefined) => !!id && jobs.some((j) => j.id === id && j.status === "completed");
 const thumbOf = (v: ShortVideo, s: ShortShot, jobs: GenJob[]) =>
   done(jobs, s.frameJobId) ? `/api/shorts/${s.frameJobId}` : s.compFile ? `/api/shorts/${v.id}?comp=${s.id}&t=${encodeURIComponent(s.compFile)}` : null;
@@ -89,7 +93,12 @@ function Pins({ use = true }: { use?: boolean }) {
       <span className="pointer-events-none absolute -left-2 top-1/2 -translate-x-full -translate-y-1/2 text-[11px] font-semibold text-sky-300">开头</span>
       <Handle type="source" position={Position.Right} id="end" className={`${pin} !bg-amber-400`} />
       <span className="pointer-events-none absolute -right-2 top-1/2 translate-x-full -translate-y-1/2 text-[11px] font-semibold text-amber-300">结尾</span>
-      {use ? <Handle type="target" position={Position.Top} id="use" className={`${pin} !bg-neutral-300`} /> : null}
+      {use ? (
+        <>
+          <Handle type="target" position={Position.Top} id="use" className={`${pin} !bg-neutral-300`} />
+          <span className="pointer-events-none absolute -top-5 left-1/2 ml-3 text-[11px] font-semibold text-neutral-300">素材接这里</span>
+        </>
+      ) : null}
     </>
   );
 }
@@ -155,7 +164,7 @@ function Res({ title, tone, children }: { title: string; tone: string; children:
       <Handle type="source" position={Position.Right} id="use" className={`${pin} !bg-neutral-200`} />
       <div className="mb-1 text-sm font-bold text-white">{title}</div>
       {children}
-      <p className="mt-1 text-[11px] text-neutral-400">从右边圆点拉到镜头上 = 这一镜用它</p>
+      <p className="mt-1 text-[11px] text-neutral-400">把这张卡拖到镜头卡上，或从右边圆点拉线到镜头 = 这一镜用它</p>
     </div>
   );
 }
@@ -164,7 +173,16 @@ function ProductNode() {
   const c = useCtx();
   return (
     <Res title={`产品 · ${c.product.name}`} tone="border-amber-400/60">
-      {c.product.img ? <img src={c.product.img} alt="" className="h-28 w-full rounded-md bg-white object-contain" draggable={false} /> : <div className="flex h-28 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有实物照</div>}
+      {c.product.img ? (
+        <img src={c.product.img} alt="" className="h-28 w-full rounded-md bg-white object-contain" draggable={false} />
+      ) : (
+        <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-md bg-neutral-800 px-2 text-center text-xs text-neutral-400">
+          还没有实物照，出图只能照 3D 模型画
+          <Link href={`/projects/${c.video.projectId}/product`} className="nodrag text-amber-300 hover:underline">
+            去上传 2–3 张实物照
+          </Link>
+        </div>
+      )}
     </Res>
   );
 }
@@ -239,7 +257,8 @@ function Player({ clips, onClose }: { clips: Clip[]; onClose: () => void }) {
   const [i, setI] = useState(0);
   const ref = useRef<HTMLVideoElement>(null);
   const c = clips[i];
-  const next = useCallback(() => setI((k) => (k + 1 < clips.length ? k + 1 : k)), [clips.length]);
+  // 只从当前这一段往下走一格：同一段的 timeupdate / ended 会连着触发好几次，不能每次都跳
+  const next = useCallback(() => setI((k) => (k === i && k + 1 < clips.length ? k + 1 : k)), [i, clips.length]);
   useEffect(() => {
     if (c && !c.video) {
       const t = setTimeout(next, c.len * 1000);
@@ -292,6 +311,16 @@ export function ShotCanvas(p: Props) {
   const [saved, setSaved] = useState(true);
   const [busy, setBusy] = useState(false);
   const [clips, setClips] = useState<Clip[] | null>(null);
+  const [selEdges, setSelEdges] = useState<string[]>([]);
+  const view = useRef({ x: 0, y: 0, zoom: 1 });
+  const box = useRef<HTMLDivElement>(null);
+  // 新加的卡放在现在看着的地方
+  const center = () => {
+    const w = box.current?.clientWidth ?? 1200;
+    const h = box.current?.clientHeight ?? 700;
+    return { x: Math.round((w / 2 - view.current.x) / view.current.zoom - 100), y: Math.round((h / 2 - view.current.y) / view.current.zoom - 80) };
+  };
+  const famSlot = (s: ShortShot) => slotOf(p.families, s);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const commit = useCallback(
@@ -340,11 +369,14 @@ export function ShotCanvas(p: Props) {
       if (n.kind !== "shot") continue;
       const use = (src: string, color: string, op = 0.9) => has.has(src) && out.push({ id: `use:${src}->${n.id}`, source: src, sourceHandle: "use", target: n.id, targetHandle: "use", deletable: false, style: { stroke: color, strokeDasharray: "6 5", opacity: op } });
       use("product", "#fbbf24", 0.35);
-      use(nodeId("family", String(s.family ?? 1)), "#38bdf8");
+      use(nodeId("family", slotOf(p.families, s)), "#38bdf8");
       if (s.scene) use(nodeId("scene", s.scene.id), "#34d399");
     }
-    return out;
-  }, [canvas, video]);
+    return out.map((e) => (selEdges.includes(e.id) ? { ...e, selected: true, style: { ...e.style, strokeWidth: 5, stroke: e.id.startsWith("seq:") ? "#fde68a" : e.style?.stroke } } : e));
+  }, [canvas, video, selEdges, p.families]);
+  const onEdgesChange = (ch: EdgeChange[]) => {
+    for (const c of ch) if (c.type === "select") setSelEdges((cur) => (c.selected ? [...cur.filter((x) => x !== c.id), c.id] : cur.filter((x) => x !== c.id)));
+  };
 
   const shotLabel = (id: string) => {
     const n = canvas.nodes.find((x) => x.id === id);
@@ -353,6 +385,8 @@ export function ShotCanvas(p: Props) {
     return n.kind === "version" ? `${labelOf(video, s)}${LETTERS[framesOf(jobs, s.id).findIndex((j) => j.id === n.job)] ?? ""}` : labelOf(video, s);
   };
   const chain = seqChains(canvas)[0] ?? [];
+  // 第一眼看左边的素材卡和前三镜，字看得清；其余拖着看或点「适应全部」
+  const [firstView] = useState(() => [...p.initial.nodes.filter((n) => n.kind !== "shot" && n.kind !== "preview" && n.kind !== "version" && n.kind !== "note"), ...p.initial.nodes.filter((n) => n.kind === "shot").sort((a, b) => a.x - b.x).slice(0, 3)].map((n) => ({ id: n.id })));
   const order = chain.map(shotLabel).filter(Boolean).join(" → ");
 
   const apply = (r: { error?: string; result?: { video: ShortVideo; jobs: GenJob[] } }, ok: string) => {
@@ -410,6 +444,18 @@ export function ShotCanvas(p: Props) {
     if (removed.length) update((c) => ({ nodes: c.nodes.filter((n) => !removed.includes(n.id)), seq: c.seq.filter((e) => !removed.includes(e.from) && !removed.includes(e.to)) }));
   };
   const onDragStop = (_: unknown, __: Node, moved: Node[]) => {
+    // 素材卡整张拖到镜头卡上 = 连线；素材卡放回原处
+    const res = moved.length === 1 ? canvas.nodes.find((n) => n.id === moved[0].id && (n.kind === "family" || n.kind === "scene" || n.kind === "product")) : undefined;
+    if (res) {
+      const m = moved[0];
+      const cx = m.position.x + (m.measured?.width ?? 200) / 2;
+      const cy = m.position.y + (m.measured?.height ?? 150) / 2;
+      const hit = nodes.find((n) => n.type === "shot" && cx >= n.position.x && cx <= n.position.x + (n.measured?.width ?? 224) && cy >= n.position.y && cy <= n.position.y + (n.measured?.height ?? 300));
+      if (hit) {
+        syncNodes(canvas);
+        return void linkResource(res.id, hit.id);
+      }
+    }
     const next = { ...canvas, nodes: canvas.nodes.map((n) => {
       const m = moved.find((x) => x.id === n.id);
       return m ? { ...n, x: Math.round(m.position.x), y: Math.round(m.position.y) } : n;
@@ -430,11 +476,15 @@ export function ShotCanvas(p: Props) {
       const ids = new Set(canvas.nodes.map((n) => n.id));
       return update((s) => ({ ...s, seq: cleanSeq([...s.seq, { from: c.source, to: c.target }], ids) }));
     }
-    const src = canvas.nodes.find((n) => n.id === c.source)!;
-    const shot = video.shots.find((x) => x.id === canvas.nodes.find((n) => n.id === c.target)?.ref);
+    await linkResource(c.source, c.target);
+  };
+  const linkResource = async (srcId: string, shotNodeId: string) => {
+    const src = canvas.nodes.find((n) => n.id === srcId)!;
+    const shot = video.shots.find((x) => x.id === canvas.nodes.find((n) => n.id === shotNodeId)?.ref);
     if (!shot) return;
     if (src.kind === "product") return setMsg("这条视频的每一镜都用这件产品，不用连");
     if (src.kind !== "family" && src.kind !== "scene") return;
+    if (src.kind === "family" ? famSlot(shot) === src.ref : shot.scene?.id === src.ref) return setMsg(`${labelOf(video, shot)} 已经在用这张卡了`);
     const name = src.kind === "family" ? `「${p.families.find((f) => f.slot === src.ref)?.name}」家` : `场景「${scenes.find((x) => x.id === src.ref)?.name}」`;
     if (!(await askConfirm(`${labelOf(video, shot)} 改用${name}？\n\n免费。这一镜的 3D 要重新摆（到镜头页点「自动摆好」，也免费）。`, "换"))) return;
     setBusy(true);
@@ -448,8 +498,7 @@ export function ShotCanvas(p: Props) {
 
   const addNote = () => {
     const id = `note:${Date.now().toString(36)}`;
-    const y = Math.max(0, ...canvas.nodes.map((n) => n.y)) + 320;
-    update((c) => ({ ...c, nodes: [...c.nodes, { id, kind: "note", x: 420, y, text: "" }] }));
+    update((c) => ({ ...c, nodes: [...c.nodes, { id, kind: "note", ...center(), text: "" }] }));
   };
   const addScene = (sceneId: string) => {
     const sc = p.library.find((x) => x.id === sceneId);
@@ -457,8 +506,7 @@ export function ShotCanvas(p: Props) {
     setScenes((cur) => (cur.some((x) => x.id === sc.id) ? cur : [...cur, sc]));
     const id = nodeId("scene", sc.id);
     if (canvas.nodes.some((n) => n.id === id)) return setMsg("这个场景已经在画布上了");
-    const y = Math.max(0, ...canvas.nodes.filter((n) => n.x < 300).map((n) => n.y)) + 260;
-    update((c) => ({ ...c, nodes: [...c.nodes, { id, kind: "scene", ref: sc.id, x: 0, y }] }));
+    update((c) => ({ ...c, nodes: [...c.nodes, { id, kind: "scene", ref: sc.id, ...center() }] }));
     setMsg(`加了场景卡「${sc.name}」：拉到镜头上，那一镜就用这个场景`);
   };
   const linkInOrder = () => {
@@ -470,7 +518,7 @@ export function ShotCanvas(p: Props) {
 
   return (
     <CanvasCtx.Provider value={ctx}>
-      <div className="h-[calc(100vh-5rem)] min-h-[32rem] w-full overflow-hidden rounded-xl border border-white/10">
+      <div ref={box} className="h-[calc(100vh-5rem)] min-h-[32rem] w-full overflow-hidden rounded-xl border border-white/10">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -479,11 +527,14 @@ export function ShotCanvas(p: Props) {
           onNodeDragStop={onDragStop}
           onConnect={onConnect}
           isValidConnection={valid}
+          onEdgesChange={onEdgesChange}
           onEdgesDelete={onEdgesDelete}
           deleteKeyCode={["Backspace", "Delete"]}
           colorMode="dark"
           minZoom={0.15}
           fitView
+          fitViewOptions={{ padding: { top: "70px", left: "190px", right: "40px", bottom: "40px" }, nodes: firstView }}
+          onMove={(_, vp) => (view.current = vp)}
           proOptions={{ hideAttribution: true }}
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} />
