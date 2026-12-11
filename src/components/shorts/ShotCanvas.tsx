@@ -21,7 +21,7 @@ import {
   type NodeChange,
   type NodeProps,
 } from "@xyflow/react";
-import { canvasLinkAction, pickFrameAction, saveCanvasAction } from "@/app/short-actions";
+import { canvasExportAction, canvasLinkAction, pickFrameAction, saveCanvasAction } from "@/app/short-actions";
 import { askConfirm } from "@/components/ConfirmHost";
 import type { GenJob, ShortShot, ShortVideo } from "@/lib/shorts";
 import { cleanSeq, nodeId, seqChains, type CanvasNode, type CanvasState } from "@/lib/shorts-canvas";
@@ -75,6 +75,7 @@ interface Ctx {
   pick: (shotId: string, jobId: string) => void;
   setText: (id: string, text: string) => void;
   play: () => void;
+  exportChain: () => void;
 }
 const CanvasCtx = createContext<Ctx | null>(null);
 const useCtx = () => useContext(CanvasCtx)!;
@@ -234,6 +235,9 @@ function PreviewNode() {
       <button type="button" className="nodrag mt-2 w-full rounded-md bg-amber-400 px-2 py-1.5 text-sm font-semibold text-neutral-900 hover:bg-amber-300" onClick={c.play}>
         ▶ 按连线播放
       </button>
+      <button type="button" disabled={c.busy} className={`${btn} mt-2 w-full py-1.5 text-sm`} onClick={c.exportChain}>
+        {c.busy ? "导出中，等一会儿…" : "按连线顺序正式导出（免费）"}
+      </button>
       {c.finalUrl ? (
         <a href={c.finalUrl} target="_blank" rel="noreferrer" className={`${btn} mt-2 block text-center`}>
           看已导出的正式成片
@@ -312,6 +316,7 @@ export function ShotCanvas(p: Props) {
   const [busy, setBusy] = useState(false);
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [selEdges, setSelEdges] = useState<string[]>([]);
+  const [finalUrl, setFinalUrl] = useState(p.finalUrl);
   const view = useRef({ x: 0, y: 0, zoom: 1 });
   const box = useRef<HTMLDivElement>(null);
   // 新加的卡放在现在看着的地方
@@ -415,7 +420,7 @@ export function ShotCanvas(p: Props) {
     families: p.families,
     scenes,
     product: p.product,
-    finalUrl: p.finalUrl,
+    finalUrl,
     order,
     busy,
     branch: (shotId) => {
@@ -433,6 +438,17 @@ export function ShotCanvas(p: Props) {
       setBusy(false);
     },
     setText: (id, text) => update((c) => ({ ...c, nodes: c.nodes.map((n) => (n.id === id ? { ...n, text: text.slice(0, 500) } : n)) })),
+    exportChain: async () => {
+      if (!chain.length) return setMsg("还没连线：从一张镜头卡右边的「结尾」拉到下一张左边的「开头」");
+      if (!(await askConfirm(`按 ${order} 的顺序正式导出成片？\n\n免费，在服务器上拼。镜头页里的镜头顺序也会改成这个顺序。`, "导出"))) return;
+      setBusy(true);
+      if (timer.current) clearTimeout(timer.current);
+      const r = await canvasExportAction(video.id, canvas);
+      setSaved(true);
+      apply(r, "成片导出好了：点「看已导出的正式成片」");
+      if (!r.error) setFinalUrl(`/api/shorts/${video.id}?final=1&t=${Date.now()}`);
+      setBusy(false);
+    },
     play: () => {
       if (!chain.length) return setMsg("还没连线：从一张镜头卡右边的「结尾」拉到下一张左边的「开头」");
       setClips(

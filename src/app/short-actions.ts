@@ -66,7 +66,7 @@ import { composeMusic, speak } from "@/lib/elevenlabs";
 import { ctaKeyword, maxWords, VOICE_MODEL, voiceLabel, VOICES, voiceSlots, voiceUsd } from "@/lib/short-voice";
 import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, rideDirText, T_BAR_RE, handlebarSource, handlebarRefText, camKind } from "@/lib/shorts-set";
 import { findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
-import { cleanCanvas } from "@/lib/shorts-canvas";
+import { cleanCanvas, orderFromChain, seqChains } from "@/lib/shorts-canvas";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
 import type { Scene } from "@/lib/shorts-scenes";
@@ -3524,6 +3524,25 @@ export async function pickFrameAction(videoId: string, shotId: string, jobId: st
     saveShortVideo(v);
     refresh(v);
     return { result: state(videoId) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 画布「按连线顺序导出」：先把镜头顺序改成连线顺序（镜头页跟着变），再走正式导出（本机拼，免费，检查照旧） */
+export async function canvasExportAction(videoId: string, canvas: unknown): Promise<Result<StudioState>> {
+  try {
+    const v = load(videoId);
+    v.canvas = cleanCanvas(canvas);
+    const chain = seqChains(v.canvas)[0] ?? [];
+    if (!chain.length) throw new Error("还没连线：从一张镜头卡的「结尾」拉到下一张的「开头」");
+    const o = orderFromChain(chain, v.canvas.nodes, v.shots, (id) => `#${v.shots.findIndex((x) => x.id === id) + 1}`);
+    if ("error" in o) throw new Error(o.error);
+    const body = o.body.map((id) => v.shots.find((x) => x.id === id)!);
+    v.shots = [...v.shots.filter((x) => x.hook), ...body];
+    if (o.hook) v.exportHooks = [o.hook, ...(v.exportHooks ?? []).filter((id) => id !== o.hook)];
+    saveShortVideo(v);
+    return await renderShortAction(videoId);
   } catch (e) {
     return fail(e);
   }

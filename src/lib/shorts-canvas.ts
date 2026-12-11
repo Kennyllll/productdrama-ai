@@ -120,3 +120,28 @@ export function seqChains(st: CanvasState): string[][] {
   });
   return chains.sort((a, b) => b.length - a.length);
 }
+
+type OrderShot = { id: string; hook?: { partOf?: string } | null; endCard?: boolean; frameJobId?: string | null };
+
+/** 按画布连线定导出顺序：开头放最前，正文每镜都要连进来、各一次，Logo 片尾放最后；版本卡要是这一镜正在用的那张 */
+export function orderFromChain(chain: string[], nodes: CanvasNode[], shots: OrderShot[], label: (id: string) => string): { hook: string | null; body: string[] } | { error: string } {
+  const ids: string[] = [];
+  for (const nid of chain) {
+    const n = nodes.find((x) => x.id === nid);
+    const s = shots.find((x) => x.id === n?.ref);
+    if (!n || !s) continue;
+    if (n.kind === "version" && n.job !== s.frameJobId) return { error: `${label(s.id)} 连的是没在用的版本：先在版本卡上点「用这一版」，或者改连正在用的那张` };
+    if (ids.includes(s.id)) return { error: `${label(s.id)} 连了两次：一镜只能连一次` };
+    ids.push(s.id);
+  }
+  const hooks = ids.filter((id) => shots.find((s) => s.id === id)?.hook);
+  if (hooks.length > 1) return { error: "连线里有两个开头：只留一个，放在最前面" };
+  if (hooks.length && ids[0] !== hooks[0]) return { error: "开头要放在最前面" };
+  if (!hooks.length && shots.some((s) => s.hook && !s.hook.partOf)) return { error: "先把一个开头连在最前面" };
+  const body = ids.filter((id) => !hooks.includes(id));
+  const miss = shots.filter((s) => !s.hook && !body.includes(s.id));
+  if (miss.length) return { error: `还有镜头没连进来：${miss.map((s) => label(s.id)).join("、")}` };
+  const end = shots.find((s) => s.endCard);
+  if (end && body[body.length - 1] !== end.id) return { error: "Logo 片尾要连在最后" };
+  return { hook: hooks[0] ?? null, body };
+}

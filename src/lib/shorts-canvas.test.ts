@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCanvas, cleanSeq, mergeCanvas, nodeId, seqChains } from "@/lib/shorts-canvas";
+import { cleanCanvas, cleanSeq, mergeCanvas, nodeId, orderFromChain, seqChains } from "@/lib/shorts-canvas";
 
 const inp = { shotIds: ["a", "b", "c"], frames: { b: ["f1", "f2"] }, familySlots: ["1"], sceneIds: ["s1"] };
 
@@ -37,4 +37,23 @@ test("清洗：不认识的种类和字段丢掉，便签限长", () => {
   assert.equal(c.nodes[0].text!.length, 500);
   assert.deepEqual([c.nodes[0].x, c.nodes[0].y], [1, 0]);
   assert.equal(c.seq.length, 0);
+});
+
+test("按连线定导出顺序：开头在前、正文全连、片尾在最后、版本要正在用", () => {
+  const shots = [{ id: "h", hook: {} }, { id: "a", frameJobId: "fa" }, { id: "b", frameJobId: "fb" }, { id: "e", endCard: true }];
+  const nodes = [
+    { id: "shot:h", kind: "shot" as const, ref: "h", x: 0, y: 0 },
+    { id: "shot:a", kind: "shot" as const, ref: "a", x: 0, y: 0 },
+    { id: "shot:b", kind: "shot" as const, ref: "b", x: 0, y: 0 },
+    { id: "shot:e", kind: "shot" as const, ref: "e", x: 0, y: 0 },
+    { id: "version:a:old", kind: "version" as const, ref: "a", job: "old", x: 0, y: 0 },
+    { id: "version:a:fa", kind: "version" as const, ref: "a", job: "fa", x: 0, y: 0 },
+  ];
+  const go = (c: string[]) => orderFromChain(c, nodes, shots, (id) => `#${id}`);
+  assert.deepEqual(go(["shot:h", "shot:b", "version:a:fa", "shot:e"]), { hook: "h", body: ["b", "a", "e"] });
+  assert.match((go(["shot:h", "version:a:old", "shot:b", "shot:e"]) as { error: string }).error, /没在用的版本/);
+  assert.match((go(["shot:h", "shot:a", "shot:e"]) as { error: string }).error, /#b/);
+  assert.match((go(["shot:a", "shot:h", "shot:b", "shot:e"]) as { error: string }).error, /最前面/);
+  assert.match((go(["shot:h", "shot:a", "shot:e", "shot:b"]) as { error: string }).error, /片尾/);
+  assert.match((go(["shot:a", "shot:b", "shot:e"]) as { error: string }).error, /开头/);
 });
