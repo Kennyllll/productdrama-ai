@@ -791,7 +791,7 @@ export async function setVideoFamilyAction(videoId: string, slot: number, family
     if ((v.families?.[k] ?? null) === familyId) return { result: { state: state(videoId) } };
     if (listJobs(videoId).some((j) => j.status === "submitting" || j.status === "submitted")) throw new Error("有镜头正在生成，等生成完再换家庭");
     const label = (s: ShortShot) => (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`);
-    const changed = v.shots.filter((s) => famOf(s) === Number(k));
+    const changed = v.shots.filter((s) => famOf(s, v) === Number(k));
     const accepted = changed.filter((s) => s.stage === "accepted");
     if (accepted.length) throw new Error(`已采用的镜头 ${accepted.map(label).join("、")} 不会被自动改：要换家庭，先在这些镜头点“退回返工”`);
     const redo = changed.filter((s) => s.stage !== "draft" || s.frameJobId || s.videoJobId);
@@ -870,7 +870,7 @@ export async function setShotFilmerAction(videoId: string, shotId: string, filme
   try {
     const { v, s } = draftShot(videoId, shotId);
     const f = filmer.trim();
-    if (f && f !== "none" && !castOf(v.families, famOf(s))?.members.some((m) => m.id === f)) throw new Error("这个人不在这一镜的家庭里");
+    if (f && f !== "none" && !castOf(v.families, famOf(s, v))?.members.some((m) => m.id === f)) throw new Error("这个人不在这一镜的家庭里");
     s.filmer = f || undefined;
     saveShortVideo(v);
     refresh(v);
@@ -1204,7 +1204,11 @@ function shotScene(v: ShortVideo, s: ShortShot) {
   return sc ? { sc, ver: versionOf(sc, sh.v), sh } : null;
 }
 
-const famOf = (s: ShortShot) => s.family ?? 1;
+/** 这一镜实际用的家庭位：模板照抄来的第 2 家没选，就跟 castOf 一样算第 1 家 */
+const famOf = (s: ShortShot, v: Pick<ShortVideo, "families">) => {
+  const k = s.family ?? 1;
+  return k !== 1 && !v.families?.[String(k)] ? 1 : k;
+};
 
 /** 场地 / 镜头特殊要求 */
 function specialText(v: ShortVideo, s: ShortShot): string {
@@ -1377,7 +1381,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
   const cands = s.hook ? v.shots.filter((x) => !x.hook && x.stage === "accepted" && x.videoJobId) : [...done].reverse();
   const sceneId = (x: ShortShot) => (x.scene ?? (me ? legacyShotScene([me.sc], v.room) : null))?.id;
   const place = cands.find((x) => me && sceneId(x) === me.sc.id && (shotScene(v, x)?.sh.theme ?? "") === me.sh.theme);
-  const people = cands.find((x) => famOf(x) === famOf(s));
+  const people = cands.find((x) => famOf(x, v) === famOf(s, v));
   // 定好的场地照片：前面没有同一场地的镜头，或者那一镜朝另一边拍（背景对不上），都发它管背景
   const refV = me ? sceneRefVersion(me.sc, me.ver) : null;
   const sceneRef = () => {
@@ -1403,7 +1407,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
   } else {
     if (place)
       out.push({
-        text: `is a frame from an earlier shot in this same location. Use it only for the place: same architecture, furniture, decor and lighting.${turned(place) ? " This shot's camera faces a different direction: ignore that frame's background and follow Image 1 and the location text for what is behind the people." : ""} ${famOf(place) !== famOf(s) ? "Ignore the people in it: this shot shows a different family with different people." : "Ignore the people's poses."}`,
+        text: `is a frame from an earlier shot in this same location. Use it only for the place: same architecture, furniture, decor and lighting.${turned(place) ? " This shot's camera faces a different direction: ignore that frame's background and follow Image 1 and the location text for what is behind the people." : ""} ${famOf(place, v) !== famOf(s, v) ? "Ignore the people in it: this shot shows a different family with different people." : "Ignore the people's poses."}`,
         file: () => stillOf(v, place),
       });
     if (!place || turned(place)) sceneRef();
@@ -1418,7 +1422,7 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
 
 /** 家庭库采用的定妆照：认脸；这个节日自己那张连衣服一起认 */
 function portraitRef(v: ShortVideo, s: ShortShot, memberId: string, who: string): RefPart | null {
-  const fam = castOf(v.families, famOf(s));
+  const fam = castOf(v.families, famOf(s, v));
   const m = fam?.members.find((x) => x.id === memberId);
   const hit = m ? portraitFor(m, videoTheme(v).theme) : null;
   if (!fam || !hit) return null;
@@ -1433,7 +1437,7 @@ function portraitRef(v: ShortVideo, s: ShortShot, memberId: string, who: string)
 /** 3D 里绑了成员的人偶各发一张定妆照（最多 4 张，Sunburst 一共 16 张参考图） */
 function castPortraits(v: ShortVideo, s: ShortShot): RefPart[] {
   if (!s.layout) return [];
-  const fam = castOf(v.families, famOf(s));
+  const fam = castOf(v.families, famOf(s, v));
   return figuresOf(s.layout)
     .flatMap((f, k) => {
       const m = fam?.members.find((x) => x.id === f.memberId);
@@ -1801,7 +1805,7 @@ function selfieId(v: ShortVideo, s: ShortShot): string | undefined {
 
 /** 出镜的人的家庭资料（名字、年龄、发型、衣服），出图和看图检查用同一句 */
 function carPersonText(v: ShortVideo, s: ShortShot): string {
-  const fam = castOf(v.families, famOf(s));
+  const fam = castOf(v.families, famOf(s, v));
   const m = fam?.members.find((x) => x.id === selfieId(v, s));
   // 家庭的族裔写在家庭资料里，不写的话出图模型会随便挑
   return fam && m ? `${memberText(m, videoTheme(v).theme)}, from ${fam.about.en.replace(/\s+(in|with)\b.*$/, "")}` : selfieWho(v, s);
@@ -1852,7 +1856,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const plan = refPlan(v, s);
   const i = v.shots.indexOf(s);
   const prior = s.hook ? v.shots.filter((x) => !x.hook) : v.shots.slice(0, Math.max(0, i));
-  const otherFamily = prior.some((x) => famOf(x) !== famOf(s)) && !prior.some((x) => famOf(x) === famOf(s));
+  const otherFamily = prior.some((x) => famOf(x, v) !== famOf(s, v)) && !prior.some((x) => famOf(x, v) === famOf(s, v));
   const NOTES = "@@NOTES@@";
   const parts = [
     s.hook?.selfie ? SELFIE_STYLE : me?.sc.outdoor ? (FRAME_STYLE[look] ?? FRAME_STYLE.ugc).replace("filmed it at home: natural indoor light", "filmed it outside the house: natural outdoor daylight") : (FRAME_STYLE[look] ?? FRAME_STYLE.ugc),
@@ -1963,7 +1967,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
 
 /** 拿手机的家庭成员：“Ryan, a 34-year-old man, …”（衣服跟视频节日）；没指定 = 空 */
 function filmerText(v: ShortVideo, s: ShortShot): string {
-  const fam = castOf(v.families, famOf(s));
+  const fam = castOf(v.families, famOf(s, v));
   const id = filmerId(v, s, fam?.members);
   const m = fam?.members.find((x) => x.id === id);
   return fam && m ? memberText(m, videoTheme(v).theme, false) : "";
@@ -1971,7 +1975,7 @@ function filmerText(v: ShortVideo, s: ShortShot): string {
 
 /** 绑定了家庭成员的人偶：“Person 1 is Leo, a 3-year-old boy, …”（衣服跟视频节日） */
 function castText(v: ShortVideo, s: ShortShot): string {
-  const fam = castOf(v.families, famOf(s));
+  const fam = castOf(v.families, famOf(s, v));
   if (!fam || !s.layout) return "";
   const th = videoTheme(v).theme;
   const who = figuresOf(s.layout).flatMap((f, k) => {
@@ -3483,7 +3487,7 @@ export async function canvasLinkAction(videoId: string, shotId: string, kind: "s
     const v = load(videoId);
     const s = v.shots.find((x) => x.id === shotId);
     if (!s) throw new Error("镜头不存在");
-    if (kind === "scene" ? s.scene?.id === ref : famOf(s) === Number(ref)) return { result: state(videoId) };
+    if (kind === "scene" ? s.scene?.id === ref : famOf(s, v) === Number(ref)) return { result: state(videoId) };
     if (s.stage !== "draft" || s.frameJobId || s.videoJobId) throw new Error("这一镜已经确认构图或出过图：要换，先在镜头页点「退回构图」");
     if (listJobs(videoId).some((j) => j.shotId === s.id && (j.status === "submitting" || j.status === "submitted"))) throw new Error("这一镜正在生成，等生成完再换");
     if (kind === "scene") {

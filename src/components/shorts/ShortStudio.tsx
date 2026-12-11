@@ -725,7 +725,7 @@ export function ShortStudio({
                       {f.name}
                     </option>
                   ))}
-                  <option value="">不指定</option>
+                  <option value="">{k === "1" ? "不指定" : "跟家庭 1 一样"}</option>
                 </select>
               </label>
             ))}
