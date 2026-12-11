@@ -206,6 +206,25 @@ export function actionFromText(text: string, name: string, members: { name: stri
 }
 
 /** 人偶「动作」栏空着：按分镜自动填，用户不用自己写 */
+/** 人偶没绑家庭成员（模板抄来的、手动加的）：按分镜里点到的名字绑上同类型的人（骑车的优先绑小孩），不然出图不知道是谁，会画成陌生人 */
+export function bindFigures<T extends SetLayout>(l: T, text: string, members: CastMember[]): T {
+  if (!l.figures?.some((f) => !f.memberId)) return l;
+  const low = text.toLowerCase();
+  const named = members.filter((m) => m.name.trim() && low.includes(m.name.trim().toLowerCase()));
+  const used = new Set(l.figures.map((f) => f.memberId).filter(Boolean));
+  let hit = false;
+  const figures = l.figures.map((f) => {
+    if (f.memberId) return f;
+    const kind = f.onProduct || f.pose === "ride" ? "child" : f.kind;
+    const m = named.find((x) => !used.has(x.id) && x.kind === kind) ?? named.find((x) => !used.has(x.id) && x.kind === f.kind);
+    if (!m) return f;
+    used.add(m.id);
+    hit = true;
+    return { ...f, memberId: m.id, ...(m.h ? { h: m.h } : {}) };
+  });
+  return hit ? { ...l, figures } : l;
+}
+
 export function fillActions<T extends SetLayout>(l: T, text: string, members: { id: string; name: string }[]): T {
   if (!l.figures?.length) return l;
   let hit = false;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionFromText, awayFromCam, castLayout, ownText, fillActions, clearOfProduct, seatsOf } from "@/lib/auto-cast";
+import { actionFromText, awayFromCam, bindFigures, castLayout, ownText, fillActions, clearOfProduct, seatsOf } from "@/lib/auto-cast";
 import type { FigureSpec } from "@/lib/figures";
 import { autoLayout } from "@/lib/shorts-set";
 
@@ -170,4 +170,25 @@ test("castLayout：写了坐在沙发上的人坐到沙发上，不坐地上", (
 test("ownText：句首不是人名、小句里只有一个家人，也算他的动作", () => {
   const ms = [{ name: "Emily" }, { name: "Leo" }];
   assert.equal(ownText("同一家人换到客厅，暖灯下 Emily 坐在地毯边，Leo 骑过来", "Emily", ms), "坐在地毯边");
+});
+
+test("bindFigures: 没绑人的人偶按分镜里的名字绑上，骑车的绑小孩", () => {
+  const members = [
+    { id: "ryan", name: "Ryan", kind: "adult" as const, h: 1.83 },
+    { id: "leo", name: "Leo", kind: "child" as const, h: 0.95 },
+    { id: "emily", name: "Emily", kind: "adult" as const, h: 1.65 },
+  ];
+  const l = {
+    camPos: [0, -2, 1] as [number, number, number],
+    lookAt: [0, 0, 0.5] as [number, number, number],
+    figures: [
+      { id: "x", kind: "child" as const, pose: "ride" as const, onProduct: true, dx: 0, dy: 0, yaw: 0 },
+      { id: "y", kind: "adult" as const, pose: "sit" as const, onProduct: false, dx: 1, dy: 0, yaw: 0 },
+    ],
+  };
+  const out = bindFigures(l as never, "Leo 骑着车，Ryan 坐在旁边鼓掌", members) as unknown as { figures: FigureSpec[] };
+  assert.deepEqual(out.figures.map((f) => f.memberId), ["leo", "ryan"]);
+  assert.equal(out.figures[1].h, 1.83);
+  const keep = { ...l, figures: [{ ...l.figures[0], memberId: "leo" }] };
+  assert.equal(bindFigures(keep as never, "Leo", members), keep);
 });

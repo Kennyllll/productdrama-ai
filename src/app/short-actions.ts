@@ -109,7 +109,7 @@ import { getRig } from "@/lib/product-rig-repo";
 import { castOf, getFamily, portraitPath } from "@/lib/families-repo";
 import { familyWord, leftovers, mapCast, swapText, type Swap, type TemplateCastMember } from "@/lib/template-retarget";
 import { memberKind, memberText, filmerId, nameRoles, portraitFor, type FamilyMember } from "@/lib/families";
-import { fillActions } from "@/lib/auto-cast";
+import { bindFigures, fillActions } from "@/lib/auto-cast";
 import { fitFigureActions, promptConflicts } from "@/lib/shorts-conflicts";
 import { assertTrialBudget, trialBlock } from "@/lib/trial";
 
@@ -2402,7 +2402,10 @@ export async function saveShortLayoutAction(videoId: string, shotId: string, lay
     const l0 = layout ? cleanLayout(layout) : null;
     if (layout && !l0) throw new Error("布景数据不完整");
     // 动作栏空着的人偶：按分镜自动填，提示词里的动作只看这一栏
-    const l = l0 ? fillActions(l0, s.description, castOf(v.families, s.family ?? 1)?.members ?? []) : null;
+    const fam = castOf(v.families, s.family ?? 1)?.members ?? [];
+    const filmer = filmerId(v, s, fam);
+    const cast = fam.filter((m) => !!s.hook?.selfie || m.id !== filmer).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100 }));
+    const l = l0 ? fillActions(bindFigures(l0, s.description, cast), s.description, fam) : null;
     if (l) await translateActions(l, s.layout, { projectId: v.projectId, shotCode: `${v.title} / ${v.shots.indexOf(s) + 1}`, what: "3D 人偶动作翻成英文" });
     s.layout = l;
     if (l && !s.hook?.selfie) fitOp(s, l.camPos[2], l, !!shotScene(v, s)?.sc.outdoor);
