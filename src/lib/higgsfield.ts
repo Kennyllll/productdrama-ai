@@ -52,20 +52,27 @@ const STATUS_MESSAGES: Record<number, string> = {
 async function hf(pathname: string, opts: { method?: string; body?: unknown; idempotencyKey?: string; timeoutMs?: number } = {}): Promise<unknown> {
   const c = getHfCreds();
   if (!c.keyId || !c.secret) throw new HiggsfieldError("尚未配置 Higgsfield Key，请到左边「设置」填写");
-  let res: Response;
-  try {
-    res = await fetch(`${HF_BASE}${pathname}`, {
-      method: opts.method ?? "GET",
-      headers: {
-        Authorization: `Key ${c.keyId}:${c.secret}`,
-        ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...(opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}),
-      },
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000),
-    });
-  } catch {
-    throw new HiggsfieldError("网络错误，无法连接 Higgsfield");
+  // 网络抖动自动再试 3 次：查进度、估价、要上传地址都不扣费；提交带幂等键，重发不会重复扣费
+  let res: Response | null = null;
+  for (let i = 0; !res; i++) {
+    try {
+      res = await fetch(`${HF_BASE}${pathname}`, {
+        method: opts.method ?? "GET",
+        headers: {
+          Authorization: `Key ${c.keyId}:${c.secret}`,
+          ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}),
+        },
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000),
+      });
+    } catch (e) {
+      const cause = e instanceof Error ? ((e.cause as { code?: string } | undefined)?.code ?? e.name) : "";
+      console.warn(`[higgsfield] ${opts.method ?? "GET"} ${pathname.split("/").slice(0, 2).join("/")} 第 ${i + 1} 次网络错误：${cause}`);
+      if (i >= 3 || (!opts.idempotencyKey && opts.method === "POST" && pathname !== "/files/generate-upload-url" && !pathname.startsWith("/estimate/")))
+        throw new HiggsfieldError("网络错误，无法连接 Higgsfield");
+      await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
+    }
   }
   const text = await res.text();
   let data: unknown = null;
