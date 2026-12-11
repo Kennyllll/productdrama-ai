@@ -911,17 +911,17 @@ export function ShortStudio({
             <select
               value={v.resolution}
               disabled={busy}
-              onChange={async (e) =>
-                (!st.jobs.length ||
-                  await askConfirm(
+              onChange={async (e) => {
+                // 弹框等回答时下拉框会被弹回原值，先记下选的是哪个
+                const resolution = e.target.value as VideoResolution;
+                if (
+                  !st.jobs.length ||
+                  (await askConfirm(
                     "已经生成过的镜头保持原来的分辨率，之后生成的用新的分辨率，前后画质会不一样。确定要换吗？",
-                  )) &&
-                act(() =>
-                  saveShortVideoAction(v.id, {
-                    resolution: e.target.value as VideoResolution,
-                  }),
+                  ))
                 )
-              }
+                  act(() => saveShortVideoAction(v.id, { resolution }));
+              }}
               className="w-auto rounded border border-white/10 bg-neutral-950 px-1 py-0.5 text-xs text-white"
             >
               {(Object.keys(VIDEO_USD_PER_SEC) as VideoResolution[]).map(
