@@ -1384,16 +1384,16 @@ function refPlan(v: ShortVideo, s: ShortShot): RefPart[] {
   const people = cands.find((x) => famOf(x, v) === famOf(s, v));
   // 定好的场地照片：前面没有同一场地的镜头，或者那一镜朝另一边拍（背景对不上），都发它管背景
   const refV = me ? sceneRefVersion(me.sc, me.ver) : null;
+  // 场地照文件不在（别的视频出的、被清掉了）：不发这张，背景照文字写，不拦出图
+  const sceneFile = () => {
+    const j = refV?.refJobId ? getJob(refV.refJobId) : null;
+    const f = j && jobFilePath(j);
+    return f && fs.existsSync(f) ? f : null;
+  };
   const sceneRef = () => {
-    if (!refV?.refJobId) return;
-    out.push({
-      text: sceneRefText(refV.refCam, s.layout),
-      file: async () => {
-        const j = getJob(refV.refJobId!);
-        const f = j && jobFilePath(j);
-        return f && fs.existsSync(f) ? f : null;
-      },
-    });
+    const f = sceneFile();
+    if (!refV || !f) return;
+    out.push({ text: sceneRefText(refV.refCam, s.layout), file: async () => f });
   };
   // 镜头朝另一边拍、每个人都有带衣服的定妆照：上一镜画面不发（出图会照抄它的远近、眼神和车头朝向）
   const covered = castCovered(v, s);
@@ -2212,6 +2212,13 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
     if (compStale(v, s)) out.push({ name: "构图用的是现在的产品模型", ok: false, fix: "recap" });
     const ap = angleRefPath(v, s);
     if (modelPrecision(modelFor(v.projectId, v.colorId)) !== "none" && ap) out.push({ name: "同角度产品图", ok: fs.existsSync(ap), fix: "recap" });
+    const me = shotScene(v, s);
+    const refV = me ? sceneRefVersion(me.sc, me.ver) : null;
+    if (refV?.refJobId) {
+      const j = getJob(refV.refJobId);
+      const f = j && jobFilePath(j);
+      if (!f || !fs.existsSync(f)) out.push({ name: "场地参考照文件不在了：这次背景照文字画；要更像场地，到「场地」重出一张参考照", ok: false, warn: true });
+    }
     const refs = (await productRefFiles(v.projectId, v.colorId)).length;
     const real = listAssets(v.projectId).some((a) => a.kind === "product_photo" || a.kind === "white_photo");
     if (!real && refs) out.push({ name: "没有产品实物照，只能参考 3D 渲染图，出来的车可能不像：到「产品资料」上传 2–3 张实物照", ok: false, warn: true });
@@ -2289,7 +2296,10 @@ async function frameRefs(v: ShortVideo, s: ShortShot, sent: SentRef[] = []): Pro
   const plan = refPlan(v, s);
   for (const r of plan) {
     const f = await r.file();
-    if (!f) throw new Error("3D 构图图片丢了：点「退回构图」，再点「一键摆好全部镜头」自动重存（免费）");
+    if (!f) {
+      console.warn(`[frameRefs] ${v.id.slice(0, 8)} #${v.shots.indexOf(s) + 1} 第 ${urls.length + 1} 张参考图文件不在：${r.text.slice(0, 60)}`);
+      throw new Error(urls.length === 0 && s.compFile ? "3D 构图图片丢了：点「退回构图」，再点「一键摆好全部镜头」自动重存（免费）" : `第 ${urls.length + 1} 张参考图文件不在了，没出图也没扣出图的钱。刷新页面再试；还不行就把这一镜「退回构图」重存（免费）`);
+    }
     urls.push(await up(readFile(keyFromPath(f)), "image/png", `ref-${urls.length + 1}.png`));
   }
   if (!car && findTemplate(v.templateId).needsPackaging) {
@@ -2469,7 +2479,7 @@ export async function rewriteShotAction(
       ? " The user also wrote feedback in plain Chinese (userFeedback); start from currentDraft and apply it. For details the 3D cannot show (hand gestures such as pointing instead of reaching, what a hand grips or holds, facial expression, gaze, wardrobe, mood, light, small props, the motion), follow the user. For things the 3D fixes (who is in frame and how many, where each person and the product are, product orientation and pose, location, camera position and lens), do NOT apply them: every field must still state the 3D facts exactly (e.g. if the 3D puts the adult to the right of the product, the text says right even when the user asked for left), and add one short Simplified Chinese line to needs3d per such request, saying what to change in the 3D. Also add one notes line per request you actually applied; requests you could not apply go only to needs3d."
       : "";
     const { data } = await chatJson({
-      system: "You keep one shot of a TikTok-style product video in sync with its 3D blocking. The 3D facts are the truth: location, people, camera lens and height, product orientation and the person filming. Check EVERY sentence of every field against the 3D facts: who is in frame, where each person and the product sit in the frame (left / center / right, near / far), poses and actions, product orientation and pose, location, background and holiday decorations, camera. The listed changes and conflicts come from a simple keyword check and are often incomplete, so also fix sentences that were not listed. A 3D pose name only describes the body position: never invent props or intentions from it (a reaching hand is not handing something over). Mention background or holiday decorations only if the location facts list them. Rewrite whatever does not match; keep all continuity details (same people, wardrobe, props, product details), the casual phone-footage style and roughly the same length. Call family members by their names from the 3D people list (e.g. Zoe), never 'a small child' or 'a woman'. Keep the story beat: the emotion and reaction of the shot (surprise, laughing, excitement) stay in description, framePrompt (expression) and motionPrompt; never flatten the shot into people just standing and looking. Never write film grain, cinematic, bokeh or shallow depth of field: it is an ordinary phone video with everything in focus. Never add a person who is not in the 3D people list; if the text mentions someone who is not there, remove them and make clear the remaining people are the only ones in frame. The person filming holds the phone and is never the subject: never call it a selfie (no 'selfie', no 自拍). Never mention the 3D blocking itself (no mannequins, gray boxes or markers). Keep the camera field consistent with the lens and camera height. Where people are and what they do come only from the 3D facts (positions plus each person's written action); the image prompt adds those automatically. So framePrompt holds only what the 3D cannot carry: wardrobe, facial expression and gaze, light, mood and small details of the people and the product; it must not describe positions, left / right, distances, poses, hand or body actions, camera or background layout. description and motionPrompt may describe actions, but only as the 3D facts give them. If a person has no written action, describe them only by the pose preset and add a needs3d line asking the user to write that person's action in the 3D figure's 动作 field (e.g. '人偶1·小孩：在 3D 的「动作」栏写这个人在做什么'). Fields description, camera and productNote are in Simplified Chinese; framePrompt and motionPrompt are in English. Output json: {\"description\":\"\",\"camera\":\"\",\"productNote\":\"\",\"framePrompt\":\"\",\"motionPrompt\":\"\",\"notes\":[\"one short Simplified Chinese line per change\"],\"needs3d\":[]}" + userRule + (feedback ? " This overrides the rule above for body and hand actions: what a person does with their body or hands (pointing, gripping the handlebars, waving, holding something) belongs only in that person's 3D 动作 field. If the feedback asks for an action that differs from that person's written action in the 3D facts, do not write it into any field; add a needs3d line such as '人偶2·大人 的「动作」栏改成：……'." : ""),
+      system: "You keep one shot of a TikTok-style product video in sync with its 3D blocking. The 3D facts are the truth: location, people, camera lens and height, product orientation and the person filming. Check EVERY sentence of every field against the 3D facts: who is in frame, where each person and the product sit in the frame (left / center / right, near / far), poses and actions, product orientation and pose, location, background and holiday decorations, camera. The listed changes and conflicts come from a simple keyword check and are often incomplete, so also fix sentences that were not listed. A 3D pose name only describes the body position: never invent props or intentions from it (a reaching hand is not handing something over). Mention background or holiday decorations only if the location facts list them. Rewrite whatever does not match; keep all continuity details (same people, wardrobe, props, product details), the casual phone-footage style and roughly the same length. Call family members by their names exactly as spelled in the 3D people list, never swap one name for another, never 'a small child' or 'a woman'. Keep the story beat: the emotion and reaction of the shot (surprise, laughing, excitement) stay in description, framePrompt (expression) and motionPrompt; never flatten the shot into people just standing and looking. Never write film grain, cinematic, bokeh or shallow depth of field: it is an ordinary phone video with everything in focus. Never add a person who is not in the 3D people list; if the text mentions someone who is not there, remove them and make clear the remaining people are the only ones in frame. The person filming holds the phone and is never the subject: never call it a selfie (no 'selfie', no 自拍). Never mention the 3D blocking itself (no mannequins, gray boxes or markers). Keep the camera field consistent with the lens and camera height. Where people are and what they do come only from the 3D facts (positions plus each person's written action); the image prompt adds those automatically. So framePrompt holds only what the 3D cannot carry: wardrobe, facial expression and gaze, light, mood and small details of the people and the product; it must not describe positions, left / right, distances, poses, hand or body actions, camera or background layout. description and motionPrompt may describe actions, but only as the 3D facts give them. If a person has no written action, describe them only by the pose preset and add a needs3d line asking the user to write that person's action in the 3D figure's 动作 field (e.g. '人偶1·小孩：在 3D 的「动作」栏写这个人在做什么'). Fields description, camera and productNote are in Simplified Chinese; framePrompt and motionPrompt are in English. Output json: {\"description\":\"\",\"camera\":\"\",\"productNote\":\"\",\"framePrompt\":\"\",\"motionPrompt\":\"\",\"notes\":[\"one short Simplified Chinese line per change\"],\"needs3d\":[]}" + userRule + (feedback ? " This overrides the rule above for body and hand actions: what a person does with their body or hands (pointing, gripping the handlebars, waving, holding something) belongs only in that person's 3D 动作 field. If the feedback asks for an action that differs from that person's written action in the 3D facts, do not write it into any field; add a needs3d line such as '人偶2·大人 的「动作」栏改成：……'." : ""),
       user: JSON.stringify(feedback ? { facts3d: facts, changedSinceWritten: sync.changes, conflicts: [...sync.issues, ...own], shot: old, currentDraft: draft, userFeedback: feedback } : { facts3d: facts, changedSinceWritten: sync.changes, conflicts: [...sync.issues, ...own], shot: old }),
       maxTokens: 3000,
       thinking: !!feedback,
