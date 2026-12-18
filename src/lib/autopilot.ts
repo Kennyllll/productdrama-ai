@@ -1,4 +1,4 @@
-import { RULE1_REDO, type GenJob, type ShortShot, type ShortVideoData } from "@/lib/shorts";
+import { BRAND_REDO, RULE1_REDO, type GenJob, type ShortShot, type ShortVideoData } from "@/lib/shorts";
 
 export interface Autopilot {
   status: "running" | "paused" | "done";
@@ -62,10 +62,11 @@ export function nextAutoStep(v: AutoVideo, jobs: GenJob[], ap: Autopilot): AutoS
 
   const tries = ap.tries[shot.id] ?? { frame: 0, video: 0 };
   const number = v.shots.indexOf(shot) + 1;
+  const label = shot.hook ? "开头" : `#${number}`;
 
   if (shot.stage === "draft") {
     if (shot.hook?.scene !== "car" && !shot.compFile)
-      return { do: "pause", why: `#${number} 的 3D 还没摆好：点「开始做」会先自动摆 3D` };
+      return { do: "pause", why: `${label}${shot.hook ? "" : " "}的 3D 还没摆好：点「开始做」会先自动摆 3D` };
     return { do: "confirm", shotId: shot.id };
   }
 
@@ -96,7 +97,7 @@ export function nextAutoStep(v: AutoVideo, jobs: GenJob[], ap: Autopilot): AutoS
             : "衣服或鞋上有别家商标，重出 2 次还不行，要你看一眼",
         };
       }
-      const reason = productMismatch ? `${RULE1_REDO}：${reasonText(issues)}` : reasonText(issues);
+      const reason = productMismatch ? `${RULE1_REDO}：${reasonText(issues)}` : `${BRAND_REDO}：${reasonText(issues)}`;
       return { do: "frame", shotId: shot.id, reason };
     }
     if (issues.length) {
@@ -126,7 +127,7 @@ export function nextAutoStep(v: AutoVideo, jobs: GenJob[], ap: Autopilot): AutoS
     return { do: "accept", shotId: shot.id, force: true, note: `自动采用：${issueText(issues)}` };
   }
 
-  return { do: "pause", why: `#${number} 当前状态不认识，要你看一眼` };
+  return { do: "pause", why: shot.hook ? "开头当前状态不认识，要你看一眼" : `#${number} 当前状态不认识，要你看一眼` };
 }
 
 export function estimateAutopilot(
@@ -137,12 +138,13 @@ export function estimateAutopilot(
   const items: AutopilotEstimate["items"] = [];
   for (const [index, shot] of v.shots.entries()) {
     if (shot.endCard || shot.stage === "accepted") continue;
+    const label = shot.hook ? "开头" : `#${index + 1}`;
     if (!shot.frameJobId || !["frame_ok", "video_ready", "accepted"].includes(shot.stage)) {
       const usd = prices.frameUsd(shot);
-      items.push({ label: `#${index + 1} 出图 $${usd.toFixed(2)}`, usd });
+      items.push({ label: `${label} 出图 $${usd.toFixed(2)}`, usd });
     }
     const usd = prices.videoUsd(shot);
-    items.push({ label: `#${index + 1} 出视频 $${usd.toFixed(2)}`, usd });
+    items.push({ label: `${label} 出视频 $${usd.toFixed(2)}`, usd });
   }
   if (!v.music) items.push({ label: `配乐 $${prices.musicUsd.toFixed(2)}`, usd: prices.musicUsd });
 

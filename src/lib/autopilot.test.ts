@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { nextAutoStep, estimateAutopilot, type Autopilot } from "@/lib/autopilot";
-import { RULE1_REDO, type GenJob, type ShortShot, type ShortVideoData } from "@/lib/shorts";
+import { BRAND_REDO, RULE1_REDO, type GenJob, type ShortShot, type ShortVideoData } from "@/lib/shorts";
 
 const shot = (id: string, stage: ShortShot["stage"], patch: Partial<ShortShot> = {}): ShortShot =>
   ({
@@ -64,8 +64,12 @@ test("retries product mismatch twice, then pauses", () => {
 
 test("retries other-brand logos twice, then pauses", () => {
   const s = frameCheck(shot("a", "frame_ready"), { jobId: "", pass: false, issues: ["别家商标：衣服有字样"], at: "" });
-  assert.equal(nextAutoStep(video([s]), [], ap()).do, "frame");
-  assert.equal(nextAutoStep(video([s]), [], ap({ a: { frame: 1, video: 0 } })).do, "frame");
+  const first = nextAutoStep(video([s]), [], ap());
+  assert.equal(first.do, "frame");
+  if (first.do === "frame") assert.ok(first.reason.startsWith(`${BRAND_REDO}：`));
+  const second = nextAutoStep(video([s]), [], ap({ a: { frame: 1, video: 0 } }));
+  assert.equal(second.do, "frame");
+  if (second.do === "frame") assert.ok(second.reason.startsWith(`${BRAND_REDO}：`));
   assert.deepEqual(nextAutoStep(video([s]), [], ap({ a: { frame: 2, video: 0 } })), {
     do: "pause",
     why: "衣服或鞋上有别家商标，重出 2 次还不行，要你看一眼",
@@ -117,6 +121,11 @@ test("requires 3D before confirming a draft except in a car-scene hook", () => {
     hook: { name: "车里自拍", scene: "car" } as ShortShot["hook"],
   });
   assert.deepEqual(nextAutoStep(video([car]), [], ap()), { do: "confirm", shotId: "car" });
+  const hook = shot("hook", "draft", { compFile: null, hook: { name: "开头" } });
+  assert.deepEqual(nextAutoStep(video([hook]), [], ap()), {
+    do: "pause",
+    why: "开头的 3D 还没摆好：点「开始做」会先自动摆 3D",
+  });
 });
 
 test("lets a failed frame check pass without forcing and records a note", () => {
@@ -157,15 +166,19 @@ test("finishes body shots before hooks and skips end cards", () => {
 });
 
 test("estimates missing frames, videos, music and the rounded-up cap", () => {
-  const result = estimateAutopilot(video([shot("a", "draft"), shot("b", "frame_ok"), shot("c", "accepted")]), [], {
+  const result = estimateAutopilot(video([
+    shot("a", "draft", { hook: { name: "开头" } }),
+    shot("b", "frame_ok"),
+    shot("c", "accepted"),
+  ]), [], {
     frameUsd: () => 0.1,
     videoUsd: () => 0.71,
     musicUsd: 0.04,
   });
   assert.deepEqual(result, {
     items: [
-      { label: "#1 出图 $0.10", usd: 0.1 },
-      { label: "#1 出视频 $0.71", usd: 0.71 },
+      { label: "开头 出图 $0.10", usd: 0.1 },
+      { label: "开头 出视频 $0.71", usd: 0.71 },
       { label: "#2 出视频 $0.71", usd: 0.71 },
       { label: "配乐 $0.04", usd: 0.04 },
     ],

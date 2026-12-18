@@ -1994,7 +1994,15 @@ function castText(v: ShortVideo, s: ShortShot): string {
   });
   // 家庭的族裔写在家庭资料里：不写的话出图模型会随便挑（车里自拍之外的镜头也一样）
   const from = fam.about.en.replace(/\s+(in|with)\b.*$/, "").trim();
-  return who.length ? `People (the same real people in every shot of this family; match their age, height, hair and clothes${from ? `; they are ${from}` : ""}): ${who.join(" ")}` : "";
+  if (!who.length) return "";
+  const outdoor = !!shotScene(v, s)?.sc.outdoor;
+  return `People (the same real people in every shot of this family; match their age, height, hair and clothes${from ? `; they are ${from}` : ""}): ${who.join(" ")} ${footwearText(outdoor)}`;
+}
+
+function footwearText(outdoor: boolean): string {
+  return outdoor
+    ? "Everyone's shoes are plain solid-color sneakers with no logo, swoosh or stripes."
+    : "Indoors everyone wears socks or plain house slippers, never sneakers.";
 }
 
 /** 空场景参考图：只有房间和主题布置，没有人、没有产品 */
@@ -2047,7 +2055,10 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   const famM = castOf(v.families, famOf(s, v))?.members ?? [];
   const figs = s.layout ? figuresOf(s.layout) : [];
   const names = figs.map((f) => famM.find((m) => m.id === f.memberId)?.name).filter(Boolean);
-  const cast = !still && figs.length && names.length === figs.length ? ` Exactly ${figs.length} ${figs.length === 1 ? "person" : "people"} (${names.join(", ")}) from the first to the last frame: nobody walks in, steps out from behind anyone or appears later.` : "";
+  const outdoor = !!shotScene(v, s)?.sc.outdoor;
+  const cast = !still && figs.length && names.length === figs.length
+    ? ` Exactly ${figs.length} ${figs.length === 1 ? "person" : "people"} (${names.join(", ")}) from the first to the last frame: nobody walks in, steps out from behind anyone or appears later. ${footwearText(outdoor)}`
+    : "";
   const stay = still
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
     : `The product keeps its exact shape, parts and logo in every frame.${s.hook?.scene === "car" ? "" : " It never stands upright by itself: whenever nobody rides it, a hand keeps gripping its handlebar or it leans on something it visibly touches."}${riding ? ` The rider is already seated and ${rigOf(v)?.footY !== undefined ? "pedals" : "pushes along with both feet"} forward at a normal kid's pace, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
@@ -3580,7 +3591,8 @@ async function startAutopilotJob(videoId: string, shotId: string, kind: "frame" 
     : currentShot.stage === "frame_ok" || currentShot.stage === "video_ready";
   if (!expected) {
     const number = latest.shots.findIndex((x) => x.id === shotId) + 1;
-    await pauseAutopilot(videoId, `#${number} 状态变了，自动制作先停下`);
+    const label = currentShot.hook ? "开头的" : `#${number} `;
+    await pauseAutopilot(videoId, `${label}状态变了，自动制作先停下`);
     return false;
   }
   const spent = autopilotSpent(latest, jobs);

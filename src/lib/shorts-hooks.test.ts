@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shortConceptPrompt } from "@/lib/ai/short-prompts";
-import { findTemplate } from "@/lib/shorts";
+import { BRAND_REDO, findTemplate } from "@/lib/shorts";
 import { defaultBudget, finalSeconds, hookBudget, quoteJob, shotCuts, waitingFor, type GenJob, type ShortShot, type ShortVideoData } from "./shorts";
 
 const shot = (id: string, p: Partial<ShortShot> = {}): ShortShot => ({
@@ -133,4 +133,23 @@ test("首帧次数从这一版 3D 构图算起：换模型重存构图后，之�
   const after = quoteJob({ ...base, jobs: [old(1), { ...old(3), id: "new-1", createdAt: new Date(at + 60_000).toISOString() }, { ...old(4), id: "new-2", createdAt: new Date(at + 120_000).toISOString() }], reason: "画面还不够好" });
   assert.equal(after.attempt, 3);
   assert.ok(after.blocked.some((b) => b.includes("默认上限")));
+});
+
+test("别家商标首帧重出不受默认次数上限拦截", () => {
+  const at = Date.parse("2026-12-01T00:00:00Z");
+  const b1 = shot("b1", { stage: "comp_ok", compFile: `comp-b1-${at}.png` });
+  const base = { kind: "frame" as const, shot: b1, video: video([b1]), unitUsd: 0.04, seconds: 0, overLimit: false };
+  const jobs = [1, 2].map((n) => ({
+    ...job("b1", 0.04),
+    id: `frame-${n}`,
+    kind: "frame" as const,
+    reason: "普通重做原因",
+    createdAt: new Date(at + n * 60_000).toISOString(),
+  }));
+  const branded = quoteJob({ ...base, jobs, paramsHash: "new-brand", reason: `${BRAND_REDO}：别家商标：鞋上有标志` });
+  assert.equal(branded.attempt, 3);
+  assert.ok(!branded.blocked.some((b) => b.includes("默认上限")), branded.blocked.join("|"));
+  assert.equal(branded.needsOverLimit, false);
+  const ordinary = quoteJob({ ...base, jobs, paramsHash: "new-normal", reason: "画面还是不对" });
+  assert.ok(ordinary.blocked.some((b) => b.includes("默认上限")), ordinary.blocked.join("|"));
 });

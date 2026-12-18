@@ -97,6 +97,7 @@ import {
   type VideoResolution,
   videoTheme,
   waitingFor,
+  BRAND_REDO,
   RULE1_REDO,
   rule1Tries,
   RULE1_MAX,
@@ -2327,7 +2328,7 @@ export function ShortStudio({
                                     <div className="mt-1 space-y-1">
                                       <p className="font-semibold text-rose-100">衣服或鞋上有别家商标，要重出首帧，不能直接通过</p>
                                       {s.stage === "frame_ready" ? (
-                                        <button type="button" className={primary} disabled={busy || runBusy} onClick={() => open("frame", brandIssues.join("；").slice(0, 300))}>
+                                        <button type="button" className={primary} disabled={busy || runBusy} onClick={() => open("frame", `${BRAND_REDO}：${brandIssues.join("；")}`.slice(0, 300))}>
                                           重出首帧（先看价格）
                                         </button>
                                       ) : null}
