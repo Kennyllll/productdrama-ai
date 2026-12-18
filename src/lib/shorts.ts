@@ -538,7 +538,7 @@ export function quoteJob(q: QuoteInput): Quote {
   // 规则 #1：车和实物不一致的首帧重出是必须的，不占默认次数，但最多 3 次
   const rule1 = kind === "frame" && q.reason.startsWith(RULE1_REDO);
   const brandRedo = kind === "frame" && q.reason.startsWith(BRAND_REDO);
-  const handRedo = kind === "frame" && q.reason.startsWith(HAND_REDO);
+  const handRedo = (kind === "frame" || kind === "video") && q.reason.startsWith(HAND_REDO);
   const rule1Done = rule1Tries(sameKind, shot.compFile);
   if (rule1 && rule1Done >= RULE1_MAX) blocked.push(`因为车不对已经重出 ${rule1Done} 次：别再花钱重出。换一个能看清产品的 3D 角度、补同角度的实物照，或者向工厂要 STEP`);
   if (attempt > DEFAULT_ATTEMPTS && !q.overLimit && !rule1 && !brandRedo && !handRedo) blocked.push(`本镜已经 ${charged.length} 次，超过默认上限（1 次 + 1 次重做）：先考虑剪辑或补短镜头；确实要重做请在下面选原因，点「放行这一次」`);

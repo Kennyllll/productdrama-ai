@@ -23,16 +23,39 @@ test("首帧里拍的人身体不入镜、只露手：只写手，不写整段�
   for (const prompt of [frame, video]) {
     assert.match(prompt, /3D blocking hand is only a rough position-and-size marker/);
     assert.match(prompt, /real adult hand/);
-    assert.match(prompt, /closest thing to the lens/);
+    assert.match(prompt, /closest to the lens/);
     assert.match(prompt, /same room light/);
-    assert.match(prompt, /natural skin, knuckle creases, nails and five fingers/);
-    assert.match(prompt, /little wrist\/cuff, cropped by the frame corner and no wider than one sixth/);
+    assert.match(prompt, /natural skin, knuckle creases and nails/);
+    assert.match(prompt, /exactly five digits, one thumb and four fingers, none extra, missing, fused or merged; the same five in every frame \(a digit cut off by the frame edge is fine\)/);
+    assert.match(prompt, /little wrist\/cuff, cropped by the frame corner, at most one sixth of the frame width/);
     assert.match(prompt, /cuff is from the filmer's clothes described above/);
   }
   assert.match(video, /slight motion blur/);
-  assert.match(video, /moves slightly and naturally, never frozen, growing or reaching toward the lens/);
+  assert.match(video, /The index finger points with a small natural bob toward the kid, then the hand relaxes/);
+  assert.match(video, /never freezes in place, grows or reaches toward the lens/);
   assert.ok(!/whole clip/.test(frame));
   assert.ok(frame.length < video.length - 300, `${frame.length} vs ${video.length}`);
+});
+
+test("每种手部动作都有具体视频动作，帧和视频都要求五指完整", () => {
+  const l = autoLayout({ camera: "中景，手机手持", description: "" }, 1);
+  const digits = "exactly five digits, one thumb and four fingers, none extra, missing, fused or merged; the same five in every frame";
+  const motions = [
+    ["point", "The index finger points with a small natural bob toward the kid, then the hand relaxes."],
+    ["wave", "It waves naturally from the wrist: a relaxed open hand swings side to side 2–3 times at a normal, unhurried speed (about two swings per second), fingers loose and slightly apart, then lowers a little."],
+    ["reach", "It slowly reaches a little lower toward the kid and eases back."],
+  ] as const;
+  for (const [act, motion] of motions) {
+    const frame = operatorPrompt(`stand+hand=${act}`, l, undefined, true);
+    const video = operatorPrompt(`stand+hand=${act}`, l);
+    assert.ok(frame.includes(digits), `${act} frame prompt must specify five digits`);
+    assert.ok(video.includes(digits), `${act} video prompt must specify five digits`);
+    assert.ok(video.includes(motion), `${act} video prompt must specify its natural motion`);
+    if (act === "wave") assert.ok(frame.includes("caught mid-wave, open relaxed hand"));
+  }
+  const bodyFrame = operatorPrompt("stand+hand=wave", null, undefined, true);
+  assert.ok(bodyFrame.includes("caught mid-wave, open relaxed hand"));
+  assert.doesNotMatch(bodyFrame, /side to side|slight motion blur/);
 });
 
 test("空着的手动作写得自然", () => {

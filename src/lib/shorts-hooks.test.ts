@@ -181,3 +181,32 @@ test("拍摄者手首帧重出不受默认次数上限拦截，但仍受视频�
   const overBudget = quoteJob({ ...base, video: { ...video([b1]), budgetUsd: 0.05 }, paramsHash: "over-budget" });
   assert.ok(overBudget.blocked.some((b) => b.includes("超出本条视频预算")), overBudget.blocked.join("|"));
 });
+
+test("拍摄者手视频重出不受默认次数上限拦截，但仍受视频预算限制", () => {
+  const b1 = shot("b1", { stage: "frame_ok", frameJobId: "frame-b1" });
+  const jobs = [1, 2].map((n) => ({
+    ...job("b1", 0.04),
+    id: `video-${n}`,
+    kind: "video" as const,
+    createdAt: new Date(1_000 + n * 60_000).toISOString(),
+  }));
+  const base = {
+    kind: "video" as const,
+    shot: b1,
+    video: video([b1]),
+    jobs,
+    unitUsd: 0.01,
+    seconds: 4,
+    paramsHash: "new-video-hand",
+    reason: `${HAND_REDO}：第 2 秒手指数量不对（4 根）`,
+    overLimit: false,
+  };
+  const hand = quoteJob(base);
+  assert.equal(hand.attempt, 3);
+  assert.ok(!hand.blocked.some((b) => b.includes("默认上限")), hand.blocked.join("|"));
+  assert.equal(hand.needsOverLimit, false);
+  const ordinary = quoteJob({ ...base, paramsHash: "new-video-ordinary", reason: "画面还不够好" });
+  assert.ok(ordinary.blocked.some((b) => b.includes("默认上限")), ordinary.blocked.join("|"));
+  const overBudget = quoteJob({ ...base, video: { ...video([b1]), budgetUsd: 0.05 }, paramsHash: "over-budget" });
+  assert.ok(overBudget.blocked.some((b) => b.includes("超出本条视频预算")), overBudget.blocked.join("|"));
+});

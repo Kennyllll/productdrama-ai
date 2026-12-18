@@ -65,9 +65,9 @@ export function visionReady(): boolean {
 }
 
 export const FILMER_HAND_FRAME_CHECK =
-  'The allowed hand of the person filming is never an extra person. Report it as an issue starting with "拍摄者的手：" if it is wider than about one fifth of the frame, shows a long forearm or sleeve, looks sharp or CGI-clean, has the wrong number of fingers or unnaturally bent fingers, floats, or does not enter from the frame edge.';
+  'The allowed hand of the person filming is never an extra person. Report it as an issue starting with "拍摄者的手：" if it is wider than about one fifth of the frame, shows a long forearm or sleeve, looks sharp or CGI-clean, has unnaturally bent fingers, floats, or does not enter from the frame edge. Count the thumb and four fingers: if the visible digit count is not 5, report exactly "拍摄者的手：手指数量不对（数到 N 根）", using the counted number; do not count digits cut off by the frame edge or hidden behind the hand itself.';
 export const FILMER_HAND_VIDEO_CHECK =
-  'The allowed hand of the person filming is never an extra person. Report an issue starting with "拍摄者的手：" if it grows, moves toward the lens, deforms or changes finger count.';
+  'The allowed hand of the person filming is never an extra person. In every supplied frame count its thumb and four fingers; if the visible digit count is not 5 (ignore digits cut off by the frame edge or hidden behind the hand itself), or the count changes between frames beyond those cropping or occlusion exceptions, report "拍摄者的手：第 X 秒手指数量不对（N 根）", replacing X with the timestamp and N with the counted number. Also report if the hand looks stiff or robotic, frozen in place, jerks or morphs, or if it grows or moves toward the lens; start each issue with "拍摄者的手：" and include the time.';
 
 // K3 看图按 token 收费：包在 withVisionSpend 里的检查，花了多少记下来写进账本（Gemini 不回报价格，不记）
 const spend = new AsyncLocalStorage<{ usd: number }>();

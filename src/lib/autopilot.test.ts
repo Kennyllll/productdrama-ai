@@ -134,6 +134,33 @@ test("retries a video issue once, then force-accepts with a note", () => {
   });
 });
 
+test("retries an unnatural filming hand video twice, then pauses for review", () => {
+  const s = videoCheck(shot("a", "video_ready"), {
+    jobId: "",
+    pass: false,
+    issues: ["拍摄者的手：第 2 秒手指数量不对（4 根）", "第 2 秒起：车轮倒转"],
+    at: "",
+  });
+  const reason = `${HAND_REDO}：拍摄者的手：第 2 秒手指数量不对（4 根）；第 2 秒起：车轮倒转`;
+  assert.deepEqual(nextAutoStep(video([s]), [], ap()), { do: "video", shotId: "a", reason });
+  assert.deepEqual(nextAutoStep(video([s]), [], ap({ a: { frame: 0, video: 1 } })), { do: "video", shotId: "a", reason });
+  assert.deepEqual(nextAutoStep(video([s]), [], ap({ a: { frame: 0, video: 2 } })), {
+    do: "pause",
+    why: "#1 的拍摄者的手重出 2 次还不对（手指数或挥手）：要你看一眼",
+  });
+
+  const hook = videoCheck(shot("hook", "video_ready", { hook: { name: "开头" } }), {
+    jobId: "",
+    pass: false,
+    issues: ["拍摄者的手：挥手僵硬"],
+    at: "",
+  });
+  assert.deepEqual(nextAutoStep(video([hook]), [], ap({ hook: { frame: 0, video: 2 } })), {
+    do: "pause",
+    why: "开头的拍摄者的手重出 2 次还不对（手指数或挥手）：要你看一眼",
+  });
+});
+
 test("waits for a job and for a check tied to the current frame", () => {
   assert.deepEqual(nextAutoStep(video([shot("a", "comp_ok")]), [job("a", "submitted")], ap()), { do: "wait" });
   assert.deepEqual(nextAutoStep(video([shot("a", "frame_ready")]), [], ap()), { do: "wait" });

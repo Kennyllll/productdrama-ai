@@ -119,6 +119,14 @@ export function nextAutoStep(v: AutoVideo, jobs: GenJob[], ap: Autopilot): AutoS
   if (shot.stage === "video_ready") {
     const check = currentVideoCheck(shot);
     if (!check) return { do: "wait" };
+    const issues = check.issues ?? [];
+    if (issues.some((x) => x.startsWith(`${HAND_REDO}：`))) {
+      if (tries.video < 2) return { do: "video", shotId: shot.id, reason: `${HAND_REDO}：${reasonText(issues)}` };
+      return {
+        do: "pause",
+        why: `${label}${shot.hook ? "" : " "}的拍摄者的手重出 2 次还不对（手指数或挥手）：要你看一眼`,
+      };
+    }
     if (check.pass || check.failed) {
       return {
         do: "accept",
@@ -127,7 +135,6 @@ export function nextAutoStep(v: AutoVideo, jobs: GenJob[], ap: Autopilot): AutoS
         note: check.failed ? `#${number}：视频检查没做成，自动采用了（${issueText(check.issues)}）` : "",
       };
     }
-    const issues = check.issues ?? [];
     if (tries.video < 1) return { do: "video", shotId: shot.id, reason: reasonText(issues) };
     return { do: "accept", shotId: shot.id, force: true, note: `自动采用：${issueText(issues)}` };
   }

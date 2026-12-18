@@ -50,7 +50,8 @@ SHOTS.forEach((text, i) => {
 
 test("回放 POV 送礼 · 2：正文默认露拍摄者的手（像随手拍），特写不露；特写里手入镜要报出来", () => {
   const op = (i: number) => defaultOperator({ camera: SHOTS[i].split(" ")[0], description: SHOTS[i] }, i);
-  assert.equal(op(1), "stand+hand=point", "#2 有孩子的中景：默认指向孩子");
+  assert.equal(op(1), "stand+hand=wave", "#2 有孩子的中景：默认挥手");
+  assert.equal(defaultOperator({ camera: "中远景", description: "小孩在画面里" }, 3), "stand+hand=reach", "默认动作轮到伸手时不指向");
   assert.ok(!op(2).includes("hand"), "#3 特写：不伸手");
   assert.equal(opHandIssue({ camera: "特写", description: SHOTS[2], operator: "stand+hand=wave" }), "特写里拍摄者的手入镜，会盖住画面");
   assert.equal(opHandIssue({ camera: "中景", description: SHOTS[1], operator: "stand+hand=point" }), "");
