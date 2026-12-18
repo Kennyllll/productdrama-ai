@@ -2998,7 +2998,10 @@ export async function storyCheckAction(videoId: string, all = false): Promise<Re
 
 /** 生成中轮询用（免费，只读） */
 export async function studioStateAction(videoId: string): Promise<StudioState | null> {
-  return getShortVideo(videoId) ? state(videoId) : null;
+  const v = getShortVideo(videoId);
+  if (!v) return null;
+  if (v.autopilot?.status === "running") void autopilotTick(videoId);
+  return state(videoId);
 }
 
 /** 用户看过失败原因后清掉 */
@@ -3541,8 +3544,12 @@ function currentAutopilotShot(v: ShortVideo): ShortShot | undefined {
 
 async function startAutopilotJob(videoId: string, shotId: string, kind: "frame" | "video", reason: string): Promise<boolean> {
   const v = load(videoId);
+  if (v.autopilot?.status !== "running") return false;
   const s = v.shots.find((x) => x.id === shotId);
-  if (!s || v.autopilot?.status !== "running") return false;
+  if (!s) {
+    await pauseAutopilot(videoId, "要做的镜头不见了，自动制作先停下");
+    return false;
+  }
   const seconds = kind === "video" ? s.genSeconds : 0;
   const quote = await quoteJobAction(videoId, shotId, kind, seconds, reason, false);
   if (quote.error || !quote.result) {
@@ -3557,11 +3564,19 @@ async function startAutopilotJob(videoId: string, shotId: string, kind: "frame" 
   const latest = load(videoId);
   const active = latest.autopilot;
   const currentShot = latest.shots.find((x) => x.id === shotId);
-  if (!active || active.status !== "running" || !currentShot) return false;
+  if (!active || active.status !== "running") return false;
+  if (!currentShot) {
+    await pauseAutopilot(videoId, "要做的镜头不见了，自动制作先停下");
+    return false;
+  }
   const expected = kind === "frame"
     ? currentShot.stage === "comp_ok" || currentShot.stage === "frame_ready"
-    : currentShot.stage === "frame_ok";
-  if (!expected) return false;
+    : currentShot.stage === "frame_ok" || currentShot.stage === "video_ready";
+  if (!expected) {
+    const number = latest.shots.findIndex((x) => x.id === shotId) + 1;
+    await pauseAutopilot(videoId, `#${number} 状态变了，自动制作先停下`);
+    return false;
+  }
   const spent = autopilotSpent(latest, jobs);
   const spentIfDone = Math.max(0, spent - active.startSpent) + quote.result.costUsd;
   if (spentIfDone > active.capUsd + 1e-9) {
