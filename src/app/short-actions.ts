@@ -3045,7 +3045,10 @@ export async function resumeJobAction(jobId: string): Promise<Result<StudioState
     runs.set(key, { kind: j.kind, startedAt: Date.now(), step: "gen", jobId });
     void drive(j)
       .then(() => void runs.delete(key))
-      .catch((e) => void runs.set(key, { kind: j.kind, startedAt: Date.now(), step: "gen", jobId, error: e instanceof Error ? e.message : String(e) }));
+      .catch((e) => {
+        runs.set(key, { kind: j.kind, startedAt: Date.now(), step: "gen", jobId, error: e instanceof Error ? e.message : String(e) });
+        void autopilotTick(j.videoId);
+      });
   } else if (cur?.error) runs.delete(key);
   return { result: state(j.videoId) };
 }
@@ -3544,6 +3547,8 @@ function currentAutopilotShot(v: ShortVideo): ShortShot | undefined {
 
 async function startAutopilotJob(videoId: string, shotId: string, kind: "frame" | "video", reason: string): Promise<boolean> {
   const v = load(videoId);
+  const currentRun = runs.get(runKey(videoId, shotId));
+  if (currentRun && !currentRun.error) return false;
   if (v.autopilot?.status !== "running") return false;
   const s = v.shots.find((x) => x.id === shotId);
   if (!s) {
@@ -3557,6 +3562,7 @@ async function startAutopilotJob(videoId: string, shotId: string, kind: "frame" 
     return false;
   }
   if (quote.result.blocked[0]) {
+    if (quote.result.blocked[0].startsWith("本镜还有任务在生成中")) return false;
     await pauseAutopilot(videoId, quote.result.blocked[0]);
     return false;
   }
@@ -3605,6 +3611,7 @@ async function startAutopilotJob(videoId: string, shotId: string, kind: "frame" 
   }
   const started = await runJobAction(videoId, shotId, kind, seconds, reason, false, quote.result.costUsd);
   if (started.error) {
+    if (started.error.startsWith("这一镜正在生成，等它完成")) return false;
     await pauseAutopilot(videoId, started.error);
     return false;
   }
@@ -3631,6 +3638,7 @@ async function autopilotTick(videoId: string): Promise<void> {
             await pauseAutopilot(videoId, run.error);
             return;
           }
+          if (run) return; // 这一镜还在准备或生成（含剧本对账），等它完成再走下一步
           const jobs = listJobs(videoId).map(toJobView);
           const step = nextAutoStep({ ...v, hasCurrentExport: hasCurrentAutopilotExport(v) }, jobs, ap);
           if (step.do === "wait") return;
