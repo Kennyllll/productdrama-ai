@@ -52,7 +52,13 @@ test("runs a clean shot through confirmation, frame, video, music and export", (
 });
 
 test("retries product mismatch twice, then pauses", () => {
-  const s = frameCheck(shot("a", "frame_ready"), { jobId: "", pass: false, issues: ["车架不一致"], product: ["车架不一致"], at: "" });
+  const s = frameCheck(shot("a", "frame_ready"), {
+    jobId: "",
+    pass: false,
+    issues: ["车架不一致", "别家商标：衣服有字样"],
+    product: ["车架不一致"],
+    at: "",
+  });
   const first = nextAutoStep(video([s]), [], ap());
   assert.equal(first.do, "frame");
   if (first.do === "frame") assert.ok(first.reason.startsWith(`${RULE1_REDO}：`));
