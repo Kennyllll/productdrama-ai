@@ -24,7 +24,7 @@ import { promisify } from "node:util";
 import { createHook, getHook } from "@/lib/hooks-repo";
 import { cleanHookValues, fillCaption, HOOK_ENTRIES } from "@/lib/hooks";
 import { isHookEffect } from "@/lib/hook-effects";
-import { compSavedAt, hookParts, hooksOf, isExtraHook, needsComposite, shotSound, type StoryFix, type StoryIssueKind } from "@/lib/shorts";
+import { bodyOf, budgetOf, compSavedAt, hookParts, hooksOf, isExtraHook, needsComposite, shotSound, type StoryFix, type StoryIssueKind } from "@/lib/shorts";
 import { afterLogoLock, trimAdvice } from "@/lib/video-trim";
 import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleText, renameText, VIEW_LABEL, type HookPerson, addNamedPeople } from "@/lib/hook-stage";
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
@@ -103,7 +103,7 @@ import { reservedOf, runKey, runningOf, runs, withVideoLock, type RunInfo } from
 import { currentActor, requireAdmin } from "@/lib/admin";
 import { logAction } from "@/lib/audit-repo";
 import { applyBudgetChange } from "@/lib/budget-change";
-import { missingBody } from "@/lib/spend";
+import { missingBody, shotsSpend } from "@/lib/spend";
 import { auditJobEnd, auditStage, auditSubmit, gateOverLimit, recordExport, trashCleared, trashReplaced, trashShortVideo, trashShots } from "@/lib/short-audit";
 import { getRig } from "@/lib/product-rig-repo";
 import { castOf, getFamily, portraitPath } from "@/lib/families-repo";
@@ -112,6 +112,9 @@ import { memberKind, memberText, filmerId, nameRoles, portraitFor, type FamilyMe
 import { bindFigures, fillActions } from "@/lib/auto-cast";
 import { fitFigureActions, promptConflicts } from "@/lib/shorts-conflicts";
 import { assertTrialBudget, trialBlock } from "@/lib/trial";
+import { getHfCreds } from "@/lib/higgsfield";
+import { listExportVersions } from "@/lib/export-versions-repo";
+import { estimateAutopilot, nextAutoStep, type AutopilotEstimate } from "@/lib/autopilot";
 
 type Result<T> = { error?: string; result?: T };
 const fail = (e: unknown) => ({ error: e instanceof HiggsfieldError || e instanceof AiError || e instanceof Error ? e.message : "操作失败" });
@@ -1134,6 +1137,12 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
         need(s.stage === "frame_ready" && !!s.frameJobId, "还没有待检查的首帧");
         const fc = s.frameCheck?.jobId === s.frameJobId ? s.frameCheck : undefined;
         need(action === "frame_ok_force" || !fc || fc.pass || !!fc.failed, `看图检查没过：${fc?.issues.join("；")}。确认没问题请点“我看过了，仍然通过”`);
+        if (action === "frame_ok_force" && fc?.issues.some((x) => x.startsWith("别家商标："))) {
+          const a = await currentActor();
+          need(a.role === "admin", "衣服或鞋上有别家商标，要重出首帧，不能直接通过");
+          need(note.trim().length >= 4, "只有管理员确认是误报才能放行，请写一句原因");
+          logAction(a, { action: "管理员放行别家商标误报", projectId: v.projectId, videoId, shotId, detail: `${fc.issues.filter((x) => x.startsWith("别家商标：")).join("；")} → ${note.trim()}` });
+        }
         // 规则 #1：产品必须和实物一模一样。零件不符只有管理员能放行（比如确认是被人挡住的误报），并写明原因
         if (action === "frame_ok_force" && fc?.product?.length) {
           const a = await currentActor();
@@ -1182,6 +1191,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
     saveShortVideo(v);
     await auditStage(v, s, action, note);
     refresh(v);
+    void autopilotTick(videoId);
     return { result: state(videoId) };
   } catch (e) {
     return fail(e);
@@ -1752,7 +1762,7 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       if (!frames.length) throw new Error("视频截不出画面");
       const car = s0.hook?.scene === "car";
       const ref = car ? undefined : (await productRefFiles(v0.projectId, v0.colorId))[0];
-      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, shotText: [s0.description, s0.motionPrompt].filter(Boolean).join(" ") });
+      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.motionPrompt].filter(Boolean).join(" ") });
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at, ...(r.slow ? { slow: r.slow } : {}) };
@@ -2040,9 +2050,23 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   const cast = !still && figs.length && names.length === figs.length ? ` Exactly ${figs.length} ${figs.length === 1 ? "person" : "people"} (${names.join(", ")}) from the first to the last frame: nobody walks in, steps out from behind anyone or appears later.` : "";
   const stay = still
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
-    : `The product keeps its exact shape, parts and logo in every frame.${riding ? ` The rider is already seated and ${rigOf(v)?.footY !== undefined ? "pedals" : "pushes along with both feet"} forward at a normal kid's pace, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
+    : `The product keeps its exact shape, parts and logo in every frame.${s.hook?.scene === "car" ? "" : " It never stands upright by itself: whenever nobody rides it, a hand keeps gripping its handlebar or it leans on something it visibly touches."}${riding ? ` The rider is already seated and ${rigOf(v)?.footY !== undefined ? "pedals" : "pushes along with both feet"} forward at a normal kid's pace, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
 `;
   return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : `Same people, wardrobe, room and lighting as the first frame throughout; no new people appear.${cast}`} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally; nobody holds a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
+}
+
+async function unitPrice(kind: JobKind, s: ShortShot, v: ShortVideo, seconds: number): Promise<number> {
+  let unit: number = kind === "video" ? videoUsdPerSec(s, v.resolution) : kind === "frame" ? frameModelOf(s).usd : FRAME_USD_FALLBACK;
+  try {
+    const est =
+      jobModelOf(kind, s) !== FRAME_MODEL
+        ? { usd: NaN }
+        : await estimate(FRAME_MODEL, { prompt: "estimate", quality: "high", resolution: "2k", aspect_ratio: "9:16" });
+    if (Number.isFinite(est.usd) && est.usd > 0) unit = kind === "video" ? est.usd / (seconds || VIDEO_MIN_SEC) : est.usd;
+  } catch {
+    /* 估价失败时用实测单价 */
+  }
+  return Math.round(unit * 10000) / 10000;
 }
 
 interface Prepared {
@@ -2095,18 +2119,8 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   // 5000 字上限只有 Sunburst（首帧选 Sunburst、场地参考图）有；Seedream 不拦
   if ((kind === "scene" || (kind === "frame" && frameModelOf(s).id === "sunburst")) && prompt.length > 5000) throw new Error(`提示词 ${prompt.length} 字符，超过 Sunburst 的 5000 上限：首帧换成 Seedream 4.5 就能出`);
   const hash = paramsKey(kind, { prompt, seconds: secs, resolution: kind === "video" ? v.resolution : kind === "frame" ? jobModelOf(kind, s) : "", frameJobId: kind === "video" ? s.frameJobId : kind === "scene" ? `${me!.sc.id}:v${me!.ver.v}` : s.compFile });
-  let unit: number = kind === "video" ? videoUsdPerSec(s, v.resolution) : kind === "frame" ? frameModelOf(s).usd : FRAME_USD_FALLBACK;
-  // 估价接口免费；能拿到金额就以它为准
-  try {
-    const est =
-      jobModelOf(kind, s) !== FRAME_MODEL
-        ? { usd: NaN }
-        : await estimate(FRAME_MODEL, { prompt: "estimate", quality: "high", resolution: "2k", aspect_ratio: "9:16" });
-    if (Number.isFinite(est.usd) && est.usd > 0) unit = kind === "video" ? est.usd / (secs || VIDEO_MIN_SEC) : est.usd;
-  } catch {
-    /* 估价失败时用实测单价 */
-  }
-  const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: Math.round(unit * 10000) / 10000, seconds: secs, reason, overLimit });
+  const unit = await unitPrice(kind, s, v, secs);
+  const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: unit, seconds: secs, reason, overLimit });
   if (kind !== "scene") {
     const own = promptConflicts(s, rigOf(v));
     const extra = kind === "frame" ? [...new Set([...shotChecks(s, basisOf(s, placeOf(v, s))), ...castConflicts(v, s)])].filter((m) => !own.some((c) => c.msg === m)) : [];
@@ -2137,6 +2151,153 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
 export async function quoteJobAction(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = ""): Promise<Result<Quote>> {
   try {
     return { result: (await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix)).quote };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+type AutopilotQuote = AutopilotEstimate & { blockers: string[] };
+
+function autopilotSpent(v: ShortVideo, jobs: GenJob[]): number {
+  return shotsSpend(jobs, v.shots.map((s) => s.id)) + (v.music?.usd ?? 0) + (v.voice?.usd ?? 0);
+}
+
+function hasCurrentAutopilotExport(v: ShortVideo): boolean {
+  const versions = listExportVersions(v.id);
+  const hooks = hooksOf(v);
+  const picked = v.exportHooks?.length ? hooks.filter((h) => v.exportHooks!.includes(h.id)) : hooks.slice(0, 1);
+  const exports = picked.length ? picked : [null];
+  return exports.every((hook) => {
+    const current = [...(hook ? hookParts(v, hook) : []), ...bodyOf(v)].filter((s) => s.stage === "accepted" && (!!s.videoJobId || s.endCard));
+    return versions.some((version) => {
+      if (version.hookId !== (hook?.id ?? null) || version.snapshot.shots.length !== current.length) return false;
+      const savedHook = version.snapshot.hook;
+      const sameHook = hook?.hook
+        ? !!savedHook &&
+          savedHook.id === hook.id &&
+          savedHook.name === hook.hook.name &&
+          savedHook.libId === hook.hook.libId &&
+          savedHook.libName === hook.hook.libName &&
+          savedHook.effect === hook.hook.effect &&
+          savedHook.caption === hook.caption
+        : !savedHook;
+      if (!sameHook) return false;
+      if (
+        version.snapshot.captions !== (v.captions !== false) ||
+        (version.snapshot.sound ?? true) !== (v.exportSound !== false) ||
+        version.snapshot.music !== (!!v.music && v.musicOn !== false) ||
+        version.snapshot.voice !== (!!v.voiceOn && !!v.voice?.lines.some((l) => l.file)) ||
+        version.snapshot.resolution !== v.resolution
+      )
+        return false;
+      return current.every((s) => {
+        const saved = version.snapshot.shots.find((x) => x.id === s.id);
+        return !!saved &&
+          saved.frameJobId === s.frameJobId &&
+          saved.videoJobId === s.videoJobId &&
+          saved.useSeconds === s.useSeconds &&
+          saved.trimStart === s.trimStart &&
+          saved.caption === s.caption;
+      });
+    });
+  });
+}
+
+async function makeAutopilotQuote(v: ShortVideo): Promise<AutopilotQuote> {
+  const jobs = listJobs(v.id).map(toJobView);
+  const framePrices = new Map<string, number>();
+  const videoPrices = new Map<string, number>();
+  for (const s of v.shots) {
+    if (s.endCard || s.stage === "accepted") continue;
+    const frameUnit = await unitPrice("frame", s, v, 0);
+    framePrices.set(s.id, frameUnit);
+    const seconds = Math.max(VIDEO_MIN_SEC, Math.round(s.genSeconds));
+    const videoUnit = await unitPrice("video", s, v, seconds);
+    videoPrices.set(s.id, Math.round(videoUnit * seconds * 1000) / 1000);
+  }
+  const estimate = estimateAutopilot(v, jobs, {
+    frameUsd: (s) => framePrices.get(s.id) ?? frameModelOf(s).usd,
+    videoUsd: (s) => videoPrices.get(s.id) ?? Math.round(videoUsdPerSec(s, v.resolution) * Math.max(VIDEO_MIN_SEC, Math.round(s.genSeconds)) * 1000) / 1000,
+    musicUsd: musicUsd(musicSeconds(v)),
+  });
+  const blockers: string[] = [];
+  const creds = getHfCreds();
+  if (!creds.keyId || !creds.secret) blockers.push("还没填 Higgsfield Key：先到左边「设置」填写");
+  if (v.autopilot?.status === "running") blockers.push("整条视频正在自动做，先等它完成或暂停");
+  for (const s of v.shots) {
+    if (s.endCard || s.stage === "accepted") continue;
+    const passedFrame = ["frame_ok", "video_ready"].includes(s.stage);
+    const storyWhy = storyBlock(v, s.id, passedFrame ? "video" : "frame");
+    if (storyWhy && !blockers.includes(storyWhy)) blockers.push(storyWhy);
+  }
+  const trialWhy = trialBlock(estimate.cap);
+  if (trialWhy) blockers.push(trialWhy);
+  const spent = autopilotSpent(v, jobs);
+  const neededBudget = Math.round((spent + estimate.cap) * 100) / 100;
+  if (budgetOf(v) + 1e-9 < neededBudget)
+    blockers.push(`要先把这条视频预算提高到 $${neededBudget.toFixed(2)}`);
+  return { ...estimate, blockers };
+}
+
+export async function quoteAutopilotAction(videoId: string): Promise<Result<AutopilotQuote>> {
+  try {
+    return { result: await makeAutopilotQuote(load(videoId)) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function startAutopilotAction(videoId: string, approvedTotal: number): Promise<Result<StudioState>> {
+  try {
+    const quote = await quoteAutopilotAction(videoId);
+    if (quote.error || !quote.result) throw new Error(quote.error ?? "算不出整条视频价格");
+    if (quote.result.blockers.length) throw new Error(quote.result.blockers.join("；"));
+    if (!Number.isFinite(approvedTotal) || Math.abs(quote.result.total - approvedTotal) > 0.005)
+      throw new Error("价格变了，请重新点");
+    const v = load(videoId);
+    if (v.autopilot?.status === "running") throw new Error("整条视频正在自动做");
+    const jobs = listJobs(videoId).map(toJobView);
+    v.autopilot = {
+      status: "running",
+      approvedUsd: quote.result.total,
+      capUsd: quote.result.cap,
+      startSpent: autopilotSpent(v, jobs),
+      tries: {},
+      notes: [],
+      at: new Date().toISOString(),
+    };
+    delete v.autopilot.why;
+    saveShortVideo(v);
+    let actor = null;
+    try {
+      actor = await currentActor();
+    } catch {
+      /* 后台或本地操作没有登录态时按系统记录 */
+    }
+    logAction(actor, {
+      projectId: v.projectId,
+      videoId,
+      action: "整条一次批准",
+      detail: `整条一次批准：约 $${quote.result.total.toFixed(2)}，上限 $${quote.result.cap.toFixed(2)}`,
+      usd: quote.result.total,
+    });
+    refresh(v);
+    void autopilotTick(videoId);
+    return { result: state(videoId) };
+  } catch (e) {
+    return { ...fail(e), result: getShortVideo(videoId) ? state(videoId) : undefined };
+  }
+}
+
+export async function pauseAutopilotAction(videoId: string): Promise<Result<StudioState>> {
+  try {
+    const v = load(videoId);
+    if (v.autopilot?.status === "running") {
+      v.autopilot = { ...v.autopilot, status: "paused", why: "你点了暂停" };
+      saveShortVideo(v);
+      refresh(v);
+    }
+    return { result: state(videoId) };
   } catch (e) {
     return fail(e);
   }
@@ -2657,6 +2818,7 @@ async function runInBackground(key: string, videoId: string, shotId: string, kin
     console.error("[runJob]", kind, shotId, e instanceof Error ? e.message : e);
     const r = runs.get(key);
     runs.set(key, { kind, startedAt: r?.startedAt ?? Date.now(), step: r?.step ?? "prep", jobId: r?.jobId, error: e instanceof Error ? e.message : String(e) });
+    void autopilotTick(videoId);
   } finally {
     try {
       refresh(p.v);
@@ -2691,11 +2853,15 @@ export async function runJobAction(
             await runStoryCheck(videoId);
           } catch (e) {
             runs.set(key, { ...info, error: `剧本对账没跑成（${e instanceof Error ? e.message : "未知错误"}），出图的钱没花（对账已花的几美分照常记账），稍后再点` });
+            void autopilotTick(videoId);
             return;
           }
           if (runs.get(key) === info) runs.delete(key);
           const r = await runJobAction(videoId, shotId, kind, seconds, reason, overLimit, approvedUsd, fix);
-          if (r.error) runs.set(key, { ...info, error: r.error });
+          if (r.error) {
+            runs.set(key, { ...info, error: r.error });
+            void autopilotTick(videoId);
+          }
         })();
         return { result: state(videoId) };
       }
@@ -2988,6 +3154,8 @@ async function drive(job: JobRecord): Promise<void> {
       if (v && s && job.kind === "frame") await runFrameCheck(v.id, s.id, job.id, bytes);
       if (v && s && job.kind === "video") await runVideoCheck(v.id, s.id, job.id, bytes);
       if (v && s && job.kind === "video") await runLogoLock(v.id, s.id, job.id).catch(() => undefined);
+      runs.delete(runKey(job.videoId, job.shotId));
+      void autopilotTick(job.videoId);
       return;
     }
     if (r.status === "failed" || r.status === "nsfw" || r.status === "canceled") {
@@ -3346,6 +3514,193 @@ export async function makeMusicAction(videoId: string, approvedUsd: number): Pro
     return { result: state(videoId) };
   } catch (e) {
     return fail(e);
+  }
+}
+
+const autopilotTicking = new Set<string>();
+const autopilotDirty = new Set<string>();
+
+async function pauseAutopilot(videoId: string, why: string): Promise<void> {
+  const v = getShortVideo(videoId);
+  if (!v?.autopilot || v.autopilot.status !== "running") return;
+  v.autopilot = { ...v.autopilot, status: "paused", why };
+  saveShortVideo(v);
+  refresh(v);
+}
+
+function saveAutopilotNote(videoId: string, note: string): void {
+  const v = getShortVideo(videoId);
+  if (!v?.autopilot || v.autopilot.status !== "running" || !note) return;
+  v.autopilot = { ...v.autopilot, notes: [...v.autopilot.notes, note] };
+  saveShortVideo(v);
+}
+
+function currentAutopilotShot(v: ShortVideo): ShortShot | undefined {
+  return [...v.shots.filter((s) => !s.hook), ...v.shots.filter((s) => s.hook)].find((s) => !s.endCard && s.stage !== "accepted");
+}
+
+async function startAutopilotJob(videoId: string, shotId: string, kind: "frame" | "video", reason: string): Promise<boolean> {
+  const v = load(videoId);
+  const s = v.shots.find((x) => x.id === shotId);
+  if (!s || v.autopilot?.status !== "running") return false;
+  const seconds = kind === "video" ? s.genSeconds : 0;
+  const quote = await quoteJobAction(videoId, shotId, kind, seconds, reason, false);
+  if (quote.error || !quote.result) {
+    await pauseAutopilot(videoId, quote.error ?? "算不出这一步的价格");
+    return false;
+  }
+  if (quote.result.blocked[0]) {
+    await pauseAutopilot(videoId, quote.result.blocked[0]);
+    return false;
+  }
+  const jobs = listJobs(videoId).map(toJobView);
+  const latest = load(videoId);
+  const active = latest.autopilot;
+  const currentShot = latest.shots.find((x) => x.id === shotId);
+  if (!active || active.status !== "running" || !currentShot) return false;
+  const expected = kind === "frame"
+    ? currentShot.stage === "comp_ok" || currentShot.stage === "frame_ready"
+    : currentShot.stage === "frame_ok";
+  if (!expected) return false;
+  const spent = autopilotSpent(latest, jobs);
+  const spentIfDone = Math.max(0, spent - active.startSpent) + quote.result.costUsd;
+  if (spentIfDone > active.capUsd + 1e-9) {
+    await pauseAutopilot(
+      videoId,
+      `再做要 $${spentIfDone.toFixed(2)}，会超过你批的上限 $${active.capUsd.toFixed(2)}：要继续请点「继续」重新批`,
+    );
+    return false;
+  }
+  if (kind === "frame" && currentShot.stage === "frame_ready") {
+    const rejected = await shotStageAction(videoId, shotId, "frame_reject");
+    if (rejected.error) {
+      await pauseAutopilot(videoId, rejected.error);
+      return false;
+    }
+  }
+  const beforeRun = load(videoId);
+  if (beforeRun.autopilot?.status !== "running") return false;
+  if (reason) {
+    const tries = beforeRun.autopilot.tries[shotId] ?? { frame: 0, video: 0 };
+    beforeRun.autopilot = {
+      ...beforeRun.autopilot,
+      tries: { ...beforeRun.autopilot.tries, [shotId]: { ...tries, [kind]: tries[kind] + 1 } },
+    };
+    saveShortVideo(beforeRun);
+  }
+  const started = await runJobAction(videoId, shotId, kind, seconds, reason, false, quote.result.costUsd);
+  if (started.error) {
+    await pauseAutopilot(videoId, started.error);
+    return false;
+  }
+  return true;
+}
+
+async function autopilotTick(videoId: string): Promise<void> {
+  if (autopilotTicking.has(videoId)) {
+    autopilotDirty.add(videoId);
+    return;
+  }
+  autopilotTicking.add(videoId);
+  try {
+    for (let rerun = 0; rerun < 2; rerun++) {
+      autopilotDirty.delete(videoId);
+      try {
+        for (let count = 0; count < 100; count++) {
+          const v = load(videoId);
+          const ap = v.autopilot;
+          if (!ap || ap.status !== "running") return;
+          const current = currentAutopilotShot(v);
+          const run = current ? runs.get(runKey(videoId, current.id)) : undefined;
+          if (run?.error) {
+            await pauseAutopilot(videoId, run.error);
+            return;
+          }
+          const jobs = listJobs(videoId).map(toJobView);
+          const step = nextAutoStep({ ...v, hasCurrentExport: hasCurrentAutopilotExport(v) }, jobs, ap);
+          if (step.do === "wait") return;
+          if (step.do === "pause") {
+            await pauseAutopilot(videoId, step.why);
+            return;
+          }
+          if (step.do === "confirm") {
+            const result = await shotStageAction(videoId, step.shotId, "confirm_comp");
+            if (result.error) {
+              await pauseAutopilot(videoId, result.error);
+              return;
+            }
+            continue;
+          }
+          if (step.do === "frame" || step.do === "video") {
+            await startAutopilotJob(videoId, step.shotId, step.do, step.reason);
+            return;
+          }
+          if (step.do === "frame_ok" || step.do === "accept") {
+            const action = step.do === "frame_ok"
+              ? step.force ? "frame_ok_force" : "frame_ok"
+              : step.force ? "accept_force" : "accept";
+            const result = await shotStageAction(videoId, step.shotId, action, step.note);
+            if (result.error) {
+              await pauseAutopilot(videoId, result.error);
+              return;
+            }
+            saveAutopilotNote(videoId, step.note);
+            continue;
+          }
+          if (step.do === "music") {
+            const quote = await quoteMusicAction(videoId);
+            if (quote.error || !quote.result) {
+              await pauseAutopilot(videoId, quote.error ?? "算不出配乐价格");
+              return;
+            }
+            const latest = load(videoId);
+            const cost = quote.result.usd;
+            const spentIfDone = Math.max(0, autopilotSpent(latest, jobs) - ap.startSpent) + cost;
+            if (spentIfDone > ap.capUsd + 1e-9) {
+              await pauseAutopilot(
+                videoId,
+                `再做要 $${spentIfDone.toFixed(2)}，会超过你批的上限 $${ap.capUsd.toFixed(2)}：要继续请点「继续」重新批`,
+              );
+              return;
+            }
+            const result = await makeMusicAction(videoId, cost);
+            if (result.error) {
+              await pauseAutopilot(videoId, result.error);
+              return;
+            }
+            continue;
+          }
+          if (step.do === "export") {
+            const result = await renderShortAction(videoId);
+            if (result.error) {
+              await pauseAutopilot(videoId, result.error);
+              return;
+            }
+            continue;
+          }
+          if (step.do === "done") {
+            const latest = load(videoId);
+            if (latest.autopilot?.status === "running") {
+              latest.autopilot = { ...latest.autopilot, status: "done" };
+              delete latest.autopilot.why;
+              saveShortVideo(latest);
+              refresh(latest);
+            }
+            return;
+          }
+        }
+        throw new Error("自动步骤太多，已暂停，请联系管理员");
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e);
+        console.error("[autopilot]", videoId, why);
+        await pauseAutopilot(videoId, why).catch((pauseError) => console.error("[autopilot] pause", pauseError));
+        return;
+      }
+      if (!autopilotDirty.has(videoId)) break;
+    }
+  } finally {
+    autopilotTicking.delete(videoId);
+    if (autopilotDirty.delete(videoId)) void autopilotTick(videoId);
   }
 }
 

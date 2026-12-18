@@ -452,7 +452,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
 }
 
 /** 短视频成片：按时间截的帧 + 真实产品照，查产品有没有变形、零件消失，人有没有变脸 */
-export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; shotText?: string }): Promise<VisionReview & { slow?: number }> {
+export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; physics?: string; shotText?: string }): Promise<VisionReview & { slow?: number }> {
   const name = o.productName || "product";
   const prompt = (o.productAbsent
     ? [
@@ -472,6 +472,7 @@ export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]
         "5. If the product moves, it only moves forward: front wheel first, in the direction its front end points. Judge it against the ground and background (when the camera follows it, the background slides the opposite way). Report it if it rolls backward (rear wheels leading) or slides sideways.",
         "6. The product stays in view: report it if a hand, arm or person covers most of the product for 1 second or longer (for example the filming person's hand moving in front of it), or if the product leaves the frame.",
         "7. The person filming stands in one place: report it if the camera clearly moves closer or zooms in (the product or the people become clearly bigger, about 1.3 times or more, and the room around them leaves the frame) or moves far away.",
+        `8. The product obeys its physics (${o.physics || "no kickstand, cannot stand by itself"}): in every frame it is ridden, held by a hand that visibly grips it, pushed, leaning on a support it visibly touches, or lying on the ground. Report the time if it stands upright with nobody touching it.`,
       ]
   ).concat(
     'Speed (never an issue, only fill "slow"): the frames are 0.5 s apart. From how far people walk, how fast hands, heads and the product move between frames, judge whether the clip plays slower than real life (a small child takes about 2 steps per second; turning the head takes about 0.3 s). "slow" = how many times slower than real life it looks: 1 = real-time speed, 1.2 = a little slow, 1.5 = clear slow motion.',

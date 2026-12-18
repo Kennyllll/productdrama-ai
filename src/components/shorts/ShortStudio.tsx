@@ -28,6 +28,9 @@ import {
   issueScopeAction,
   issueStatusAction,
   quoteJobAction,
+  quoteAutopilotAction,
+  startAutopilotAction,
+  pauseAutopilotAction,
   renderShortAction,
   makeMusicAction,
   quoteMusicAction,
@@ -146,6 +149,13 @@ interface Pending {
   fix?: "bar";
 }
 
+interface AutopilotQuoteView {
+  items: { label: string; usd: number }[];
+  total: number;
+  cap: number;
+  blockers: string[];
+}
+
 export function ShortStudio({
   initial,
   templates,
@@ -194,6 +204,8 @@ export function ShortStudio({
   const [busy, start] = useTransition();
   useLeaveGuard(dirty);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [autopilotQuote, setAutopilotQuote] = useState<AutopilotQuoteView | null>(null);
+  const [autopilotQuoteBusy, setAutopilotQuoteBusy] = useState(false);
   const [finalAt, setFinalAt] = useState(initialFinalAt);
   const [rw, setRw] = useState<{ shotId: string; text: string } | null>(null);
   const [rechecking, setRechecking] = useState<string | null>(null);
@@ -206,6 +218,39 @@ export function ShortStudio({
     motionOnly?: boolean;
   } | null>(null);
   const v = st.video;
+  const openAutopilotQuote = async () => {
+    setAutopilotQuoteBusy(true);
+    try {
+      const r = await quoteAutopilotAction(v.id);
+      if (r.error || !r.result) {
+        setMsg({ tone: "err", text: r.error ?? "暂时不能报价，请稍后再试" });
+        return;
+      }
+      setMsg(null);
+      setAutopilotQuote(r.result);
+    } catch (e) {
+      setMsg({ tone: "err", text: e instanceof Error ? e.message : "暂时不能报价，请稍后再试" });
+    } finally {
+      setAutopilotQuoteBusy(false);
+    }
+  };
+  const approveAutopilot = async () => {
+    if (!autopilotQuote) return;
+    setAutopilotQuoteBusy(true);
+    try {
+      const r = await startAutopilotAction(v.id, autopilotQuote.total);
+      apply(r, "整条自动制作已开始");
+      if (r.error?.includes("价格变了")) {
+        await openAutopilotQuote();
+        return;
+      }
+      if (!r.error) setAutopilotQuote(null);
+    } catch (e) {
+      setMsg({ tone: "err", text: e instanceof Error ? e.message : "暂时没能开始制作，请再试一次" });
+    } finally {
+      setAutopilotQuoteBusy(false);
+    }
+  };
   const [focus, setFocusState] = useState<string | null>(initialShot);
   const setFocus = (id: string | null) => {
     setFocusState(id);
@@ -396,7 +441,7 @@ export function ShortStudio({
   // 一键摆好 / 换节日、家庭、拿手机的人以后构图被清掉：逐镜打开 3D 页自动摆、修、存，存完自动回到这里。
   // 用户留在视频页，右下角小窗里跑 3D 页（看得见进度）。小窗不能藏起来：透明 / 屏幕外的 iframe 会被浏览器暂停渲染，存不上
   const [autoFrame, setAutoFrame] = useState<string | null>(null);
-  const startAuto = (ids: string[], all: ShortShot[], confirm: boolean, retried = false) => {
+  const startAuto = (ids: string[], all: ShortShot[], confirm: boolean, retried = false, autopilot = false) => {
     if (!ids.length) return;
     const run: AutoRun = {
       videoId: v.id,
@@ -406,6 +451,7 @@ export function ShortStudio({
       probs: {},
       confirm,
       retried,
+      ...(autopilot ? { autopilot: true } : {}),
       back: window.location.pathname,
       at: Date.now(),
     };
@@ -506,7 +552,7 @@ export function ShortStudio({
       apply(r);
       if (!r.error) startAuto([id], shots, true);
     });
-  const autoAll = async () => {
+  const autoAll = async (forAutopilot = false) => {
     let list = shots.filter(needsComp);
     if (gaps.length) {
       const redo = await askConfirm(`${gaps.map((g) => `#${g.i + 1}`).join("、")} 的 3D 和分镜对不上，要按分镜重新摆（会换掉之前摆的 3D）。继续？`);
@@ -516,7 +562,16 @@ export function ShortStudio({
     for (const h of hands) await setShotOperatorAction(v.id, h.x.id, opNoHand(h.x.operator));
     // 拿回最新分镜：不然页面里旧的拍摄者设置再被保存一次，会把刚存好的构图清掉
     if (hands.length) merge(await studioStateAction(v.id));
-    startAuto(list.map((x) => x.id), shots, true);
+    if (!list.length) {
+      if (forAutopilot) setAutoRes({ ok: false, text: "还有 3D 构图没摆好，先处理后再开始整条制作。" });
+      return;
+    }
+    startAuto(list.map((x) => x.id), shots, true, false, forAutopilot);
+  };
+  const startAutopilot = async () => {
+    setAutoRes(null);
+    if (shots.some(needsComp)) await autoAll(true);
+    else await openAutopilotQuote();
   };
   const bgCapture = (u: string) => {
     const id = new URL(u, window.location.origin).searchParams.get("shot");
@@ -534,7 +589,7 @@ export function ShortStudio({
     const noAngle = new Set(await angleGapsAction(v.id));
     // 同角度产品图没存上：不用用户再点，自动重跑这几镜一次
     const redo = run.ids.filter((id) => saved.has(id) && noAngle.has(id) && !(run.probs[id] ?? []).length);
-    if (redo.length && !run.retried) return startAuto(redo, fresh?.video.shots ?? shots, run.confirm, true);
+    if (redo.length && !run.retried) return startAuto(redo, fresh?.video.shots ?? shots, run.confirm, true, run.autopilot);
     // 参考图补齐了：之前「参考图文件不存在」的失败提示一并清掉
     for (const id of run.ids)
       if (saved.has(id) && !noAngle.has(id) && /参考图/.test(running[id]?.error ?? "")) await clearRunErrorAction(v.id, id).then(merge);
@@ -562,8 +617,9 @@ export function ShortStudio({
     const n = run.ids.filter((id) => saved.has(id)).length;
     setAutoRes({
       ok: !bad.length,
-      text: `平台已自动摆好并保存 ${n}/${run.ids.length} 镜${ok.length ? `，已确认构图：${ok.join(" ")}` : ""}${bad.length ? `。要你看一眼：${bad.join("；")}` : run.confirm ? "。其他镜轮到时点「① 确认构图」" : "。下一步：逐镜看一眼，点「① 确认构图」"}`,
+      text: `平台已自动摆好并保存 ${n}/${run.ids.length} 镜${ok.length ? `，已确认构图：${ok.join(" ")}` : ""}${bad.length ? `。要你看一眼：${bad.join("；")}` : run.autopilot ? "。3D 构图已准备好，接下来确认整条费用" : run.confirm ? "。其他镜轮到时点「① 确认构图」" : "。下一步：逐镜看一眼，点「① 确认构图」"}`,
     });
+    if (run.autopilot && !bad.length) await openAutopilotQuote();
   };
   useEffect(() => {
     if (!autoFrame) return;
@@ -595,7 +651,7 @@ export function ShortStudio({
     void finishAll(run);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const pollOn = Object.values(running).some((r) => !r.error);
+  const pollOn = Object.values(running).some((r) => !r.error) || v.autopilot?.status === "running";
   // 只在有任务时轮询；每次只取几百字节的「变了没」，变了才取完整状态（见 useRunPoll）
   const typical = useRunPoll(v.id, pollOn, () => void studioStateAction(v.id).then(merge));
   useEffect(() => {
@@ -1012,7 +1068,7 @@ export function ShortStudio({
         </div>
       </header>
 
-      {focus ? null : (() => {
+      {focus && !v.autopilot ? null : (() => {
         const DO: Record<string, string> = {
           draft: "确认构图（可以先去 3D 页摆好）",
           comp_ok: "出首帧",
@@ -1020,7 +1076,12 @@ export function ShortStudio({
           frame_ok: "出视频",
           video_ready: "看视频，合格就点采用"
         };
-        const todo = [...shots.filter((s) => !s.hook), ...shots.filter((s) => s.hook)].find((s) => s.stage !== "accepted");
+        const auto = v.autopilot;
+        const allAccepted = shots.every((s) => s.endCard || s.stage === "accepted");
+        const ordered = [...shots.filter((s) => !s.hook), ...shots.filter((s) => s.hook)];
+        const unfinished = ordered.filter((s) => !s.endCard && s.stage !== "accepted");
+        const activeId = unfinished[0]?.id;
+        const todo = ordered.find((s) => !s.endCard && s.stage !== "accepted");
         const [text, go]: [string, string | null] = !shots.length
           ? !v.concepts.length
             ? aiReady
@@ -1032,13 +1093,53 @@ export function ShortStudio({
           : todo
             ? [`${todo.hook ? "开头" : `#${shots.indexOf(todo) + 1}`}「${todo.beat}」：${DO[todo.stage] ?? ""}${!todo.hook && shots.some((s) => s.hook && s.stage !== "accepted") ? "（先做正文，开头最后做）" : ""}`, todo.id]
             : ["镜头都采用了：到最下面「预览与导出」出成片", null];
+        const autoStatus = (s: ShortShot) => {
+          if (s.endCard || s.stage === "accepted") return "做好了 ✓";
+          if (s.id !== activeId) return "等前面";
+          const run = running[s.id];
+          if (run && !run.error) return run.kind === "frame" ? "出图中" : "出视频中";
+          if (s.stage === "draft") return needsComp(s) ? "摆 3D" : "等前面";
+          if (s.stage === "comp_ok") return "出图中";
+          if (s.stage === "frame_ready") return "检查图";
+          if (s.stage === "frame_ok") return "出视频中";
+          if (s.stage === "video_ready") return "检查视频";
+          return "等前面";
+        };
         return (
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3">
             <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-semibold text-black">下一步</span>
             <span className="text-sm text-amber-50">{text}</span>
-            {shots.some(needsComp) ? (
-              <button className={`${primary} ml-auto`} disabled={busy || !!autoFrame} onClick={autoAll}>
-                一键摆好全部镜头（免费）
+            {!shots.length ? null : auto?.status === "running" ? (
+              <div className="basis-full rounded-lg border border-white/10 bg-black/20 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium text-amber-100">整条正在自动做</p>
+                  <p className="text-xs text-neutral-300">
+                    已花 {usd(Math.max(0, shotsSpend(st.jobs, shots.map((s) => s.id)) + (v.music?.usd ?? 0) + (v.voice?.usd ?? 0) - auto.startSpent))} / 上限 {usd(auto.capUsd)}
+                  </p>
+                  <button type="button" className={btn} disabled={busy} onClick={() => act(() => pauseAutopilotAction(v.id), "已暂停")}>暂停</button>
+                </div>
+                <ul className="mt-2 grid gap-1 text-xs text-neutral-300 sm:grid-cols-2 lg:grid-cols-3">
+                  {ordered.map((s) => (
+                    <li key={s.id}>{s.hook ? "开头" : `#${shots.indexOf(s) + 1}`}「{s.beat}」：{autoStatus(s)}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : auto?.status === "paused" ? (
+              <>
+                <p className="basis-full text-sm text-amber-100">自动制作已暂停：{auto.why || "需要你看一眼"}</p>
+                <button type="button" className={primary} disabled={busy || autopilotQuoteBusy} onClick={() => void openAutopilotQuote()}>
+                  {autopilotQuoteBusy ? "正在重新报价…" : "继续"}
+                </button>
+              </>
+            ) : auto?.status === "done" && allAccepted ? (
+              <div className="basis-full rounded-lg border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm text-emerald-100">
+                <p className="font-semibold">做好了！</p>
+                {auto.notes.length ? <p className="mt-1">要你看一眼：{auto.notes.join("；")}</p> : <p className="mt-1">这次没有需要你看的问题。</p>}
+                <a className="mt-2 inline-block underline" href="#short-export">去预览和下载成片 →</a>
+              </div>
+            ) : shots.length && !allAccepted ? (
+              <button className={`${primary} ml-auto px-4 py-2`} disabled={busy || !!autoFrame || autopilotQuoteBusy} onClick={() => void startAutopilot()}>
+                {autoFrame ? "正在摆 3D…" : autopilotQuoteBusy ? "正在报价…" : "开始做：自动做完整条"}
               </button>
             ) : null}
             {go ? (
@@ -1048,7 +1149,7 @@ export function ShortStudio({
             ) : null}
             {gaps.length || hands.length || noAngle.length ? (
               <p className="basis-full text-xs text-amber-200">
-                平台查到：{[...gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`), ...hands.map((h) => `#${h.i + 1} ${h.why}`), ...noAngle.map((h) => `#${h.i + 1} 同角度产品图没存上`)].join("；")}。点「一键摆好全部镜头」会自动改好。
+                平台查到：{[...gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`), ...hands.map((h) => `#${h.i + 1} ${h.why}`), ...noAngle.map((h) => `#${h.i + 1} 同角度产品图没存上`)].join("；")}。点「开始做：自动做完整条」会先尝试自动改好。
               </p>
             ) : null}
             {autoRes ? (
@@ -1062,6 +1163,34 @@ export function ShortStudio({
           </div>
         );
       })()}
+      {autopilotQuote ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="autopilot-quote-title">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/15 bg-neutral-950 p-5 shadow-2xl">
+            <h2 id="autopilot-quote-title" className="text-lg font-semibold text-white">整条视频一次批准</h2>
+            <ul className="mt-4 space-y-2 text-sm text-neutral-200">
+              {autopilotQuote.items.map((item, i) => (
+                <li key={`${item.label}-${i}`} className="flex justify-between gap-4">
+                  <span>{item.label}</span><span>{usd(item.usd)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-4 text-base font-semibold text-white">大约 {usd(autopilotQuote.total)}</p>
+            <p className="mt-1 text-sm text-amber-200">最多 {usd(autopilotQuote.cap)}（有问题时会自动重出）</p>
+            {autopilotQuote.blockers.length ? (
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-rose-300">
+                {autopilotQuote.blockers.map((x, i) => <li key={`${x}-${i}`}>{x}</li>)}
+              </ul>
+            ) : null}
+            <p className="mt-4 text-xs text-neutral-400">摆 3D 时别关页面；之后可以关掉，平台在后台做完。</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" className={btn} onClick={() => setAutopilotQuote(null)}>取消</button>
+              <button type="button" className={primary} disabled={busy || autopilotQuoteBusy || !!autopilotQuote.blockers.length} onClick={() => void approveAutopilot()}>
+                批准，最多花 {usd(autopilotQuote.cap)}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {autoFrame ? (
         <div className="fixed bottom-4 left-4 z-40 rounded-full border border-sky-400/40 bg-neutral-950/95 shadow-xl">
           <p className="flex items-center gap-2 px-3 py-1.5 text-xs text-sky-100">
@@ -1346,6 +1475,13 @@ export function ShortStudio({
                   )
                     return;
                   const fc0 = s.frameCheck?.jobId === s.frameJobId ? s.frameCheck : undefined;
+                  if (a === "frame_ok_force" && fc0?.issues.some((x) => x.startsWith("别家商标："))) {
+                    const brand = fc0.issues.filter((x) => x.startsWith("别家商标："));
+                    const why = await askPrompt(`衣服或鞋上有别家商标，要重出首帧，不能直接通过。\n· ${brand.join("\n· ")}\n\n只有管理员确认是误报后才能放行，请写一句原因：`);
+                    if (!why?.trim()) return;
+                    act(() => shotStageAction(v.id, s.id, a, why.trim()));
+                    return;
+                  }
                   if (a === "frame_ok_force" && fc0?.product?.length) {
                     const why = await askPrompt(`产品和实物不一致（规则 #1）：\n· ${fc0.product.join("\n· ")}\n\n只有确认是误报（例如零件被人挡住）才能放行，需要管理员。写一句放行原因：`);
                     if (!why?.trim()) return;
@@ -1591,7 +1727,7 @@ export function ShortStudio({
                 <div className="mb-2 flex items-center gap-2 rounded bg-sky-500/10 px-2 py-1 text-xs text-sky-200">
                   <span>{next}</span>
                   {!runBusy && !wait && !dirty && needsComp(s) ? (
-                    <button className={`${primary} ml-auto`} disabled={busy || !!autoFrame} onClick={autoAll}>
+                    <button className={`${primary} ml-auto`} disabled={busy || !!autoFrame} onClick={() => void autoAll()}>
                       自动摆好（免费）
                     </button>
                   ) : null}
@@ -2091,6 +2227,7 @@ export function ShortStudio({
                       {(() => {
                         const fc = s.frameCheck?.jobId === s.frameJobId ? s.frameCheck : undefined;
                         const bad = !!fc && !fc.pass && !fc.failed;
+                        const brandIssues = fc?.issues.filter((x) => x.startsWith("别家商标：")) ?? [];
                         // 没做自动检查（没填 Gemini Key / 检查出错）：要用户自己对照产品照看过再通过
                         const unchecked = !fc || !!fc.failed;
                         const recheck = async () => {
@@ -2101,7 +2238,7 @@ export function ShortStudio({
                         };
                         return (
                           <>
-                            {bad && !fc?.product?.length ? null : gate(bad ? "frame_ok_force" : "frame_ok", bad ? (fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "首帧通过", s.stage === "frame_ready")}
+                            {bad && !fc?.product?.length && !brandIssues.length ? null : gate(bad ? "frame_ok_force" : "frame_ok", bad ? (brandIssues.length ? "管理员：确认商标误报，再放行" : fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "首帧通过", s.stage === "frame_ready")}
                             {fc && (s.stage === "frame_ready" || s.stage === "frame_ok") ? (
                               fc.pass || (s.stage === "frame_ok" && !fc.failed) ? (
                                 <>
@@ -2156,7 +2293,17 @@ export function ShortStudio({
                                       </div>
                                     );
                                   })() : null}
-                                  {!fc.failed && !fc.product?.length && s.stage === "frame_ready" ? (() => {
+                                  {brandIssues.length ? (
+                                    <div className="mt-1 space-y-1">
+                                      <p className="font-semibold text-rose-100">衣服或鞋上有别家商标，要重出首帧，不能直接通过</p>
+                                      {s.stage === "frame_ready" ? (
+                                        <button type="button" className={primary} disabled={busy || runBusy} onClick={() => open("frame", brandIssues.join("；").slice(0, 300))}>
+                                          重出首帧（先看价格）
+                                        </button>
+                                      ) : null}
+                                    </div>
+                                  ) : null}
+                                  {!fc.failed && !fc.product?.length && !brandIssues.length && s.stage === "frame_ready" ? (() => {
                                     const plan = frameFixPlan(fc);
                                     return (
                                       <div className="mt-1 space-y-1">
@@ -2516,7 +2663,7 @@ export function ShortStudio({
       </section>
 
       {(
-      <section className="rounded-xl border border-white/10 bg-neutral-900/70 p-4">
+      <section id="short-export" className="rounded-xl border border-white/10 bg-neutral-900/70 p-4">
         <h2 className="mb-2 text-sm font-semibold text-amber-300/90">
           导出成片
         </h2>

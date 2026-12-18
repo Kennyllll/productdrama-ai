@@ -13,6 +13,8 @@ export interface AutoRun {
   confirm: boolean;
   /** 同角度产品图没存上时已经自动重跑过一次 */
   retried?: boolean;
+  /** 摆好构图后接着打开整条报价 */
+  autopilot?: boolean;
   back: string;
   at: number;
 }

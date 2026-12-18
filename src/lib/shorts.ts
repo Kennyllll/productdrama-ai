@@ -300,6 +300,8 @@ export interface ShortVideoData {
   exportSound?: boolean;
   /** AI 配乐（ElevenLabs 纯音乐），文件在视频目录里 */
   music?: { file: string; prompt: string; seconds: number; usd: number; at: string };
+  /** 整条一次批准的自动制作进度 */
+  autopilot?: import("@/lib/autopilot").Autopilot;
   /** 导出成片带不带配乐；有配乐时默认带 */
   musicOn?: boolean;
   /** 广告人声：每段一句英文旁白（AI 写、可改），配好的每句一个 mp3（file），seconds = 这句多长 */
