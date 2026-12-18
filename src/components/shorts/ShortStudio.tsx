@@ -581,6 +581,8 @@ export function ShortStudio({
   const finishAll = async (run: AutoRun) => {
     const ok: string[] = [];
     const bad: string[] = [];
+    const badIds = new Set<string>();
+    const warn: string[] = [];
     // 以数据库为准：真的存上构图才算摆好
     const fresh = await studioStateAction(v.id);
     merge(fresh);
@@ -589,7 +591,12 @@ export function ShortStudio({
     const noAngle = new Set(await angleGapsAction(v.id));
     // 同角度产品图没存上：不用用户再点，自动重跑这几镜一次
     const redo = run.ids.filter((id) => saved.has(id) && noAngle.has(id) && !(run.probs[id] ?? []).length);
-    if (redo.length && !run.retried) return startAuto(redo, fresh?.video.shots ?? shots, run.confirm, true, run.autopilot);
+    if (run.autopilot) {
+      const retry = [...new Set(run.ids.filter((id) => !saved.has(id) || redo.includes(id)))];
+      if (retry.length && !run.retried) return startAuto(retry, fresh?.video.shots ?? shots, run.confirm, true, true);
+    } else if (redo.length && !run.retried) {
+      return startAuto(redo, fresh?.video.shots ?? shots, run.confirm, true, run.autopilot);
+    }
     // 参考图补齐了：之前「参考图文件不存在」的失败提示一并清掉
     for (const id of run.ids)
       if (saved.has(id) && !noAngle.has(id) && /参考图/.test(running[id]?.error ?? "")) await clearRunErrorAction(v.id, id).then(merge);
@@ -598,6 +605,7 @@ export function ShortStudio({
       const p = run.probs[id] ?? [];
       if (!saved.has(id) && !p.length) p.push("3D 构图没存上");
       if (p.length) {
+        badIds.add(id);
         bad.push(`${run.labels[id]}：${p.join("、")}`);
         continue;
       }
@@ -606,20 +614,42 @@ export function ShortStudio({
       const sh = (fresh?.video.shots ?? shots).find((x) => x.id === id);
       const why = sh ? shotChecks(sh, basisOf(sh, null)) : [];
       if (why.length) {
-        bad.push(`${run.labels[id]}：AI 审核 ${why.length} 处没过（${why[0]}），没自动确认`);
+        if (run.autopilot) warn.push(`${run.labels[id]}：${why[0]}`);
+        else {
+          badIds.add(id);
+          bad.push(`${run.labels[id]}：AI 审核 ${why.length} 处没过（${why[0]}），没自动确认`);
+        }
         continue;
       }
       const r = await shotStageAction(v.id, id, "confirm_comp");
       if (!r.error) ok.push(run.labels[id]);
-      else if (!r.error.startsWith("按顺序做")) bad.push(`${run.labels[id]}：${r.error}`);
+      else if (!r.error.startsWith("按顺序做")) {
+        badIds.add(id);
+        bad.push(`${run.labels[id]}：${r.error}`);
+      }
     }
     if (ok.length) void studioStateAction(v.id).then(merge);
-    const n = run.ids.filter((id) => saved.has(id)).length;
+    const n = run.ids.filter((id) => saved.has(id) && !badIds.has(id)).length;
+    if (run.autopilot && bad.length) {
+      const labels = bad.map((b) => b.slice(0, b.indexOf("：")));
+      setAutoRes({
+        ok: false,
+        text: `${labels.join("、")} 的 3D 没摆好（电脑慢，保存超时或没存上）。再点一次「开始做：自动做完整条」重试。`,
+      });
+      return;
+    }
+    if (run.autopilot) {
+      setAutoRes({
+        ok: true,
+        text: `3D 都摆好了，接下来确认整条费用${warn.length ? `。提醒：${warn.join("；")}（不影响开始，平台按 3D 画面做）` : ""}`,
+      });
+      await openAutopilotQuote();
+      return;
+    }
     setAutoRes({
       ok: !bad.length,
-      text: `平台已自动摆好并保存 ${n}/${run.ids.length} 镜${ok.length ? `，已确认构图：${ok.join(" ")}` : ""}${bad.length ? `。要你看一眼：${bad.join("；")}` : run.autopilot ? "。3D 构图已准备好，接下来确认整条费用" : run.confirm ? "。其他镜轮到时点「① 确认构图」" : "。下一步：逐镜看一眼，点「① 确认构图」"}`,
+      text: `平台已自动摆好并保存 ${n}/${run.ids.length} 镜${ok.length ? `，已确认构图：${ok.join(" ")}` : ""}${bad.length ? `。要你看一眼：${bad.join("；")}` : run.confirm ? "。其他镜轮到时点「① 确认构图」" : "。下一步：逐镜看一眼，点「① 确认构图」"}`,
     });
-    if (run.autopilot && !bad.length) await openAutopilotQuote();
   };
   useEffect(() => {
     if (!autoFrame) return;
@@ -633,7 +663,7 @@ export function ShortStudio({
       if (e.origin === window.location.origin && (e.data as { type?: string } | null)?.type === "pd-auto-done") done();
     };
     window.addEventListener("message", on);
-    const t = setTimeout(done, (readAutoRun(v.id)?.ids.length ?? 1) * 400_000);
+    const t = setTimeout(done, (readAutoRun(v.id)?.ids.length ?? 1) * 500_000);
     return () => {
       window.removeEventListener("message", on);
       clearTimeout(t);

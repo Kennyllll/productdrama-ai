@@ -99,7 +99,7 @@ export function ShortSet({
   const [camLive, setCamLive] = useState<Pick<SetLayout, "camPos" | "lookAt" | "lens"> | null>(null);
   const [brainCam, setBrainCam] = useState<(Pick<SetLayout, "camPos" | "lookAt" | "lens"> & { n: number }) | null>(null);
   const [cap, setCap] = useState(0);
-  // 一键摆好：顶部写进度；3D 加载慢（外网、电脑慢）时别中途跳走打断保存：开始保存前最多等 4 分钟，开始保存后再等 2.5 分钟
+  // 一键摆好：顶部写进度；3D 加载慢（外网、电脑慢）时别中途跳走打断保存：开始保存前最多等 4 分钟，开始保存后再等 4 分钟
   const [autoTip, setAutoTip] = useState<string | null>(null);
   useEffect(() => {
     const run = autoCapture ? readAutoRun(videoId) : null;
@@ -108,7 +108,7 @@ export function ShortSet({
     let t = setTimeout(() => autoNext(videoId, run.cur, "4 分钟内 3D 没加载好"), 240_000);
     const saving = () => {
       clearTimeout(t);
-      t = setTimeout(() => autoNext(videoId, run.cur, "保存超过 2.5 分钟没回来"), 150_000);
+      t = setTimeout(() => autoNext(videoId, run.cur, "保存超过 4 分钟没回来"), 240_000);
     };
     const failed = (e: Event) => autoNext(videoId, run.cur, String((e as CustomEvent).detail ?? "3D 没打开"));
     window.addEventListener("pd-auto-saving", saving);
