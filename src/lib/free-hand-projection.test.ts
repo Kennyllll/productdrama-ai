@@ -28,7 +28,11 @@ function bounds(points: ScreenPoint[]) {
   };
 }
 
-test("拍摄者手在 18–50mm 的 9:16 画面中小而贴近底角", () => {
+function inFrame(points: ScreenPoint[]) {
+  return points.filter((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
+}
+
+test("拍摄者成人手在 18–50mm 的 9:16 画面中按底角裁切", () => {
   const aspect = 9 / 16;
   for (let lens = 18; lens <= 50; lens++) {
     const tanH = 18 / lens;
@@ -42,17 +46,22 @@ test("拍摄者手在 18–50mm 的 9:16 画面中小而贴近底角", () => {
         const hand = buildFreeHand(side, act, tanH, tanV);
         hand.updateMatrixWorld(true);
         const skin = hand.getObjectByName("skin");
-        const box = bounds(screenPoints(skin!, camera));
+        const visibleSkin = inFrame(screenPoints(skin!, camera));
+        const box = bounds(visibleSkin);
+        const palm = hand.getObjectByName("palm") as THREE.Mesh;
+        const palmScale = palm.getWorldScale(new THREE.Vector3());
+        assert.ok(palmScale.x * 2 >= 0.075 && palmScale.x * 2 <= 0.095, `${lens}mm ${act} palm world width is ${palmScale.x * 2}`);
+        assert.ok(box.x1 - box.x0 >= 0.05, `${lens}mm ${act} visible hand is too narrow: ${JSON.stringify(box)}`);
+        assert.ok(box.x1 - box.x0 <= 0.2, `${lens}mm ${act} visible hand is too wide: ${JSON.stringify(box)}`);
+        assert.ok(box.y1 - box.y0 <= 0.18, `${lens}mm ${act} visible hand is too tall: ${JSON.stringify(box)}`);
+        assert.ok(box.y0 >= 0.65, `${lens}mm ${act} visible hand is not in the bottom 35%: ${JSON.stringify(box)}`);
+        assert.ok(side < 0 ? box.x1 <= 0.45 : box.x0 >= 0.55, `${lens}mm ${act} visible hand is not on its outer side: ${JSON.stringify(box)}`);
 
-        assert.ok(box.x0 >= 0 && box.x1 <= 1, `${lens}mm ${act} hand leaves the frame horizontally: ${JSON.stringify(box)}`);
-        assert.ok(box.y0 >= 0 && box.y1 <= 1, `${lens}mm ${act} hand leaves the frame vertically: ${JSON.stringify(box)}`);
-        assert.ok(box.x1 - box.x0 <= 0.18, `${lens}mm ${act} hand is too wide: ${JSON.stringify(box)}`);
-        assert.ok(box.y1 - box.y0 <= 0.15, `${lens}mm ${act} hand is too tall: ${JSON.stringify(box)}`);
-        assert.ok(box.y0 >= 0.65, `${lens}mm ${act} hand is not entirely in the bottom 35%: ${JSON.stringify(box)}`);
-        assert.ok(side < 0 ? box.x1 <= 0.45 : box.x0 >= 0.55, `${lens}mm ${act} hand is not on its outer side: ${JSON.stringify(box)}`);
+        const fingers = hand.getObjectByName("fingers");
+        assert.ok(inFrame(screenPoints(fingers!, camera)).length, `${lens}mm ${act} has no visible fingers`);
 
         const sleeve = hand.getObjectByName("sleeve");
-        const sleevePoints = screenPoints(sleeve!, camera).filter((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
+        const sleevePoints = inFrame(screenPoints(sleeve!, camera));
         assert.ok(sleevePoints.length, `${lens}mm ${act} hand should show a little cuff`);
         const cuff = bounds(sleevePoints);
         assert.ok(cuff.y1 - cuff.y0 <= 0.1, `${lens}mm ${act} sleeve shows too much: ${JSON.stringify(cuff)}`);

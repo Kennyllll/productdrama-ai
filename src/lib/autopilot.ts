@@ -100,12 +100,10 @@ export function nextAutoStep(v: AutoVideo, jobs: GenJob[], ap: Autopilot): AutoS
       const reason = productMismatch ? `${RULE1_REDO}：${reasonText(issues)}` : `${BRAND_REDO}：${reasonText(issues)}`;
       return { do: "frame", shotId: shot.id, reason };
     }
-    const handIssues = issues.filter((x) => x.startsWith(`${HAND_REDO}：`));
-    if (handIssues.length) {
+    if (issues.some((x) => x.startsWith(`${HAND_REDO}：`))) {
       if (tries.frame >= 2)
         return { do: "frame_ok", shotId: shot.id, force: true, note: "自动通过：拍摄者的手重出 2 次还不自然" };
-      const handText = reasonText(handIssues.map((x) => x.slice(`${HAND_REDO}：`.length).trim()));
-      return { do: "frame", shotId: shot.id, reason: `${HAND_REDO}：${handText}` };
+      return { do: "frame", shotId: shot.id, reason: `${HAND_REDO}：${reasonText(issues)}` };
     }
     if (issues.length) {
       if (tries.frame < 1) return { do: "frame", shotId: shot.id, reason: reasonText(issues) };

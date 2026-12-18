@@ -312,44 +312,54 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
   const sleeve = mat([0.55, 0.55, 0.6], 1, 0.85);
   const z = 0.55;
   const P = (nx: number, ny: number, dz = 0) => new THREE.Vector3(nx * tanH * (z + dz), ny * tanV * (z + dz), -(z + dz));
-  const tip = act === "wave" ? P(side * 0.68, -0.78) : act === "reach" ? P(side * 0.65, -0.8) : P(side * 0.66, -0.79);
-  const wrist = P(side * 0.82, -0.94);
+  const crop = 1 / tanH - 1;
+  const wristX = 0.74 + 0.3 * crop + 0.05 * crop * (1 - crop);
+  const wristY = -(0.93 + 0.13 * crop);
+  const tip = act === "wave" ? P(side * (wristX - 0.36), wristY + 0.34) : act === "reach" ? P(side * (wristX - 0.45), wristY + 0.42) : P(side * (wristX - 0.42), wristY + 0.36);
+  const wrist = P(side * wristX, wristY);
   const sleeveGroup = new THREE.Group();
   sleeveGroup.name = "sleeve";
   g.add(sleeveGroup);
-  tube(sleeveGroup, sleeve, P(side * 1.22, -1.28), wrist, 0.022, 0.02, false);
+  tube(sleeveGroup, sleeve, P(side * 0.96, -0.98), wrist, 0.022, 0.02, false);
 
   const skinGroup = new THREE.Group();
   skinGroup.name = "skin";
   g.add(skinGroup);
   const dir = tip.clone().sub(wrist).normalize();
-  const across = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize();
-  const palmC = wrist.clone().addScaledVector(dir, 0.018);
+  const across = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize().multiplyScalar(side);
+  const palmC = wrist.clone().addScaledVector(dir, 0.05);
   const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), skin);
-  palm.scale.set(0.016, 0.022, 0.008);
+  palm.name = "palm";
+  palm.scale.set(0.0425, 0.05, 0.015);
   palm.position.copy(palmC);
   palm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   skinGroup.add(palm);
 
-  const digit = (base: THREE.Vector3, joint: THREE.Vector3, end: THREE.Vector3, radius: number) => {
-    tube(skinGroup, skin, base, joint, radius, radius * 0.82, false);
-    ball(skinGroup, skin, joint.x, joint.y, joint.z, radius * 0.85);
-    tube(skinGroup, skin, joint, end, radius * 0.82, radius * 0.58, false);
-    ball(skinGroup, skin, end.x, end.y, end.z, radius * 0.6);
+  const fingers = new THREE.Group();
+  fingers.name = "fingers";
+  skinGroup.add(fingers);
+  const thumb = new THREE.Group();
+  thumb.name = "thumb";
+  skinGroup.add(thumb);
+  const digit = (root: THREE.Group, base: THREE.Vector3, proximal: number, distal: number, curl: number, spread: number, radius: number) => {
+    const joint = base.clone().addScaledVector(dir, proximal);
+    const distalDir = dir.clone().multiplyScalar(Math.cos(curl)).addScaledVector(across, spread * Math.sin(curl)).normalize();
+    const end = joint.clone().addScaledVector(distalDir, distal);
+    tube(root, skin, base, joint, radius, radius * 0.84, false);
+    ball(root, skin, joint.x, joint.y, joint.z, radius * 0.9);
+    tube(root, skin, joint, end, radius * 0.84, radius * 0.62, false);
+    ball(root, skin, end.x, end.y, end.z, radius * 0.64);
   };
-  const top = palmC.clone().addScaledVector(dir, 0.022);
+  const top = palmC.clone().addScaledVector(dir, 0.05);
   const fingerOffsets = [-1.5, -0.5, 0.5, 1.5];
+  const lengths = [0.068, 0.074, 0.078, 0.08];
   for (const [i, offset] of fingerOffsets.entries()) {
-    const base = top.clone().addScaledVector(across, offset * 0.006);
-    const length = act === "point" && i === 3 ? 0.023 : act === "point" ? 0.011 : [0.016, 0.019, 0.018, 0.015][i];
-    const joint = base.clone().addScaledVector(dir, length * 0.68).addScaledVector(across, offset * 0.0015);
-    const end = joint.clone().addScaledVector(dir, act === "point" && i !== 3 ? -0.003 : length * 0.34).addScaledVector(across, offset * 0.0015);
-    digit(base, joint, end, 0.0045);
+    const base = top.clone().addScaledVector(across, offset * 0.022);
+    const curl = act === "point" && i !== 3 ? (125 * Math.PI) / 180 : (act === "point" ? 8 : 28 + i * 2) * (Math.PI / 180);
+    digit(fingers, base, lengths[i] * 0.55, lengths[i] * 0.45, curl, i % 2 ? -1 : 1, 0.007);
   }
 
-  const thumbBase = palmC.clone().addScaledVector(dir, -0.008).addScaledVector(across, 0.014);
-  const thumbJoint = thumbBase.clone().addScaledVector(dir, 0.009).addScaledVector(across, 0.009);
-  const thumbTip = thumbJoint.clone().addScaledVector(dir, 0.006).addScaledVector(across, 0.004);
-  digit(thumbBase, thumbJoint, thumbTip, 0.005);
+  const thumbBase = palmC.clone().addScaledVector(dir, -0.015).addScaledVector(across, 0.03);
+  digit(thumb, thumbBase, 0.035, 0.025, (act === "point" ? 55 : 32) * (Math.PI / 180), 1, 0.008);
   return g;
 }

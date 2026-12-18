@@ -91,18 +91,18 @@ test("retries an unnatural filming hand twice, then force-passes with the specif
   const s = frameCheck(shot("a", "frame_ready"), {
     jobId: "",
     pass: false,
-    issues: ["拍摄者的手：前景手过大"],
+    issues: ["拍摄者的手：前景手过大", "画面底部空地太多"],
     at: "",
   });
   assert.deepEqual(nextAutoStep(video([s]), [], ap()), {
     do: "frame",
     shotId: "a",
-    reason: `${HAND_REDO}：前景手过大`,
+    reason: `${HAND_REDO}：拍摄者的手：前景手过大；画面底部空地太多`,
   });
   assert.deepEqual(nextAutoStep(video([s]), [], ap({ a: { frame: 1, video: 0 } })), {
     do: "frame",
     shotId: "a",
-    reason: `${HAND_REDO}：前景手过大`,
+    reason: `${HAND_REDO}：拍摄者的手：前景手过大；画面底部空地太多`,
   });
   assert.deepEqual(nextAutoStep(video([s]), [], ap({ a: { frame: 2, video: 0 } })), {
     do: "frame_ok",
