@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shortConceptPrompt } from "@/lib/ai/short-prompts";
-import { BRAND_REDO, findTemplate } from "@/lib/shorts";
+import { BRAND_REDO, HAND_REDO, findTemplate } from "@/lib/shorts";
 import { defaultBudget, finalSeconds, hookBudget, quoteJob, shotCuts, waitingFor, type GenJob, type ShortShot, type ShortVideoData } from "./shorts";
 
 const shot = (id: string, p: Partial<ShortShot> = {}): ShortShot => ({
@@ -152,4 +152,32 @@ test("别家商标首帧重出不受默认次数上限拦截", () => {
   assert.equal(branded.needsOverLimit, false);
   const ordinary = quoteJob({ ...base, jobs, paramsHash: "new-normal", reason: "画面还是不对" });
   assert.ok(ordinary.blocked.some((b) => b.includes("默认上限")), ordinary.blocked.join("|"));
+});
+
+test("拍摄者手首帧重出不受默认次数上限拦截，但仍受视频预算限制", () => {
+  const at = Date.parse("2026-12-01T00:00:00Z");
+  const b1 = shot("b1", { stage: "comp_ok", compFile: `comp-b1-${at}.png` });
+  const jobs = [1, 2].map((n) => ({
+    ...job("b1", 0.04),
+    id: `frame-${n}`,
+    kind: "frame" as const,
+    createdAt: new Date(at + n * 60_000).toISOString(),
+  }));
+  const base = {
+    kind: "frame" as const,
+    shot: b1,
+    video: video([b1]),
+    jobs,
+    unitUsd: 0.04,
+    seconds: 0,
+    paramsHash: "new-hand",
+    reason: `${HAND_REDO}：前景手过大`,
+    overLimit: false,
+  };
+  const hand = quoteJob(base);
+  assert.equal(hand.attempt, 3);
+  assert.ok(!hand.blocked.some((b) => b.includes("默认上限")), hand.blocked.join("|"));
+  assert.equal(hand.needsOverLimit, false);
+  const overBudget = quoteJob({ ...base, video: { ...video([b1]), budgetUsd: 0.05 }, paramsHash: "over-budget" });
+  assert.ok(overBudget.blocked.some((b) => b.includes("超出本条视频预算")), overBudget.blocked.join("|"));
 });

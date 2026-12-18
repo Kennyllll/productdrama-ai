@@ -64,6 +64,11 @@ export function visionReady(): boolean {
   return !!getVisionKey() || !!getBrainKey();
 }
 
+export const FILMER_HAND_FRAME_CHECK =
+  'The allowed hand of the person filming is never an extra person. Report it as an issue starting with "拍摄者的手：" if it is wider than about one fifth of the frame, shows a long forearm or sleeve, looks sharp or CGI-clean, has the wrong number of fingers or unnaturally bent fingers, floats, or does not enter from the frame edge.';
+export const FILMER_HAND_VIDEO_CHECK =
+  'The allowed hand of the person filming is never an extra person. Report an issue starting with "拍摄者的手：" if it grows, moves toward the lens, deforms or changes finger count.';
+
 // K3 看图按 token 收费：包在 withVisionSpend 里的检查，花了多少记下来写进账本（Gemini 不回报价格，不记）
 const spend = new AsyncLocalStorage<{ usd: number }>();
 export async function withVisionSpend<T>(fn: () => Promise<T>): Promise<{ value: T; usd: number }> {
@@ -423,7 +428,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
         ]
       : []),
     o.holiday === "none" ? "5. No holiday decorations, Christmas trees or holiday outfits. Gifts, gift bows or wrapping only where the shot text above asks for them (e.g. a red bow tied on the product for a gift is correct)." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
-    `6. Must not appear: the person filming (body parts that the "person filming" line above allows at the frame edge, e.g. slipper toes or a hand, are correct and never an issue; a loose shoe or toy lying on the ground is a prop, not an extra person)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
+    `6. Must not appear: the person filming (body parts that the "person filming" line above allows at the frame edge, e.g. slipper toes or a hand, are allowed and are never an extra person; ${FILMER_HAND_FRAME_CHECK}; a loose shoe or toy lying on the ground is a prop, not an extra person)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     `8. Framing like a parent's phone video: empty ground or floor below the lowest wheel or foot takes at most about ${o.groundMax ?? 20}% of the frame height; the ${name} (with its rider, if any) is not tiny; an adult next to the product is not shown full-length standing while the ${name} is a small object at their feet.`,
     "9. Nobody looks straight into the lens.",
@@ -460,6 +465,7 @@ export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]
         `1. The ${name}, any tricycle, bike, stroller or ride-on toy must never appear in any frame.`,
         "2. It is the same person in every frame: face, hair and clothes do not change; nobody else appears.",
         "3. Human anatomy is correct (hands, fingers, limbs, faces); no garbled text or watermarks.",
+        `4. ${FILMER_HAND_VIDEO_CHECK}`,
       ]
     : [
         "You check a generated TikTok product clip, given frames sampled every 0.5 s and a reference photo of the real product. Only report real, clearly visible problems; no style opinions.",
@@ -473,10 +479,11 @@ export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]
         "6. The product stays in view: report it if a hand, arm or person covers most of the product for 1 second or longer (for example the filming person's hand moving in front of it), or if the product leaves the frame.",
         "7. The person filming stands in one place: report it if the camera clearly moves closer or zooms in (the product or the people become clearly bigger, about 1.3 times or more, and the room around them leaves the frame) or moves far away.",
         `8. The product obeys its physics (${o.physics || "no kickstand, cannot stand by itself"}): in every frame it is ridden, held by a hand that visibly grips it, pushed, leaning on a support it visibly touches, or lying on the ground. Report the time if it stands upright with nobody touching it.`,
+        `9. ${FILMER_HAND_VIDEO_CHECK}`,
       ]
   ).concat(
     'Speed (never an issue, only fill "slow"): the frames are 0.5 s apart. From how far people walk, how fast hands, heads and the product move between frames, judge whether the clip plays slower than real life (a small child takes about 2 steps per second; turning the head takes about 0.3 s). "slow" = how many times slower than real life it looks: 1 = real-time speed, 1.2 = a little slow, 1.5 = clear slow motion.',
-    'Return JSON only: {"pass": boolean, "issues": string[], "slow": number}. Each issue is ONE short sentence in Simplified Chinese that starts with the time, e.g. "第 2.5 秒起：右后轮不见了".',
+    'Return JSON only: {"pass": boolean, "issues": string[], "slow": number}. Each issue is ONE short sentence in Simplified Chinese that starts with the time, e.g. "第 2.5 秒起：右后轮不见了"; filming-hand issues start with "拍摄者的手：" and include the time, e.g. "拍摄者的手：第 2 秒起，手指数量变化".',
   ).join("\n");
   const parts: Part[] = [{ text: prompt }];
   if (o.productRef && !o.productAbsent) parts.push({ text: "Reference photo of the real product:" }, await jpegPart(o.productRef, 1024));

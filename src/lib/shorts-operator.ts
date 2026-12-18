@@ -12,9 +12,9 @@ export const OP_POSES: { id: OpPose; label: string; en: string; camH: number; lo
 
 export type HandAct = "point" | "wave" | "reach";
 export const HAND_ACTS: { id: HandAct; label: string; en: string }[] = [
-  { id: "point", label: "指向孩子", en: "pointing toward the kid" },
-  { id: "wave", label: "挥手", en: "waving" },
-  { id: "reach", label: "伸手去扶", en: "reaching out toward the kid" },
+  { id: "point", label: "指向孩子", en: "pointing toward the kid with a relaxed index finger, other fingers loosely curled" },
+  { id: "wave", label: "挥手", en: "giving a small, loose wave" },
+  { id: "reach", label: "伸手去扶", en: "reaching out low with an open, relaxed palm, as if ready to steady the kid" },
 ];
 export const actOf = (a: HandAct | null) => HAND_ACTS.find((x) => x.id === a) ?? null;
 
@@ -207,7 +207,7 @@ function opPromptOf(o: OpSpec, l: SetLayout | null | undefined, who: string | un
   if (frame && !o.custom && l && !o.shadow && !operatorView(o.pose, l).parts.length) {
     if (!o.hand) return "The person filming is behind the phone and not in the image: no body parts, no phone, no face.";
     const fh = freeHand(o);
-    return `Only the free ${fh.side} hand of the person filming${who ? ` (${who})` : ""} shows: it enters from the bottom-${fh.side} corner of the frame${o.act ? `, ${actOf(o.act)!.en}` : ""}, small and slightly out of focus, never covering the product or anyone's face. No other part of them, no phone and no face in the image.`;
+    return `Only the free ${fh.side} hand of the person filming${who ? ` (${who})` : ""} shows: it enters from the bottom-${fh.side} corner of the frame${o.act ? `, ${actOf(o.act)!.en}` : ""}. ${freeHandAppearance(who, false)} Never cover the product or anyone's face. No other part of them, no phone and no face in the image.`;
   }
   const bits: string[] = who ? [`The person holding the phone and filming is ${who}; only the parts described below can show.`] : [];
   if (o.custom) bits.push(`The person filming with the phone is partly visible: ${o.custom}.`);
@@ -223,9 +223,13 @@ function opPromptOf(o: OpSpec, l: SetLayout | null | undefined, who: string | un
   }
   if (o.hand) {
     const fh = freeHand(o);
-    bits.push(`Their free ${fh.side} hand (their ${fh.other} hand holds the phone) enters from the bottom-${fh.side} corner of the frame${o.act ? `, ${actOf(o.act)!.en}` : ""}, slightly out of focus, exactly where the 3D blocking shows it. The hand stays small at the edge of the frame for the whole clip: it never moves toward the lens, never grows, and never covers the product or anyone's face.`);
+    bits.push(`Their free ${fh.side} hand (their ${fh.other} hand holds the phone) enters from the bottom-${fh.side} corner of the frame${o.act ? `, ${actOf(o.act)!.en}` : ""}. ${freeHandAppearance(who, true)} It moves slightly and naturally, never frozen, growing or reaching toward the lens, and never covers the product or anyone's face.`);
   }
   if (o.shadow) bits.push("Their soft shadow falls on the ground in the foreground; it is the only shadow from behind the camera: no second person's shadow appears.");
   bits.push("We see the scene directly, exactly as the lens sees it: no device, screen, viewfinder or camera interface anywhere in the image; at most one of their empty hands can appear. Never show the filming person's face. They stay behind the camera for the whole clip and never walk into the frame.");
   return bits.join(" ");
+}
+
+function freeHandAppearance(who: string | undefined, video: boolean): string {
+  return `The 3D blocking hand is only a rough position-and-size marker: draw a real adult hand, the closest thing to the lens so it is soft and out of focus${video ? " with slight motion blur" : ""}, lit by the same room light, with natural skin, knuckle creases, nails and five fingers. Show only the hand and a little wrist/cuff, cropped by the frame corner and no wider than one sixth of the frame. The cuff is from the filmer's clothes${who ? " described above" : ""}.`;
 }

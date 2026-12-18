@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { nextAutoStep, estimateAutopilot, type Autopilot } from "@/lib/autopilot";
-import { BRAND_REDO, RULE1_REDO, type GenJob, type ShortShot, type ShortVideoData } from "@/lib/shorts";
+import { BRAND_REDO, HAND_REDO, RULE1_REDO, type GenJob, type ShortShot, type ShortVideoData } from "@/lib/shorts";
 
 const shot = (id: string, stage: ShortShot["stage"], patch: Partial<ShortShot> = {}): ShortShot =>
   ({
@@ -55,7 +55,7 @@ test("retries product mismatch twice, then pauses", () => {
   const s = frameCheck(shot("a", "frame_ready"), {
     jobId: "",
     pass: false,
-    issues: ["车架不一致", "别家商标：衣服有字样"],
+    issues: ["车架不一致", "别家商标：衣服有字样", "拍摄者的手：手掌过大"],
     product: ["车架不一致"],
     at: "",
   });
@@ -68,8 +68,13 @@ test("retries product mismatch twice, then pauses", () => {
   assert.deepEqual(stop, { do: "pause", why: "车和实物对不上，重出 2 次还不行，要你看一眼" });
 });
 
-test("retries other-brand logos twice, then pauses", () => {
-  const s = frameCheck(shot("a", "frame_ready"), { jobId: "", pass: false, issues: ["别家商标：衣服有字样"], at: "" });
+test("other-brand logos take precedence over a hand issue", () => {
+  const s = frameCheck(shot("a", "frame_ready"), {
+    jobId: "",
+    pass: false,
+    issues: ["别家商标：衣服有字样", "拍摄者的手：手掌过大"],
+    at: "",
+  });
   const first = nextAutoStep(video([s]), [], ap());
   assert.equal(first.do, "frame");
   if (first.do === "frame") assert.ok(first.reason.startsWith(`${BRAND_REDO}：`));
@@ -79,6 +84,31 @@ test("retries other-brand logos twice, then pauses", () => {
   assert.deepEqual(nextAutoStep(video([s]), [], ap({ a: { frame: 2, video: 0 } })), {
     do: "pause",
     why: "衣服或鞋上有别家商标，重出 2 次还不行，要你看一眼",
+  });
+});
+
+test("retries an unnatural filming hand twice, then force-passes with the specified note", () => {
+  const s = frameCheck(shot("a", "frame_ready"), {
+    jobId: "",
+    pass: false,
+    issues: ["拍摄者的手：前景手过大"],
+    at: "",
+  });
+  assert.deepEqual(nextAutoStep(video([s]), [], ap()), {
+    do: "frame",
+    shotId: "a",
+    reason: `${HAND_REDO}：前景手过大`,
+  });
+  assert.deepEqual(nextAutoStep(video([s]), [], ap({ a: { frame: 1, video: 0 } })), {
+    do: "frame",
+    shotId: "a",
+    reason: `${HAND_REDO}：前景手过大`,
+  });
+  assert.deepEqual(nextAutoStep(video([s]), [], ap({ a: { frame: 2, video: 0 } })), {
+    do: "frame_ok",
+    shotId: "a",
+    force: true,
+    note: "自动通过：拍摄者的手重出 2 次还不自然",
   });
 });
 

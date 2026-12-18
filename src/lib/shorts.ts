@@ -411,6 +411,7 @@ export type JobStatus = "submitting" | "submitted" | "completed" | "failed" | "u
 /** 首帧因为产品和实物不一致而重出：重做原因用这个开头 */
 export const RULE1_REDO = "产品和实物不一致";
 export const BRAND_REDO = "别家商标";
+export const HAND_REDO = "拍摄者的手";
 export const RULE1_MAX = 3;
 /** 这一镜因为车不对已经重出几次：重新截过 3D 构图就从 0 算 */
 /** 3D 构图图文件名里的保存时间（毫秒）；没有构图是 0 */
@@ -537,9 +538,10 @@ export function quoteJob(q: QuoteInput): Quote {
   // 规则 #1：车和实物不一致的首帧重出是必须的，不占默认次数，但最多 3 次
   const rule1 = kind === "frame" && q.reason.startsWith(RULE1_REDO);
   const brandRedo = kind === "frame" && q.reason.startsWith(BRAND_REDO);
+  const handRedo = kind === "frame" && q.reason.startsWith(HAND_REDO);
   const rule1Done = rule1Tries(sameKind, shot.compFile);
   if (rule1 && rule1Done >= RULE1_MAX) blocked.push(`因为车不对已经重出 ${rule1Done} 次：别再花钱重出。换一个能看清产品的 3D 角度、补同角度的实物照，或者向工厂要 STEP`);
-  if (attempt > DEFAULT_ATTEMPTS && !q.overLimit && !rule1 && !brandRedo) blocked.push(`本镜已经 ${charged.length} 次，超过默认上限（1 次 + 1 次重做）：先考虑剪辑或补短镜头；确实要重做请在下面选原因，点「放行这一次」`);
+  if (attempt > DEFAULT_ATTEMPTS && !q.overLimit && !rule1 && !brandRedo && !handRedo) blocked.push(`本镜已经 ${charged.length} 次，超过默认上限（1 次 + 1 次重做）：先考虑剪辑或补短镜头；确实要重做请在下面选原因，点「放行这一次」`);
   if (overHook) {
     if (!q.overLimit) blocked.push(`超出这个开头的预算 $${budget.toFixed(2)}（生成秒数 × $${MAX_USD_PER_SECOND}）：已花 $${videoSpent.toFixed(2)}，本次 $${costUsd.toFixed(2)}。确实要做请在下面选原因，点「放行这一次」`);
   } else if (videoSpent + costUsd > budget + 1e-9) blocked.push(`超出本条视频预算 $${budget.toFixed(2)}：已花 $${videoSpent.toFixed(2)}，本次 $${costUsd.toFixed(2)}。需要你主动提高预算`);
@@ -572,7 +574,7 @@ export function quoteJob(q: QuoteInput): Quote {
     conflicts: [],
     blocked,
     needsReason: attempt >= 2,
-    needsOverLimit: (attempt > DEFAULT_ATTEMPTS && !rule1 && !brandRedo) || overHook || (!extraHook && perSecondAfter > MAX_USD_PER_SECOND),
+    needsOverLimit: (attempt > DEFAULT_ATTEMPTS && !rule1 && !brandRedo && !handRedo) || overHook || (!extraHook && perSecondAfter > MAX_USD_PER_SECOND),
   };
 }
 

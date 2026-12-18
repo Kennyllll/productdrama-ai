@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frameLimit, refLines } from "@/lib/prompt-clean";
-import { operatorPrompt } from "@/lib/shorts-operator";
+import { HAND_ACTS, operatorPrompt } from "@/lib/shorts-operator";
 import { autoLayout } from "@/lib/shorts-set";
 
 test("连着 3 张定妆照、要求一样：合成一句，图号对得上", () => {
@@ -20,8 +20,25 @@ test("首帧里拍的人身体不入镜、只露手：只写手，不写整段�
   const frame = operatorPrompt("stand+hand=point", l, who, true);
   const video = operatorPrompt("stand+hand=point", l, who);
   assert.match(frame, /^Only the free left hand of the person filming/);
+  for (const prompt of [frame, video]) {
+    assert.match(prompt, /3D blocking hand is only a rough position-and-size marker/);
+    assert.match(prompt, /real adult hand/);
+    assert.match(prompt, /closest thing to the lens/);
+    assert.match(prompt, /same room light/);
+    assert.match(prompt, /natural skin, knuckle creases, nails and five fingers/);
+    assert.match(prompt, /little wrist\/cuff, cropped by the frame corner and no wider than one sixth/);
+    assert.match(prompt, /cuff is from the filmer's clothes described above/);
+  }
+  assert.match(video, /slight motion blur/);
+  assert.match(video, /moves slightly and naturally, never frozen, growing or reaching toward the lens/);
   assert.ok(!/whole clip/.test(frame));
   assert.ok(frame.length < video.length - 300, `${frame.length} vs ${video.length}`);
+});
+
+test("空着的手动作写得自然", () => {
+  assert.equal(HAND_ACTS.find((x) => x.id === "point")?.en, "pointing toward the kid with a relaxed index finger, other fingers loosely curled");
+  assert.equal(HAND_ACTS.find((x) => x.id === "wave")?.en, "giving a small, loose wave");
+  assert.equal(HAND_ACTS.find((x) => x.id === "reach")?.en, "reaching out low with an open, relaxed palm, as if ready to steady the kid");
 });
 
 test("首帧长度上限只卡 Sunburst，Seedream 不拦", () => {

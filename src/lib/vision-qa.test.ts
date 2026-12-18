@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { frameProductIssues } from "./vision-qa";
+import { FILMER_HAND_FRAME_CHECK, FILMER_HAND_VIDEO_CHECK, frameProductIssues } from "./vision-qa";
 
 const bad = (part: string, note = "") => ({ part, visible: "clear", same: "no", note });
 
@@ -21,4 +21,16 @@ test("hidden, unclear or unsure parts never fail rule #1", () => {
 test("one look counts once per part and falls back to the part name", () => {
   assert.deepEqual(frameProductIssues([[bad("logo"), bad("logo")], [bad("logo")], []]), ["logo和实物不一样"]);
   assert.deepEqual(frameProductIssues([[bad("logo")], "junk", null]), []);
+});
+
+test("首帧和视频质检保留允许的拍摄者手，并报告不自然的手", () => {
+  assert.match(FILMER_HAND_FRAME_CHECK, /拍摄者的手：/);
+  assert.match(FILMER_HAND_FRAME_CHECK, /one fifth/);
+  assert.match(FILMER_HAND_FRAME_CHECK, /long forearm or sleeve/);
+  assert.match(FILMER_HAND_FRAME_CHECK, /sharp or CGI-clean/);
+  assert.match(FILMER_HAND_FRAME_CHECK, /wrong number of fingers/);
+  assert.match(FILMER_HAND_FRAME_CHECK, /unnaturally bent fingers/);
+  assert.match(FILMER_HAND_FRAME_CHECK, /floats, or does not enter from the frame edge/);
+  assert.match(FILMER_HAND_VIDEO_CHECK, /拍摄者的手：/);
+  assert.match(FILMER_HAND_VIDEO_CHECK, /grows, moves toward the lens, deforms or changes finger count/);
 });

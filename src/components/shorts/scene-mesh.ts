@@ -310,27 +310,46 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
   const g = new THREE.Group();
   const skin = mat([0.85, 0.65, 0.55], 1, 0.85);
   const sleeve = mat([0.55, 0.55, 0.6], 1, 0.85);
-  const z = 0.4;
+  const z = 0.55;
   const P = (nx: number, ny: number, dz = 0) => new THREE.Vector3(nx * tanH * (z + dz), ny * tanV * (z + dz), -(z + dz));
-  const tip = act === "wave" ? P(side * 0.55, -0.28) : act === "reach" ? P(side * 0.2, -0.45, 0.1) : P(side * 0.35, -0.5, 0.05);
-  const wrist = act === "wave" ? P(side * 0.62, -0.62) : P(side * 0.72, -0.78);
-  const elbow = P(side * 1.25, -1.35, -0.12);
-  tube(g, sleeve, elbow, wrist, 0.035, 0.03, false);
+  const tip = act === "wave" ? P(side * 0.68, -0.78) : act === "reach" ? P(side * 0.65, -0.8) : P(side * 0.66, -0.79);
+  const wrist = P(side * 0.82, -0.94);
+  const sleeveGroup = new THREE.Group();
+  sleeveGroup.name = "sleeve";
+  g.add(sleeveGroup);
+  tube(sleeveGroup, sleeve, P(side * 1.22, -1.28), wrist, 0.022, 0.02, false);
+
+  const skinGroup = new THREE.Group();
+  skinGroup.name = "skin";
+  g.add(skinGroup);
   const dir = tip.clone().sub(wrist).normalize();
-  const palmC = wrist.clone().addScaledVector(dir, 0.05);
-  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.09, 0.025), skin);
+  const across = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize();
+  const palmC = wrist.clone().addScaledVector(dir, 0.018);
+  const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), skin);
+  palm.scale.set(0.016, 0.022, 0.008);
   palm.position.copy(palmC);
   palm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  g.add(palm);
-  const top = palmC.clone().addScaledVector(dir, 0.045);
-  const across = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize();
-  if (act === "point") {
-    tube(g, skin, top, top.clone().addScaledVector(dir, 0.08), 0.009, 0.008);
-    ball(g, skin, top.x - across.x * 0.02, top.y - across.y * 0.02, top.z, 0.02);
-  } else
-    for (const k of [-1.5, -0.5, 0.5, 1.5]) {
-      const s = top.clone().addScaledVector(across, k * 0.018);
-      tube(g, skin, s, s.clone().addScaledVector(dir, 0.07), 0.008, 0.007);
-    }
+  skinGroup.add(palm);
+
+  const digit = (base: THREE.Vector3, joint: THREE.Vector3, end: THREE.Vector3, radius: number) => {
+    tube(skinGroup, skin, base, joint, radius, radius * 0.82, false);
+    ball(skinGroup, skin, joint.x, joint.y, joint.z, radius * 0.85);
+    tube(skinGroup, skin, joint, end, radius * 0.82, radius * 0.58, false);
+    ball(skinGroup, skin, end.x, end.y, end.z, radius * 0.6);
+  };
+  const top = palmC.clone().addScaledVector(dir, 0.022);
+  const fingerOffsets = [-1.5, -0.5, 0.5, 1.5];
+  for (const [i, offset] of fingerOffsets.entries()) {
+    const base = top.clone().addScaledVector(across, offset * 0.006);
+    const length = act === "point" && i === 3 ? 0.023 : act === "point" ? 0.011 : [0.016, 0.019, 0.018, 0.015][i];
+    const joint = base.clone().addScaledVector(dir, length * 0.68).addScaledVector(across, offset * 0.0015);
+    const end = joint.clone().addScaledVector(dir, act === "point" && i !== 3 ? -0.003 : length * 0.34).addScaledVector(across, offset * 0.0015);
+    digit(base, joint, end, 0.0045);
+  }
+
+  const thumbBase = palmC.clone().addScaledVector(dir, -0.008).addScaledVector(across, 0.014);
+  const thumbJoint = thumbBase.clone().addScaledVector(dir, 0.009).addScaledVector(across, 0.009);
+  const thumbTip = thumbJoint.clone().addScaledVector(dir, 0.006).addScaledVector(across, 0.004);
+  digit(thumbBase, thumbJoint, thumbTip, 0.005);
   return g;
 }
