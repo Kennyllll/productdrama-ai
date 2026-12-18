@@ -230,13 +230,14 @@ function bend(a: THREE.Vector3, c: THREE.Vector3, l1: number, l2: number, hint: 
   return { mid: a.clone().addScaledVector(dir, x).addScaledVector(perp, h), end: a.clone().addScaledVector(dir, dist) };
 }
 
-function tube(g: THREE.Group, m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1 = r0, joint = true) {
+function tube(g: THREE.Group, m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1 = r0, joint = true): THREE.Mesh {
   const d = b.clone().sub(a);
   const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, Math.max(d.length(), 0.001), 10), m);
   c.position.copy(a).addScaledVector(d, 0.5);
   c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
   g.add(c);
   if (joint) ball(g, m, b.x, b.y, b.z, r1);
+  return c;
 }
 
 /**
@@ -312,27 +313,24 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
   const sleeve = mat([0.55, 0.55, 0.6], 1, 0.85);
   const z = 0.55;
   const P = (nx: number, ny: number, dz = 0) => new THREE.Vector3(nx * tanH * (z + dz), ny * tanV * (z + dz), -(z + dz));
-  const crop = 1 / tanH - 1;
-  const wristX = 0.74 + 0.3 * crop + 0.05 * crop * (1 - crop);
-  const wristY = -(0.93 + 0.13 * crop);
-  const tip = act === "wave" ? P(side * (wristX - 0.36), wristY + 0.34) : act === "reach" ? P(side * (wristX - 0.45), wristY + 0.42) : P(side * (wristX - 0.42), wristY + 0.36);
-  const wrist = P(side * wristX, wristY);
+  const wrist = P(side * 0.82, -0.94);
+  const tip = act === "wave" ? P(side * 0.46, -0.6) : act === "reach" ? P(side * 0.37, -0.52) : P(side * 0.4, -0.58);
   const sleeveGroup = new THREE.Group();
   sleeveGroup.name = "sleeve";
   g.add(sleeveGroup);
-  tube(sleeveGroup, sleeve, P(side * 0.96, -0.98), wrist, 0.022, 0.02, false);
 
   const skinGroup = new THREE.Group();
   skinGroup.name = "skin";
   g.add(skinGroup);
   const dir = tip.clone().sub(wrist).normalize();
-  const across = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize().multiplyScalar(side);
+  const across = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize();
+  const palmNormal = new THREE.Vector3().crossVectors(dir, across).normalize();
   const palmC = wrist.clone().addScaledVector(dir, 0.05);
   const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), skin);
   palm.name = "palm";
   palm.scale.set(0.0425, 0.05, 0.015);
   palm.position.copy(palmC);
-  palm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  palm.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across.clone().negate(), dir, palmNormal));
   skinGroup.add(palm);
 
   const fingers = new THREE.Group();
@@ -341,25 +339,75 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
   const thumb = new THREE.Group();
   thumb.name = "thumb";
   skinGroup.add(thumb);
-  const digit = (root: THREE.Group, base: THREE.Vector3, proximal: number, distal: number, curl: number, spread: number, radius: number) => {
-    const joint = base.clone().addScaledVector(dir, proximal);
-    const distalDir = dir.clone().multiplyScalar(Math.cos(curl)).addScaledVector(across, spread * Math.sin(curl)).normalize();
+  const digit = (root: THREE.Group, base: THREE.Vector3, proximalDir: THREE.Vector3, proximal: number, distal: number, curl: number, radius: number) => {
+    const joint = base.clone().addScaledVector(proximalDir, proximal);
+    const fingerAcross = new THREE.Vector3().crossVectors(palmNormal, proximalDir).normalize();
+    const distalDir = proximalDir.clone().applyAxisAngle(fingerAcross, -curl).normalize();
     const end = joint.clone().addScaledVector(distalDir, distal);
-    tube(root, skin, base, joint, radius, radius * 0.84, false);
+    const proximalSegment = tube(root, skin, base, joint, radius, radius * 0.84, false);
+    proximalSegment.name = "proximal";
     ball(root, skin, joint.x, joint.y, joint.z, radius * 0.9);
-    tube(root, skin, joint, end, radius * 0.84, radius * 0.62, false);
+    const distalSegment = tube(root, skin, joint, end, radius * 0.84, radius * 0.62, false);
+    distalSegment.name = "distal";
     ball(root, skin, end.x, end.y, end.z, radius * 0.64);
   };
   const top = palmC.clone().addScaledVector(dir, 0.05);
   const fingerOffsets = [-1.5, -0.5, 0.5, 1.5];
   const lengths = [0.068, 0.074, 0.078, 0.08];
   for (const [i, offset] of fingerOffsets.entries()) {
+    const finger = new THREE.Group();
+    finger.name = `finger-${i}`;
+    fingers.add(finger);
     const base = top.clone().addScaledVector(across, offset * 0.022);
-    const curl = act === "point" && i !== 3 ? (125 * Math.PI) / 180 : (act === "point" ? 8 : 28 + i * 2) * (Math.PI / 180);
-    digit(fingers, base, lengths[i] * 0.55, lengths[i] * 0.45, curl, i % 2 ? -1 : 1, 0.007);
+    const fan = ((i - 1.5) * 4 * Math.PI) / 180;
+    const fingerDir = dir.clone().applyAxisAngle(palmNormal, fan);
+    const curl = act === "point" ? (i === 3 ? 8 : 100) * (Math.PI / 180) : (18 + i * 3) * (Math.PI / 180);
+    digit(finger, base, fingerDir, lengths[i] * 0.55, lengths[i] * 0.45, curl, 0.007);
   }
 
   const thumbBase = palmC.clone().addScaledVector(dir, -0.015).addScaledVector(across, 0.03);
-  digit(thumb, thumbBase, 0.035, 0.025, (act === "point" ? 55 : 32) * (Math.PI / 180), 1, 0.008);
+  digit(thumb, thumbBase, dir, 0.035, 0.025, (18 * Math.PI) / 180, 0.008);
+
+  const bounds = () => {
+    const box = { x0: Infinity, x1: -Infinity, y0: Infinity, x0Depth: z, x1Depth: z, y0Depth: z };
+    skinGroup.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const positions = node.geometry.getAttribute("position");
+      for (let i = 0; i < positions.count; i++) {
+        const p = new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld);
+        const depth = -p.z;
+        const x = (p.x / (depth * tanH) + 1) / 2;
+        const y = (1 - p.y / (depth * tanV)) / 2;
+        if (x < box.x0) {
+          box.x0 = x;
+          box.x0Depth = depth;
+        }
+        if (x > box.x1) {
+          box.x1 = x;
+          box.x1Depth = depth;
+        }
+        if (y < box.y0) {
+          box.y0 = y;
+          box.y0Depth = depth;
+        }
+      }
+    });
+    return box;
+  };
+  for (let i = 0; i < 2; i++) {
+    g.updateMatrixWorld(true);
+    const horizontal = bounds();
+    const innerEdge = side < 0 ? horizontal.x1 : horizontal.x0;
+    const innerEdgeDepth = side < 0 ? horizontal.x1Depth : horizontal.x0Depth;
+    const targetX = side < 0 ? 0.2 : 0.8;
+    g.position.x += 2 * (targetX - innerEdge) * innerEdgeDepth * tanH;
+    g.updateMatrixWorld(true);
+    const vertical = bounds();
+    g.position.y += 2 * (vertical.y0 - 0.82) * vertical.y0Depth * tanV;
+  }
+  g.updateMatrixWorld(true);
+  const elbow = P(side * 0.96, -0.88).sub(g.position);
+  tube(sleeveGroup, sleeve, elbow, wrist, 0.022, 0.02, false);
+  g.updateMatrixWorld(true);
   return g;
 }
