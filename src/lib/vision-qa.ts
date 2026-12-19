@@ -531,8 +531,14 @@ export function filmerHandIssues(frames: HandFrame[], act: "point" | "wave" | "r
   if (!vis.length) return [];
   const out: string[] = [];
   const P = "拍摄者的手：";
-  const bad = vis.find((f) => f.digits != null && (f.digits > 5 || (f.digits < 5 && !f.cut)));
-  if (bad) out.push(`${P}${sec(bad.t)}手指数量不对（${bad.digits} 根）`);
+  const badDigits = (f: HandFrame | undefined) =>
+    !!f?.box && f.digits != null && (f.digits > 5 || (f.digits < 5 && !f.cut));
+  for (let i = 0; i < frames.length - 1; i++) {
+    const frame = frames[i];
+    if (!badDigits(frame) || !badDigits(frames[i + 1]) || frame.digits == null) continue;
+    out.push(`${P}${sec(frame.t)}手指数量不对（${frame.digits} 根）`);
+    break;
+  }
   const w = (f: (typeof vis)[number]) => f.box[2] - f.box[0];
   const size = (f: (typeof vis)[number]) => Math.max(f.box[2] - f.box[0], f.box[3] - f.box[1]);
   const wide = vis.find((f) => w(f) > 0.25);

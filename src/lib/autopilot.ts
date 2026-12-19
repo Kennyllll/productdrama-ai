@@ -102,7 +102,7 @@ export function nextAutoStep(v: AutoVideo, jobs: GenJob[], ap: Autopilot): AutoS
     }
     if (issues.some((x) => x.startsWith(`${HAND_REDO}：`))) {
       if (tries.frame >= 2)
-        return { do: "frame_ok", shotId: shot.id, force: true, note: "自动通过：拍摄者的手重出 2 次还不自然" };
+        return { do: "pause", why: `${label}${shot.hook ? "" : " "}的拍摄者的手首帧重出 2 次还不对（太大或不自然）：要你看一眼` };
       return { do: "frame", shotId: shot.id, reason: `${HAND_REDO}：${reasonText(issues)}` };
     }
     if (issues.length) {

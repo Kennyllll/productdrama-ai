@@ -131,9 +131,11 @@ test("逐帧手部规则接受自然挥手，并检查可见手指数量", () =>
   });
   assert.deepEqual(filmerHandIssues(goodWave, "wave"), []);
 
-  const sixDigits = goodWave.map((frame, i) => i === 4 ? { ...frame, digits: 6 } : frame);
-  assert.ok(filmerHandIssues(sixDigits, "wave").some((issue) => issue.includes("手指数量不对（6 根）")));
-  assert.ok(filmerHandIssues([{ ...goodWave[0], digits: 4 }], null).some((issue) => issue.includes("手指数量不对（4 根）")));
+  const oneSixDigitFrame = goodWave.map((frame, i) => i === 4 ? { ...frame, digits: 6 } : frame);
+  assert.ok(!filmerHandIssues(oneSixDigitFrame, "wave").some((issue) => issue.includes("手指数量")));
+  const twoSixDigitFrames = goodWave.map((frame, i) => i === 4 || i === 5 ? { ...frame, digits: 6 } : frame);
+  assert.ok(filmerHandIssues(twoSixDigitFrames, "wave").includes("拍摄者的手：第 1 秒手指数量不对（6 根）"));
+  assert.ok(filmerHandIssues([{ ...goodWave[0], digits: 4 }, { ...goodWave[1], digits: 4 }], null).some((issue) => issue.includes("手指数量不对（4 根）")));
   assert.deepEqual(filmerHandIssues([{ ...goodWave[0], digits: 4, cut: true }], null), []);
   assert.deepEqual(filmerHandIssues(goodWave.map((frame) => ({ ...frame, box: null, digits: null })), "wave"), []);
 });

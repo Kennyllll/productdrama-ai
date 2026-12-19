@@ -87,7 +87,7 @@ test("other-brand logos take precedence over a hand issue", () => {
   });
 });
 
-test("retries an unnatural filming hand twice, then force-passes with the specified note", () => {
+test("retries an unnatural filming hand twice, then pauses for review", () => {
   const s = frameCheck(shot("a", "frame_ready"), {
     jobId: "",
     pass: false,
@@ -105,10 +105,19 @@ test("retries an unnatural filming hand twice, then force-passes with the specif
     reason: `${HAND_REDO}：拍摄者的手：前景手过大；画面底部空地太多`,
   });
   assert.deepEqual(nextAutoStep(video([s]), [], ap({ a: { frame: 2, video: 0 } })), {
-    do: "frame_ok",
-    shotId: "a",
-    force: true,
-    note: "自动通过：拍摄者的手重出 2 次还不自然",
+    do: "pause",
+    why: "#1 的拍摄者的手首帧重出 2 次还不对（太大或不自然）：要你看一眼",
+  });
+
+  const hook = frameCheck(shot("hook", "frame_ready", { hook: { name: "开头" } }), {
+    jobId: "",
+    pass: false,
+    issues: ["拍摄者的手：前景手过大"],
+    at: "",
+  });
+  assert.deepEqual(nextAutoStep(video([hook]), [], ap({ hook: { frame: 2, video: 0 } })), {
+    do: "pause",
+    why: "开头的拍摄者的手首帧重出 2 次还不对（太大或不自然）：要你看一眼",
   });
 });
 
