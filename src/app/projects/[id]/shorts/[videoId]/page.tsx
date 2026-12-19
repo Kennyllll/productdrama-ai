@@ -16,14 +16,17 @@ import { syncOf } from "@/lib/shorts-sync-state";
 import { runningOf } from "@/lib/shorts-runs";
 import { castOf, listFamilies } from "@/lib/families-repo";
 import { listHooks } from "@/lib/hooks-repo";
+import { loadCanvasData } from "@/lib/shorts-canvas-data";
 
 export const dynamic = "force-dynamic";
 
-export default async function ShortVideoPage({ params, searchParams }: { params: Promise<{ id: string; videoId: string }>; searchParams: Promise<{ shot?: string }> }) {
+export default async function ShortVideoPage({ params, searchParams }: { params: Promise<{ id: string; videoId: string }>; searchParams: Promise<{ shot?: string; view?: string }> }) {
   const { id, videoId } = await params;
-  const { shot } = await searchParams;
+  const { shot, view } = await searchParams;
   const video = getShortVideo(videoId);
   if (!findLocalProject(id) || !video || video.projectId !== id) notFound();
+  const jobs = listJobs(videoId).map(toJobView);
+  const canvasData = video.shots.length ? loadCanvasData(id, video, jobs) : undefined;
   let finalAt: string | null = null;
   try {
     finalAt = fs.statSync(finalPath(video)).mtime.toISOString();
@@ -36,7 +39,7 @@ export default async function ShortVideoPage({ params, searchParams }: { params:
       <ShortStudio
           productNoun={findLocalProject(id)?.name.match(/平衡车|三轮车|滑板车|自行车|扭扭车|学步车|推车/)?.[0] ?? "产品"}
           cast={(castOf(video.families, 1)?.members ?? []).map((m) => ({ id: m.id, name: m.name, age: m.age, role: m.role }))}
-        initial={{ video, jobs: listJobs(videoId).map(toJobView), sync: syncOf(video), running: runningOf(videoId, (id) => getJob(id)?.status === "completed") }}
+        initial={{ video, jobs, sync: syncOf(video), running: runningOf(videoId, (id) => getJob(id)?.status === "completed") }}
         templates={SHORT_TEMPLATES.map((t) => ({ id: t.id, label: t.label, look: t.look }))}
         hfReady={hfPublicInfo().configured}
         arkReady={arkPublicInfo().configured}
@@ -50,6 +53,8 @@ export default async function ShortVideoPage({ params, searchParams }: { params:
         hookLib={listHooks()}
         finalAt={finalAt}
         initialShot={shot && video.shots.some((s) => s.id === shot) ? shot : null}
+        initialView={view === "list" ? "list" : "canvas"}
+        canvasData={canvasData}
       />
     </>
   );

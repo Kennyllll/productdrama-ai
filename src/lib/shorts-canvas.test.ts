@@ -1,8 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanCanvas, cleanSeq, mergeCanvas, nodeId, orderFromChain, seqChains } from "@/lib/shorts-canvas";
+import { canvasCardStatus, cleanCanvas, cleanSeq, mergeCanvas, nodeId, orderFromChain, seqChains } from "@/lib/shorts-canvas";
+import type { ShortShot, ShortVideo } from "@/lib/shorts";
 
 const inp = { shotIds: ["a", "b", "c"], frames: { b: ["f1", "f2"] }, familySlots: ["1"], sceneIds: ["s1"] };
+const shot = (id: string, stage: ShortShot["stage"], extra: Partial<ShortShot> = {}) =>
+  ({ id, stage, hook: undefined, endCard: false, frameJobId: null, ...extra }) as ShortShot;
 
 test("第一次打开：每镜一张卡，产品 / 家庭 / 场景 / 成片各一张，没有连线", () => {
   const c = mergeCanvas(undefined, inp);
@@ -56,4 +59,34 @@ test("按连线定导出顺序：开头在前、正文全连、片尾在最后�
   assert.match((go(["shot:a", "shot:h", "shot:b", "shot:e"]) as { error: string }).error, /最前面/);
   assert.match((go(["shot:h", "shot:a", "shot:e", "shot:b"]) as { error: string }).error, /片尾/);
   assert.match((go(["shot:a", "shot:b", "shot:e"]) as { error: string }).error, /开头/);
+});
+
+test("画布镜头状态：做好、出视频中和任务失败", () => {
+  const shots = [shot("done", "accepted"), shot("video", "video_ready"), shot("error", "video_ready")];
+  const status = canvasCardStatus(shots, undefined, {
+    video: { kind: "video" },
+    error: { kind: "video", error: "视频生成超时" },
+  });
+  assert.deepEqual(status.done, { text: "做好了", tone: "done", button: "看 · 重做" });
+  assert.deepEqual(status.video, { text: "出视频中", tone: "busy", button: "看一看" });
+  assert.deepEqual(status.error, { text: "没生成成功", tone: "attention", why: "视频生成超时", button: "去看" });
+});
+
+test("自动制作暂停时只把正文顺序中的第一个未完成镜头标为要人检查", () => {
+  const shots = [
+    shot("hook", "frame_ready", { hook: { name: "开头" } }),
+    shot("body-1", "draft"),
+    shot("body-2", "draft"),
+    shot("done", "accepted"),
+  ];
+  const auto = { status: "paused" as const, why: "首帧不对" } as ShortVideo["autopilot"];
+  const status = canvasCardStatus(shots, auto, {});
+  assert.deepEqual(status["body-1"], { text: "要你看一眼", tone: "attention", why: "首帧不对", button: "去看" });
+  assert.deepEqual(status["body-2"], { text: "还没做", tone: "idle", button: "看一看" });
+  assert.equal(status.hook.text, "等你看");
+  assert.equal(status.done.tone, "done");
+});
+
+test("镜头卡状态跳过片尾", () => {
+  assert.deepEqual(canvasCardStatus([shot("end", "draft", { endCard: true })], undefined, {}), {});
 });

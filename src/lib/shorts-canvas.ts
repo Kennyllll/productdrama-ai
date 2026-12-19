@@ -1,3 +1,5 @@
+import type { ShortShot, ShortVideo } from "@/lib/shorts";
+
 // 画布模式：一块自由白板。卡片位置、便签、版本卡和用户拉的镜头连线存在视频数据里（canvas 字段），
 // 产品 / 家庭 / 场景跟镜头的连线不存，按镜头数据现画（连到别的卡才会真的改镜头）。纯函数，页面和服务器都能用
 
@@ -24,6 +26,86 @@ export interface CanvasEdge {
 export interface CanvasState {
   nodes: CanvasNode[];
   seq: CanvasEdge[];
+}
+
+export interface CanvasFamily {
+  slot: string;
+  name: string;
+  members: { name: string; age: number; img: string | null }[];
+}
+
+export interface CanvasScene {
+  id: string;
+  name: string;
+  outdoor: boolean;
+  img: string | null;
+}
+
+export type CardTone = "done" | "busy" | "attention" | "idle";
+
+export interface CardStatus {
+  text: string;
+  tone: CardTone;
+  why?: string;
+  button: string;
+}
+
+export function canvasCardStatus(
+  shots: ShortShot[],
+  auto: ShortVideo["autopilot"],
+  running: Record<string, { kind: "frame" | "video"; error?: string }>,
+): Record<string, CardStatus> {
+  const ordered = [...shots.filter((shot) => !shot.hook), ...shots.filter((shot) => shot.hook)].filter((shot) => !shot.endCard);
+  const activeId = ordered.find((shot) => shot.stage !== "accepted")?.id;
+  const result: Record<string, CardStatus> = {};
+
+  for (const shot of shots) {
+    if (shot.endCard) continue;
+    if (shot.stage === "accepted") {
+      result[shot.id] = { text: "做好了", tone: "done", button: "看 · 重做" };
+      continue;
+    }
+
+    const run = running[shot.id];
+    if (run?.error) {
+      result[shot.id] = { text: "没生成成功", tone: "attention", why: run.error, button: "去看" };
+      continue;
+    }
+    if (run) {
+      result[shot.id] = { text: run.kind === "frame" ? "出图中" : "出视频中", tone: "busy", button: "看一看" };
+      continue;
+    }
+    if (auto?.status === "paused" && activeId === shot.id) {
+      result[shot.id] = { text: "要你看一眼", tone: "attention", why: auto.why, button: "去看" };
+      continue;
+    }
+    if (auto?.status === "running") {
+      if (activeId !== shot.id) {
+        result[shot.id] = { text: "等前面", tone: "idle", button: "看一看" };
+        continue;
+      }
+      const text: Record<ShortShot["stage"], string> = {
+        draft: "摆 3D",
+        comp_ok: "出图中",
+        frame_ready: "检查图",
+        frame_ok: "出视频中",
+        video_ready: "检查视频",
+        accepted: "做好了",
+      };
+      result[shot.id] = { text: text[shot.stage], tone: "busy", button: "看一看" };
+      continue;
+    }
+
+    if ((shot.stage === "draft" || shot.stage === "comp_ok") && !shot.frameJobId) {
+      result[shot.id] = { text: "还没做", tone: "idle", button: "看一看" };
+    } else if (shot.stage === "frame_ready" || shot.stage === "video_ready") {
+      result[shot.id] = { text: "等你看", tone: "attention", button: "去看" };
+    } else {
+      result[shot.id] = { text: "首帧好了", tone: "idle", button: "看一看" };
+    }
+  }
+
+  return result;
 }
 
 export interface CanvasInputs {
