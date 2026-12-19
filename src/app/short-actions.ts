@@ -14,7 +14,7 @@ import { keyFromPath, putFile, readFile, storageKey } from "@/lib/storage";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { AiError, chatJson } from "@/lib/ai/client";
-import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend, realismRefJob } from "@/lib/vision-qa";
+import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend, realismRefJob, measureFilmerHand, filmerHandIssues } from "@/lib/vision-qa";
 import { dropBarClaims, gripsHeld, handIssue, handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
 import { barMaskPng, barPatchPlan, barPatchPrompt, pasteBarPatch, type MaskRect, type PatchBox } from "@/lib/bar-patch";
 import ffmpegPath from "ffmpeg-static";
@@ -76,7 +76,7 @@ import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
 import { cleanCarDraft, cleanShotNotes, dropGlare, dropSlow, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
-import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator } from "@/lib/shorts-operator";
+import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator, freeHand } from "@/lib/shorts-operator";
 import { blockingText, handContacts, handlebarOnScreen, itemSight, PEDAL_RULE } from "@/lib/shorts-blocking";
 import path from "node:path";
 import sharp from "sharp";
@@ -1763,6 +1763,21 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       const car = s0.hook?.scene === "car";
       const ref = car ? undefined : (await productRefFiles(v0.projectId, v0.colorId))[0];
       const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.motionPrompt].filter(Boolean).join(" ") });
+      const op = parseOp(s0.operator);
+      if (op.hand && !op.custom && !s0.hook?.selfie && s0.hook?.scene !== "car") {
+        try {
+          const handDir = path.join(dir, "hand");
+          fs.mkdirSync(handDir);
+          await execFileP(ffmpegPath, ["-v", "error", "-i", src, "-vf", "fps=4,scale=512:-2", "-q:v", "4", path.join(handDir, "h%02d.jpg")]);
+          const handFrames = fs.readdirSync(handDir).filter((f) => f.endsWith(".jpg")).sort((a, b) => Number.parseInt(a.slice(1), 10) - Number.parseInt(b.slice(1), 10)).slice(0, 40).map((f, i) => ({ t: i * 0.25, img: fs.readFileSync(path.join(handDir, f)) }));
+          if (!handFrames.length) throw new Error("没有可检查的手部画面");
+          const measured = await measureFilmerHand(handFrames, freeHand(op).side);
+          const issues = filmerHandIssues(measured, op.act);
+          if (issues.length) Object.assign(r, { pass: false, issues: [...r.issues, ...issues] });
+        } catch (e) {
+          console.warn("[filmer-hand-video-check]", shotId, e instanceof Error ? e.message : "未知错误");
+        }
+      }
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at, ...(r.slow ? { slow: r.slow } : {}) };

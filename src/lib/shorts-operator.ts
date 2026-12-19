@@ -14,7 +14,7 @@ export type HandAct = "point" | "wave" | "reach";
 export const HAND_ACTS: { id: HandAct; label: string; en: string }[] = [
   { id: "point", label: "指向孩子", en: "pointing toward the kid with a relaxed index finger, other fingers loosely curled" },
   { id: "wave", label: "挥手", en: "giving a small, loose wave" },
-  { id: "reach", label: "伸手去扶", en: "reaching out low with an open, relaxed palm, as if ready to steady the kid" },
+  { id: "reach", label: "伸手去扶", en: "reaching low toward the kid, palm facing down, fingers relaxed and slightly curled, as if about to steady the kid" },
 ];
 export const actOf = (a: HandAct | null) => HAND_ACTS.find((x) => x.id === a) ?? null;
 
@@ -208,7 +208,7 @@ function opPromptOf(o: OpSpec, l: SetLayout | null | undefined, who: string | un
     if (!o.hand) return "The person filming is behind the phone and not in the image: no body parts, no phone, no face.";
     const fh = freeHand(o);
     const action = freeHandAction(o.act, true);
-    return `Only the free ${fh.side} hand of the person filming${who ? ` (${who})` : ""} shows: it enters from the bottom-${fh.side} corner of the frame${action ? `, ${action}` : ""}. ${freeHandAppearance(who, false)} Never cover the product or anyone's face. No other part of them, no phone and no face in the image.`;
+    return `Only the free ${fh.side} hand of the person filming${who ? ` (${who})` : ""} shows: it enters from the bottom-${fh.side} corner of the frame${action ? `, ${action}` : ""}. ${freeHandAppearance(fh.side, false)} Never cover the product or anyone's face. No other part of them, no phone and no face in the image.`;
   }
   const bits: string[] = who ? [`The person holding the phone and filming is ${who}; only the parts described below can show.`] : [];
   if (o.custom) bits.push(`The person filming with the phone is partly visible: ${o.custom}.`);
@@ -225,24 +225,24 @@ function opPromptOf(o: OpSpec, l: SetLayout | null | undefined, who: string | un
   if (o.hand) {
     const fh = freeHand(o);
     const action = freeHandAction(o.act, frame);
-    const motion = frame ? "" : ` ${freeHandMotion(o.act)} It never freezes in place, grows or reaches toward the lens, and never covers the product or anyone's face.`;
-    bits.push(`Their free ${fh.side} hand (their ${fh.other} hand holds the phone) enters from the bottom-${fh.side} corner of the frame${action ? `, ${action}` : ""}. ${freeHandAppearance(who, !frame)}${motion}`);
+    const motion = frame ? "" : ` ${freeHandMotion(o.act, fh.side)} It keeps moving gently through the whole clip and never freezes in place; it never gets bigger, never moves toward the lens, and never covers the product or anyone's face or body.`;
+    bits.push(`Their free ${fh.side} hand (their ${fh.other} hand holds the phone) enters from the bottom-${fh.side} corner of the frame${action ? `, ${action}` : ""}. ${freeHandAppearance(fh.side, !frame)}${motion}`);
   }
   if (o.shadow) bits.push("Their soft shadow falls on the ground in the foreground; it is the only shadow from behind the camera: no second person's shadow appears.");
   bits.push("We see the scene directly, exactly as the lens sees it: no device, screen, viewfinder or camera interface anywhere in the image; at most one of their empty hands can appear. Never show the filming person's face. They stay behind the camera for the whole clip and never walk into the frame.");
   return bits.join(" ");
 }
 
-function freeHandAppearance(who: string | undefined, video: boolean): string {
-  return `The 3D blocking hand is only a rough position-and-size marker: draw a real adult hand, closest to the lens and soft/out of focus${video ? " with slight motion blur" : ""}, lit by the same room light, with natural skin, knuckle creases and nails; exactly five digits, one thumb and four fingers, none extra, missing, fused or merged; the same five in every frame (a digit cut off by the frame edge is fine). Show only the hand and a little wrist/cuff, cropped by the frame corner, at most one sixth of the frame width. The cuff is from the filmer's clothes${who ? " described above" : ""}.`;
+function freeHandAppearance(side: "left" | "right", video: boolean): string {
+  return `The 3D blocking hand is only a rough position-and-size marker: draw a real adult hand, closest to the lens and soft/out of focus${video ? " with slight motion blur" : ""}, lit by the same room light, with natural skin, knuckle creases and nails; exactly five digits, one thumb and four fingers, none extra, missing, fused or merged; the same five in every frame (a digit cut off by the frame edge is fine). Only the fingers and part of the palm are in the frame: the bottom-${side} corner of the frame cuts the hand off across the palm, so no wrist, forearm or sleeve shows. The hand covers at most one sixth of the frame width.`;
 }
 
 function freeHandAction(act: HandAct | null, frame: boolean): string {
   return frame && act === "wave" ? "caught mid-wave, open relaxed hand" : act ? actOf(act)!.en : "";
 }
 
-function freeHandMotion(act: HandAct | null): string {
-  if (act === "wave") return "It waves naturally from the wrist: a relaxed open hand swings side to side 2–3 times at a normal, unhurried speed (about two swings per second), fingers loose and slightly apart, then lowers a little.";
-  if (act === "point") return "The index finger points with a small natural bob toward the kid, then the hand relaxes.";
-  return "It slowly reaches a little lower toward the kid and eases back.";
+function freeHandMotion(act: HandAct | null, side: "left" | "right"): string {
+  if (act === "wave") return `It waves naturally from the wrist only: the elbow and forearm stay below the frame and do not move; the open relaxed hand rocks side to side 2–3 times at a normal, unhurried speed (about two swings per second), fingers loose and slightly apart, then lowers a little. The hand stays in the bottom-${side} corner the whole time: it never rises above the bottom third of the frame.`;
+  if (act === "point") return `The index finger points with a small natural bob toward the kid, then the hand relaxes; it stays in the bottom-${side} corner, in the bottom third of the frame.`;
+  return `It reaches low toward the kid, palm down, sliding a little toward the kid along the bottom of the frame, then eases back; it stays in the bottom third of the frame.`;
 }

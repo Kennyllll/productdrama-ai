@@ -494,6 +494,83 @@ export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]
   return { pass: data.pass === true && !issues.length, issues, ...(slow ? { slow } : {}) };
 }
 
+export type HandFrame = { t: number; box: [number, number, number, number] | null; digits: number | null; cut: boolean; arm: boolean; covers: boolean };
+
+/** 拍摄者的手单独量：每帧只问这只手的框、手指数、露没露胳膊、挡没挡人，由程序判断（一次问一堆规则时模型常漏报） */
+export async function measureFilmerHand(frames: { t: number; img: Buffer }[], side: "left" | "right"): Promise<HandFrame[]> {
+  const gap = frames.length > 1 ? frames[1].t - frames[0].t : 0.25;
+  const prompt = [
+    `These are ${frames.length} frames of one phone clip in time order, ${gap} s apart. The person filming may have their free ${side} hand in view, entering from the bottom-${side} corner of the frame. Look ONLY at that filming hand, never at the hands of people in the scene.`,
+    "For EACH frame return one object:",
+    "- t: the frame time in seconds;",
+    "- box: [x0, y0, x1, y1], the tight box around the filming hand from the wrist crease to the fingertips (do not include the forearm or sleeve), as fractions 0–1 of the frame width and height (x from the left edge, y from the top edge); null if the hand is not visible;",
+    "- digits: how many digits (thumb plus fingers) you can see on that hand; null if the hand is not visible;",
+    "- cut: true if any digit may be cut off by the frame edge, hidden behind the hand itself or an object, or blurred too much to count;",
+    "- arm: true if more than a short piece of wrist shows, i.e. a forearm or sleeve longer than the hand itself;",
+    "- covers: true if the filming hand or arm covers part of a person (face or body) or of the product.",
+    'Return JSON only: {"frames": [{"t": number, "box": [number, number, number, number] | null, "digits": number | null, "cut": boolean, "arm": boolean, "covers": boolean}]}, exactly one object per frame, in order.',
+  ].join("\n");
+  const parts: Part[] = [{ text: prompt }];
+  for (const fr of frames) parts.push({ text: `Frame at ${fr.t.toFixed(2)} s:` }, await jpegPart(fr.img, 512));
+  const data = (await generate(parts, 180_000)) as { frames?: unknown };
+  const rows = Array.isArray(data.frames) ? data.frames : [];
+  if (rows.length < frames.length * 0.8) throw new Error(`拍摄者的手只量回 ${rows.length}/${frames.length} 帧`);
+  return frames.map((fr, i) => {
+    const r = (rows[i] ?? {}) as Record<string, unknown>;
+    const b = Array.isArray(r.box) && r.box.length === 4 && r.box.every((x) => typeof x === "number" && Number.isFinite(x)) ? (r.box as number[]).map((x) => Math.min(1, Math.max(0, x > 1.5 ? x / 1000 : x))) : null;
+    const box = b && b[2] > b[0] && b[3] > b[1] ? ([b[0], b[1], b[2], b[3]] as [number, number, number, number]) : null;
+    return { t: fr.t, box, digits: box && typeof r.digits === "number" ? Math.round(r.digits) : null, cut: r.cut === true, arm: !!box && r.arm === true, covers: !!box && r.covers === true };
+  });
+}
+
+const sec = (t: number) => `第 ${Math.round(t * 10) / 10} 秒`;
+
+/** 按量出来的每帧数据判断拍摄者的手：太大、变大、抬太高、露胳膊、挡人、手指数、定住不动、挥手没挥起来 */
+export function filmerHandIssues(frames: HandFrame[], act: "point" | "wave" | "reach" | null): string[] {
+  const vis = frames.filter((f): f is HandFrame & { box: [number, number, number, number] } => !!f.box);
+  if (!vis.length) return [];
+  const out: string[] = [];
+  const P = "拍摄者的手：";
+  const bad = vis.find((f) => f.digits != null && (f.digits > 5 || (f.digits < 5 && !f.cut)));
+  if (bad) out.push(`${P}${sec(bad.t)}手指数量不对（${bad.digits} 根）`);
+  const w = (f: (typeof vis)[number]) => f.box[2] - f.box[0];
+  const size = (f: (typeof vis)[number]) => Math.max(f.box[2] - f.box[0], f.box[3] - f.box[1]);
+  const wide = vis.find((f) => w(f) > 0.25);
+  if (wide) out.push(`${P}${sec(wide.t)}手太大（约占画面宽度 ${Math.round(w(wide) * 100)}%）`);
+  const base = [...vis.slice(0, 3).map(size)].sort((a, b) => a - b)[Math.min(1, vis.slice(0, 3).length - 1)];
+  const grown = vis.find((f) => size(f) > base * 1.4);
+  if (grown) out.push(`${P}${sec(grown.t)}手变大到 ${(size(grown) / base).toFixed(1)} 倍，像在伸向镜头`);
+  const high = vis.find((f) => f.box[1] < 0.5);
+  if (high) out.push(`${P}${sec(high.t)}手抬到了画面中间以上`);
+  const run = (key: "arm" | "covers") => frames.find((f, i) => f[key] && frames[i + 1]?.[key]);
+  const arm = run("arm");
+  if (arm) out.push(`${P}${sec(arm.t)}起露出了一大截胳膊`);
+  const cov = run("covers");
+  if (cov) out.push(`${P}${sec(cov.t)}起手挡住了人或产品`);
+  const c = (f: (typeof vis)[number]) => [(f.box[0] + f.box[2]) / 2, (f.box[1] + f.box[3]) / 2];
+  for (let i = 0; i < vis.length; i++) {
+    let j = i;
+    while (j + 1 < vis.length && vis[j + 1].t - vis[j].t < 0.6 && Math.max(...vis.slice(i, j + 2).map((f) => Math.hypot(c(f)[0] - c(vis[i])[0], c(f)[1] - c(vis[i])[1]))) < 0.03) j++;
+    if (vis[j].t - vis[i].t >= 2) {
+      out.push(`${P}${sec(vis[i].t)}到 ${Math.round(vis[j].t * 10) / 10} 秒手定住不动`);
+      break;
+    }
+  }
+  if (act === "wave") {
+    let turns = 0, dir = 0, anchor = c(vis[0])[0];
+    for (const f of vis.slice(1)) {
+      const d = c(f)[0] - anchor;
+      if (Math.abs(d) < 0.02) continue;
+      const s = Math.sign(d);
+      if (dir && s !== dir) turns++;
+      dir = s;
+      anchor = c(f)[0];
+    }
+    if (turns < 2) out.push(`${P}整段没有左右挥起来（只来回了 ${turns} 次）`);
+  }
+  return out;
+}
+
 type Dir = "left" | "right" | "toward" | "away";
 const OPPOSITE: Record<Dir, Dir> = { left: "right", right: "left", toward: "away", away: "toward" };
 

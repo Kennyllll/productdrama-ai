@@ -49,15 +49,18 @@ test("拍摄者成人手在 18–50mm 的 9:16 画面中按底角裁切", () => 
         const visibleSkin = inFrame(screenPoints(skin!, camera));
         const box = bounds(visibleSkin);
         const palm = hand.getObjectByName("palm") as THREE.Mesh;
+        const palmPoints = screenPoints(palm, camera);
+        const palmVisible = inFrame(palmPoints);
         const palmScale = palm.getWorldScale(new THREE.Vector3());
         const palmRotation = palm.getWorldQuaternion(new THREE.Quaternion());
         const dir = new THREE.Vector3(0, 1, 0).applyQuaternion(palmRotation).normalize();
         const palmNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(palmRotation).normalize();
         const planeNormal = new THREE.Vector3().crossVectors(dir, palmNormal).normalize();
         assert.ok(palmScale.x * 2 >= 0.075 && palmScale.x * 2 <= 0.095, `${lens}mm ${act} palm world width is ${palmScale.x * 2}`);
-        assert.ok(palmNormal.dot(new THREE.Vector3(0, 0, -1)) > 0.99, `${lens}mm ${act} palm should face away from the lens`);
+        assert.ok(palmNormal.dot(new THREE.Vector3(0, 0, -1)) > 0.6, `${lens}mm ${act} palm should face mostly away from the lens`);
+        assert.ok(palmVisible.length > 0 && palmVisible.length < palmPoints.length, `${lens}mm ${act} palm should be partly cut by the frame`);
         assert.ok(box.x1 - box.x0 >= 0.05, `${lens}mm ${act} visible hand is too narrow: ${JSON.stringify(box)}`);
-        assert.ok(box.x1 - box.x0 <= 0.2, `${lens}mm ${act} visible hand is too wide: ${JSON.stringify(box)}`);
+        assert.ok(box.x1 - box.x0 <= 0.16, `${lens}mm ${act} visible hand is too wide: ${JSON.stringify(box)}`);
         assert.ok(box.y1 - box.y0 <= 0.18, `${lens}mm ${act} visible hand is too tall: ${JSON.stringify(box)}`);
         assert.ok(box.y0 >= 0.65, `${lens}mm ${act} visible hand is not in the bottom 35%: ${JSON.stringify(box)}`);
         assert.ok(side < 0 ? box.x1 <= 0.45 : box.x0 >= 0.55, `${lens}mm ${act} visible hand is not on its outer side: ${JSON.stringify(box)}`);
@@ -68,6 +71,7 @@ test("拍摄者成人手在 18–50mm 的 9:16 画面中按底角裁切", () => 
           const finger = hand.getObjectByName(`finger-${i}`)!;
           const proximal = finger.getObjectByName("proximal") as THREE.Mesh;
           const distal = finger.getObjectByName("distal") as THREE.Mesh;
+          assert.ok(inFrame(screenPoints(distal, camera)).length, `${lens}mm ${act} finger ${i} distal segment is outside the frame`);
           const proximalDir = new THREE.Vector3(0, 1, 0).applyQuaternion(proximal.getWorldQuaternion(new THREE.Quaternion())).normalize();
           const distalDir = new THREE.Vector3(0, 1, 0).applyQuaternion(distal.getWorldQuaternion(new THREE.Quaternion())).normalize();
           const deviation = (Math.asin(Math.abs(distalDir.dot(planeNormal))) * 180) / Math.PI;
@@ -87,9 +91,7 @@ test("拍摄者成人手在 18–50mm 的 9:16 画面中按底角裁切", () => 
 
         const sleeve = hand.getObjectByName("sleeve");
         const sleevePoints = inFrame(screenPoints(sleeve!, camera));
-        assert.ok(sleevePoints.length, `${lens}mm ${act} hand should show a little cuff`);
-        const cuff = bounds(sleevePoints);
-        assert.ok(cuff.y1 - cuff.y0 <= 0.1, `${lens}mm ${act} sleeve shows too much: ${JSON.stringify(cuff)}`);
+        assert.equal(sleevePoints.length, 0, `${lens}mm ${act} sleeve should be fully outside the frame`);
       }
     }
   }

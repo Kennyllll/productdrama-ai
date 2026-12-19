@@ -27,12 +27,13 @@ test("首帧里拍的人身体不入镜、只露手：只写手，不写整段�
     assert.match(prompt, /same room light/);
     assert.match(prompt, /natural skin, knuckle creases and nails/);
     assert.match(prompt, /exactly five digits, one thumb and four fingers, none extra, missing, fused or merged; the same five in every frame \(a digit cut off by the frame edge is fine\)/);
-    assert.match(prompt, /little wrist\/cuff, cropped by the frame corner, at most one sixth of the frame width/);
-    assert.match(prompt, /cuff is from the filmer's clothes described above/);
+    assert.match(prompt, /Only the fingers and part of the palm are in the frame/);
+    assert.match(prompt, /bottom-left corner of the frame cuts the hand off across the palm, so no wrist, forearm or sleeve shows/);
+    assert.match(prompt, /hand covers at most one sixth of the frame width/);
   }
   assert.match(video, /slight motion blur/);
   assert.match(video, /The index finger points with a small natural bob toward the kid, then the hand relaxes/);
-  assert.match(video, /never freezes in place, grows or reaches toward the lens/);
+  assert.match(video, /It keeps moving gently through the whole clip and never freezes in place; it never gets bigger, never moves toward the lens, and never covers the product or anyone's face or body/);
   assert.ok(!/whole clip/.test(frame));
   assert.ok(frame.length < video.length - 300, `${frame.length} vs ${video.length}`);
 });
@@ -41,9 +42,9 @@ test("每种手部动作都有具体视频动作，帧和视频都要求五指�
   const l = autoLayout({ camera: "中景，手机手持", description: "" }, 1);
   const digits = "exactly five digits, one thumb and four fingers, none extra, missing, fused or merged; the same five in every frame";
   const motions = [
-    ["point", "The index finger points with a small natural bob toward the kid, then the hand relaxes."],
-    ["wave", "It waves naturally from the wrist: a relaxed open hand swings side to side 2–3 times at a normal, unhurried speed (about two swings per second), fingers loose and slightly apart, then lowers a little."],
-    ["reach", "It slowly reaches a little lower toward the kid and eases back."],
+    ["point", "The index finger points with a small natural bob toward the kid, then the hand relaxes; it stays in the bottom-left corner, in the bottom third of the frame."],
+    ["wave", "It waves naturally from the wrist only: the elbow and forearm stay below the frame and do not move; the open relaxed hand rocks side to side 2–3 times at a normal, unhurried speed (about two swings per second), fingers loose and slightly apart, then lowers a little. The hand stays in the bottom-left corner the whole time: it never rises above the bottom third of the frame."],
+    ["reach", "It reaches low toward the kid, palm down, sliding a little toward the kid along the bottom of the frame, then eases back; it stays in the bottom third of the frame."],
   ] as const;
   for (const [act, motion] of motions) {
     const frame = operatorPrompt(`stand+hand=${act}`, l, undefined, true);
@@ -61,7 +62,7 @@ test("每种手部动作都有具体视频动作，帧和视频都要求五指�
 test("空着的手动作写得自然", () => {
   assert.equal(HAND_ACTS.find((x) => x.id === "point")?.en, "pointing toward the kid with a relaxed index finger, other fingers loosely curled");
   assert.equal(HAND_ACTS.find((x) => x.id === "wave")?.en, "giving a small, loose wave");
-  assert.equal(HAND_ACTS.find((x) => x.id === "reach")?.en, "reaching out low with an open, relaxed palm, as if ready to steady the kid");
+  assert.equal(HAND_ACTS.find((x) => x.id === "reach")?.en, "reaching low toward the kid, palm facing down, fingers relaxed and slightly curled, as if about to steady the kid");
 });
 
 test("首帧长度上限只卡 Sunburst，Seedream 不拦", () => {
