@@ -10,6 +10,7 @@ const shot = (id: string, stage: ShortShot["stage"], extra: Partial<ShortShot> =
 test("第一次打开：每镜一张卡，产品 / 家庭 / 场景 / 成片各一张，没有连线", () => {
   const c = mergeCanvas(undefined, inp);
   assert.deepEqual(c.nodes.filter((n) => n.kind === "shot").map((n) => n.ref), ["a", "b", "c"]);
+  assert.deepEqual(c.nodes.filter((n) => n.kind === "shot").map((n) => n.y), [0, 0, 0]);
   assert.ok(["product", "family:1", "scene:s1", "preview"].every((id) => c.nodes.some((n) => n.id === id)));
   assert.equal(c.seq.length, 0);
 });

@@ -175,7 +175,7 @@ export function mergeCanvas(saved: CanvasState | undefined, inp: CanvasInputs): 
     const id = nodeId("shot", ref);
     // 新镜头放到最右边那张镜头卡后面
     const right = Math.max(shotsX - 320, ...nodes.filter((n) => n.kind === "shot").map((n) => n.x));
-    if (!has(id)) nodes.push({ id, kind: "shot", ref, x: saved ? right + 320 : shotsX + i * 320, y: saved ? 0 : (i % 2) * 60 });
+    if (!has(id)) nodes.push({ id, kind: "shot", ref, x: saved ? right + 320 : shotsX + i * 320, y: 0 });
   });
   if (!has("product")) nodes.push({ id: "product", kind: "product", x: 0, y: -40 });
   inp.familySlots.forEach((ref, i) => {

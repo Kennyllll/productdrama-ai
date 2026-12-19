@@ -826,52 +826,56 @@ export function ShortStudio({
             ) : "镜头"}
           </h2>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <DisabledWhy
-              why={
-                !v.conceptId
-                  ? v.concepts.length
-                    ? "先在上面点选一个创意；也可以点「+ 镜头」自己写"
-                    : shots.length
-                      ? "已经有镜头了，不用再出分镜；想整个换剧情，才点上面「AI 出 4 个创意」"
-                      : "先点上面的「AI 出 4 个创意」，再点选一个；也可以点「+ 镜头」自己写"
-                  : st.jobs.some((j) => j.status !== "failed")
-                    ? null
-                    : null
-              }
-            />
-            {st.jobs.some((j) => j.status !== "failed") ? null : (
-              <button
-                className={btn}
-                disabled={busy || !aiReady || !v.conceptId}
-                onClick={async () => {
-                  if (await askConfirm(`${shots.length ? "按选中的创意重写全部分镜，现在的分镜和没保存的 3D 会被换掉。" : "按选中的创意写分镜。"}\n\n${TEXT_COST}`)) act(() => aiShotsAction(v.id), "已生成分镜");
-                }}
-              >
-                {shots.length ? "按选中创意重出分镜" : "按选中创意出分镜"}
-              </button>
-            )}
-            {!aiReady ? <NeedKey name="DeepSeek" anchor="deepseek" /> : null}
-            {focus ? null : (
-            <button
-              className={btn}
-              disabled={busy}
-              onClick={() => setAddMenu((x) => !x)}
-            >
-              + 镜头
-            </button>
-            )}
-            {addMenu ? (
-              <span className="flex basis-full flex-wrap items-center gap-1 text-xs">
-                <span className="text-neutral-400">点一个，按家里人和产品填好（免费）：</span>
-                {shotTemplates().map((t) => (
-                  <button key={t.beat} className={btn} disabled={busy} onClick={() => addShot(t)}>
-                    {t.beat}
+            {!canvasMode ? (
+              <>
+                <DisabledWhy
+                  why={
+                    !v.conceptId
+                      ? v.concepts.length
+                        ? "先在上面点选一个创意；也可以点「+ 镜头」自己写"
+                        : shots.length
+                          ? "已经有镜头了，不用再出分镜；想整个换剧情，才点上面「AI 出 4 个创意」"
+                          : "先点上面的「AI 出 4 个创意」，再点选一个；也可以点「+ 镜头」自己写"
+                      : st.jobs.some((j) => j.status !== "failed")
+                        ? null
+                        : null
+                  }
+                />
+                {st.jobs.some((j) => j.status !== "failed") ? null : (
+                  <button
+                    className={btn}
+                    disabled={busy || !aiReady || !v.conceptId}
+                    onClick={async () => {
+                      if (await askConfirm(`${shots.length ? "按选中的创意重写全部分镜，现在的分镜和没保存的 3D 会被换掉。" : "按选中的创意写分镜。"}\n\n${TEXT_COST}`)) act(() => aiShotsAction(v.id), "已生成分镜");
+                    }}
+                  >
+                    {shots.length ? "按选中创意重出分镜" : "按选中创意出分镜"}
                   </button>
-                ))}
-                <button className={btn} disabled={busy} onClick={() => addShot()}>
-                  空白，自己写
-                </button>
-              </span>
+                )}
+                {!aiReady ? <NeedKey name="DeepSeek" anchor="deepseek" /> : null}
+                {focus ? null : (
+                  <button
+                    className={btn}
+                    disabled={busy}
+                    onClick={() => setAddMenu((x) => !x)}
+                  >
+                    + 镜头
+                  </button>
+                )}
+                {addMenu ? (
+                  <span className="flex basis-full flex-wrap items-center gap-1 text-xs">
+                    <span className="text-neutral-400">点一个，按家里人和产品填好（免费）：</span>
+                    {shotTemplates().map((t) => (
+                      <button key={t.beat} className={btn} disabled={busy} onClick={() => addShot(t)}>
+                        {t.beat}
+                      </button>
+                    ))}
+                    <button className={btn} disabled={busy} onClick={() => addShot()}>
+                      空白，自己写
+                    </button>
+                  </span>
+                ) : null}
+              </>
             ) : null}
             {dirty ? (
             <button
@@ -2318,6 +2322,193 @@ export function ShortStudio({
       </section>
   );
   const focusedShot = focus ? shots.find((shot) => shot.id === focus) : null;
+  const moreSettings = (
+    <details className="text-xs text-neutral-400">
+      <summary className="cursor-pointer select-none">
+        更多设置 · 节日：{themeLabel} · 家庭：{famSlots.map(famName).join(" / ")} · {templates.find((t) => t.id === v.templateId)?.label ?? v.templateId} · {v.resolution} · 颜色：
+        {kit?.colors.find((c) => c.id === v.colorId)?.name ?? "原色"}
+      </summary>
+      {v.fromTemplate ? (
+        <div className="mt-2 space-y-1 text-amber-200/80">
+          <p>
+            从模板「{v.fromTemplate.name}」v{v.fromTemplate.v} 套用{v.fromTemplate.fromProduct ? `（原来是 ${v.fromTemplate.fromProduct} 做的）` : ""}：每镜要重新打开 3D 看一眼、点保存。
+            {v.fromTemplate.rewritten ? "文字已经按这个产品改写过。" : "产品的零件、卖点、价格还是原产品的，出首帧前剧本对账会逐条查。"}
+            {!v.fromTemplate.rewritten && v.fromTemplate.fromTheme && v.fromTemplate.fromTheme !== videoTheme(v).theme ? ` 模板原来是「${findTheme(v.fromTemplate.fromTheme).label}」，这条选的是「${findTheme(videoTheme(v).theme).label}」：点下面的按钮，会把节日一起改掉。` : ""}
+          </p>
+          {v.fromTemplate.swapped ? <p className="text-emerald-300/90">✓ 已免费把旧产品名、家庭名、人名换成这个产品和家庭的，共 {v.fromTemplate.swapped} 处</p> : null}
+          {v.fromTemplate.left?.length ? (
+            <ul className="list-disc pl-5 text-rose-300/90">
+              {v.fromTemplate.left.map((x) => (
+                <li key={x}>{x}（换不了，要改掉）</li>
+              ))}
+            </ul>
+          ) : null}
+          {!v.fromTemplate.rewritten ? (
+            <button
+              type="button"
+              className={btn}
+              disabled={busy}
+              onClick={async () => {
+                if (!await askConfirm("用 DeepSeek 按这个产品的资料，改写所有镜头的画面、机位、产品备注、提示词和字幕。\n\n调用文字模型 1 次，大约 $0.01，不出图。\n\n确定吗？")) return;
+                start(async () => {
+                  setMsg({ tone: "ok", text: "改写中…（半分钟左右）" });
+                  const r = await retargetTextAction(v.id);
+                  apply({ error: r.error, result: r.result?.state }, r.result ? `已按这个产品改写：${r.result.notes.slice(0, 8).join("；") || "没有要改的地方"}` : undefined);
+                });
+              }}
+            >
+              按这个产品改写全部镜头文字（DeepSeek，约 $0.01）
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {(() => {
+        const sc = v.storyCheck;
+        const stale = storyStale(v);
+        const locked = sc && !stale && sc.issues.some((i) => v.shots.find((x) => x.id === i.shotId)?.stage !== "draft");
+        return (
+          <div className="mt-2 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={!sc || stale ? "text-amber-200/80" : sc.pass ? "text-emerald-300" : "text-rose-300"}>
+                剧本对账：{!sc ? "还没查，出首帧前会自动查" : sc.error ? `上次没查成（${sc.error}）` : stale ? "剧本改过，出首帧前会自动再查" : sc.pass ? "产品、人物、节日、前后都对得上" : `${sc.issues.length} 处对不上，这几镜出首帧会被拦住`}
+              </span>
+              <button
+                type="button"
+                className={btn}
+                disabled={busy}
+                title="大脑 K3 对照产品资料、家庭、节日和开头查每一镜；还没确认构图的镜头有问题会自动改写"
+                onClick={() =>
+                  start(async () => {
+                    setMsg({ tone: "ok", text: "Kimi K3 对账中…（1–3 分钟）" });
+                    apply(await storyCheckAction(v.id), "剧本对账完成");
+                  })
+                }
+              >
+                {sc && !stale ? "重新对账" : "现在对账"}（Kimi K3，约 $0.03）
+              </button>
+              {sc && !stale && sc.issues.length ? (
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={busy}
+                  onClick={async () => {
+                    if (!(await askConfirm(`让 AI 改掉这 ${sc.issues.length} 处，改完 K3 自动复查（约 $0.05）。\n\n已采用的镜头只改文字，已经出好的首帧和视频不动。\n\n确定吗？`))) return;
+                    start(async () => {
+                      setMsg({ tone: "ok", text: "AI 改写并复查中…（2–4 分钟）" });
+                      apply(await storyCheckAction(v.id, true), "改完了，复查结果在「剧本对账」里");
+                    });
+                  }}
+                >
+                  一键改掉（只改文字）
+                </button>
+              ) : null}
+            </div>
+            {sc && !stale ? (
+              <ul className="list-disc space-y-0.5 pl-5">
+                {sc.fixes?.length
+                  ? sc.fixes.map((f, k) => {
+                      const s = v.shots.find((x) => x.id === f.shotId);
+                      const n = s ? (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`) : "";
+                      return (
+                        <li key={`f${k}`} className={f.ok ? "text-emerald-300/90" : "text-rose-300/90"}>
+                          {f.ok ? "✓ 复查通过" : "✗ 还没改好"} · {n}：{f.why}
+                          {f.quote || f.now ? (
+                            <span className="block text-neutral-400">
+                              「{f.quote}」→「{f.now || "（整句重写）"}」
+                            </span>
+                          ) : null}
+                        </li>
+                      );
+                    })
+                  : sc.fixed.map((f) => (
+                      <li key={f} className="text-emerald-300/90">{f}</li>
+                    ))}
+                {sc.issues.map((i, k) => {
+                  const s = v.shots.find((x) => x.id === i.shotId);
+                  const n = s ? (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`) : "";
+                  return (
+                    <li key={k} className="text-rose-300/90">
+                      {n}：{i.quote ? `「${i.quote}」` : ""}{i.why}
+                      <button
+                        type="button"
+                        className="ml-2 rounded border border-white/15 px-1.5 text-[11px] text-neutral-300 hover:bg-white/10"
+                        disabled={busy}
+                        title="这一条不影响，不拦首帧和导出，以后 K3 再报也跳过（免费）"
+                        onClick={() => start(async () => apply(await storyIgnoreAction(v.id, i.shotId, i.kind, i.quote), "这一条不再管"))}
+                      >
+                        不用管
+                      </button>
+                    </li>
+                  );
+                })}
+                {locked ? <li className="text-neutral-400">已确认构图的镜头查的时候不自动改：点「一键改掉」只改文字，已出的画面不动</li> : null}
+              </ul>
+            ) : null}
+          </div>
+        );
+      })()}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={btn}
+          disabled={busy || !v.shots.some((s) => !s.hook)}
+          title="存正文和第一个开头的文字、机位、场地和节日；不存首帧、视频和花费"
+          onClick={async () => {
+            const name = await askPrompt("模板名字", v.title);
+            if (!name?.trim()) return;
+            start(async () => {
+              const r = await saveTemplateAction(v.id, name);
+              apply({ error: r.error }, `已存为模板「${name.trim()}」，新建视频时可以选`);
+            });
+          }}
+        >
+          存为模板
+        </button>
+        <select
+          value={v.resolution}
+          disabled={busy}
+          onChange={async (e) => {
+            // 弹框等回答时下拉框会被弹回原值，先记下选的是哪个
+            const resolution = e.target.value as VideoResolution;
+            if (
+              !st.jobs.length ||
+              (await askConfirm(
+                "已经生成过的镜头保持原来的分辨率，之后生成的用新的分辨率，前后画质会不一样。确定要换吗？",
+              ))
+            )
+              act(() => saveShortVideoAction(v.id, { resolution }));
+          }}
+          className="w-auto rounded border border-white/10 bg-neutral-950 px-1 py-0.5 text-xs text-white"
+        >
+          {(Object.keys(VIDEO_USD_PER_SEC) as VideoResolution[]).map((r) => (
+            <option key={r} value={r}>
+              {r} · ${VIDEO_USD_PER_SEC[r]}–${HF_VIDEO_USD_PER_SEC[r]}/秒
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-1 text-xs text-neutral-300" title="开不开声音价格一样；后期不要声音，在下面「预览与导出」里关">
+          <input type="checkbox" checked={v.sound === true} disabled={busy} onChange={(e) => act(() => saveShortVideoAction(v.id, { sound: e.target.checked }))} />
+          声音（只有环境音和动作声效，价格一样）{v.shots.some((x) => x.hook?.selfie) ? "：自拍开头那一镜不管这里，总是带声音和台词" : ""}
+        </label>
+        <span>
+          9:16 竖版 · 不用 1080p（$0.65/秒，超出每秒上限）·
+          不混入手机实拍素材
+        </span>
+      </div>
+      {kit ? (
+        <div className="mt-3 max-w-3xl rounded-lg border border-white/10 p-3">
+          <p className="mb-2 text-xs text-neutral-300">产品颜色：这条视频拍哪个颜色。新颜色在这里建、传实物照，贴好色后其他视频也能直接选。</p>
+          <ColorKits
+            kit={kit}
+            hasBase={hasBase}
+            selected={v.colorId ?? null}
+            onSelect={(id) => act(() => saveShortVideoAction(v.id, { colorId: id }), "已换颜色款")}
+            locked={v.shots.some((s) => s.stage !== "draft" || s.frameJobId) ? "已经有镜头确认或出过首帧，不能换颜色款：要拍新颜色请新建一条视频。" : undefined}
+          />
+        </div>
+      ) : null}
+    </details>
+  );
 
   return (
     <div className="mt-3 space-y-5 pb-24">
@@ -2402,194 +2593,9 @@ export function ShortStudio({
               ＋ 换 Hook
             </button>
             </div>
+            {canvasMode ? moreSettings : null}
           </details>
-          <details className="text-xs text-neutral-400">
-            <summary className="cursor-pointer select-none">
-              更多设置 · 节日：{themeLabel} · 家庭：{famSlots.map(famName).join(" / ")} · {templates.find((t) => t.id === v.templateId)?.label ?? v.templateId} · {v.resolution} · 颜色：
-              {kit?.colors.find((c) => c.id === v.colorId)?.name ?? "原色"}
-            </summary>
-          {v.fromTemplate ? (
-            <div className="mt-2 space-y-1 text-amber-200/80">
-              <p>
-                从模板「{v.fromTemplate.name}」v{v.fromTemplate.v} 套用{v.fromTemplate.fromProduct ? `（原来是 ${v.fromTemplate.fromProduct} 做的）` : ""}：每镜要重新打开 3D 看一眼、点保存。
-                {v.fromTemplate.rewritten ? "文字已经按这个产品改写过。" : "产品的零件、卖点、价格还是原产品的，出首帧前剧本对账会逐条查。"}
-                {!v.fromTemplate.rewritten && v.fromTemplate.fromTheme && v.fromTemplate.fromTheme !== videoTheme(v).theme ? ` 模板原来是「${findTheme(v.fromTemplate.fromTheme).label}」，这条选的是「${findTheme(videoTheme(v).theme).label}」：点下面的按钮，会把节日一起改掉。` : ""}
-              </p>
-              {v.fromTemplate.swapped ? <p className="text-emerald-300/90">✓ 已免费把旧产品名、家庭名、人名换成这个产品和家庭的，共 {v.fromTemplate.swapped} 处</p> : null}
-              {v.fromTemplate.left?.length ? (
-                <ul className="list-disc pl-5 text-rose-300/90">
-                  {v.fromTemplate.left.map((x) => (
-                    <li key={x}>{x}（换不了，要改掉）</li>
-                  ))}
-                </ul>
-              ) : null}
-              {!v.fromTemplate.rewritten ? (
-                <button
-                  type="button"
-                  className={btn}
-                  disabled={busy}
-                  onClick={async () => {
-                    if (!await askConfirm("用 DeepSeek 按这个产品的资料，改写所有镜头的画面、机位、产品备注、提示词和字幕。\n\n调用文字模型 1 次，大约 $0.01，不出图。\n\n确定吗？")) return;
-                    start(async () => {
-                      setMsg({ tone: "ok", text: "改写中…（半分钟左右）" });
-                      const r = await retargetTextAction(v.id);
-                      apply({ error: r.error, result: r.result?.state }, r.result ? `已按这个产品改写：${r.result.notes.slice(0, 8).join("；") || "没有要改的地方"}` : undefined);
-                    });
-                  }}
-                >
-                  按这个产品改写全部镜头文字（DeepSeek，约 $0.01）
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-          {(() => {
-            const sc = v.storyCheck;
-            const stale = storyStale(v);
-            const locked = sc && !stale && sc.issues.some((i) => v.shots.find((x) => x.id === i.shotId)?.stage !== "draft");
-            return (
-              <div className="mt-2 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={!sc || stale ? "text-amber-200/80" : sc.pass ? "text-emerald-300" : "text-rose-300"}>
-                    剧本对账：{!sc ? "还没查，出首帧前会自动查" : sc.error ? `上次没查成（${sc.error}）` : stale ? "剧本改过，出首帧前会自动再查" : sc.pass ? "产品、人物、节日、前后都对得上" : `${sc.issues.length} 处对不上，这几镜出首帧会被拦住`}
-                  </span>
-                  <button
-                    type="button"
-                    className={btn}
-                    disabled={busy}
-                    title="大脑 K3 对照产品资料、家庭、节日和开头查每一镜；还没确认构图的镜头有问题会自动改写"
-                    onClick={() =>
-                      start(async () => {
-                        setMsg({ tone: "ok", text: "Kimi K3 对账中…（1–3 分钟）" });
-                        apply(await storyCheckAction(v.id), "剧本对账完成");
-                      })
-                    }
-                  >
-                    {sc && !stale ? "重新对账" : "现在对账"}（Kimi K3，约 $0.03）
-                  </button>
-                  {sc && !stale && sc.issues.length ? (
-                    <button
-                      type="button"
-                      className={btn}
-                      disabled={busy}
-                      onClick={async () => {
-                        if (!(await askConfirm(`让 AI 改掉这 ${sc.issues.length} 处，改完 K3 自动复查（约 $0.05）。\n\n已采用的镜头只改文字，已经出好的首帧和视频不动。\n\n确定吗？`))) return;
-                        start(async () => {
-                          setMsg({ tone: "ok", text: "AI 改写并复查中…（2–4 分钟）" });
-                          apply(await storyCheckAction(v.id, true), "改完了，复查结果在「剧本对账」里");
-                        });
-                      }}
-                    >
-                      一键改掉（只改文字）
-                    </button>
-                  ) : null}
-                </div>
-                {sc && !stale ? (
-                  <ul className="list-disc space-y-0.5 pl-5">
-                    {sc.fixes?.length
-                      ? sc.fixes.map((f, k) => {
-                          const s = v.shots.find((x) => x.id === f.shotId);
-                          const n = s ? (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`) : "";
-                          return (
-                            <li key={`f${k}`} className={f.ok ? "text-emerald-300/90" : "text-rose-300/90"}>
-                              {f.ok ? "✓ 复查通过" : "✗ 还没改好"} · {n}：{f.why}
-                              {f.quote || f.now ? (
-                                <span className="block text-neutral-400">
-                                  「{f.quote}」→「{f.now || "（整句重写）"}」
-                                </span>
-                              ) : null}
-                            </li>
-                          );
-                        })
-                      : sc.fixed.map((f) => (
-                          <li key={f} className="text-emerald-300/90">{f}</li>
-                        ))}
-                    {sc.issues.map((i, k) => {
-                      const s = v.shots.find((x) => x.id === i.shotId);
-                      const n = s ? (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`) : "";
-                      return (
-                        <li key={k} className="text-rose-300/90">
-                          {n}：{i.quote ? `「${i.quote}」` : ""}{i.why}
-                          <button
-                            type="button"
-                            className="ml-2 rounded border border-white/15 px-1.5 text-[11px] text-neutral-300 hover:bg-white/10"
-                            disabled={busy}
-                            title="这一条不影响，不拦首帧和导出，以后 K3 再报也跳过（免费）"
-                            onClick={() => start(async () => apply(await storyIgnoreAction(v.id, i.shotId, i.kind, i.quote), "这一条不再管"))}
-                          >
-                            不用管
-                          </button>
-                        </li>
-                      );
-                    })}
-                    {locked ? <li className="text-neutral-400">已确认构图的镜头查的时候不自动改：点「一键改掉」只改文字，已出的画面不动</li> : null}
-                  </ul>
-                ) : null}
-              </div>
-            );
-          })()}
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={btn}
-              disabled={busy || !v.shots.some((s) => !s.hook)}
-              title="存正文和第一个开头的文字、机位、场地和节日；不存首帧、视频和花费"
-              onClick={async () => {
-                const name = await askPrompt("模板名字", v.title);
-                if (!name?.trim()) return;
-                start(async () => {
-                  const r = await saveTemplateAction(v.id, name);
-                  apply({ error: r.error }, `已存为模板「${name.trim()}」，新建视频时可以选`);
-                });
-              }}
-            >
-              存为模板
-            </button>
-            <select
-              value={v.resolution}
-              disabled={busy}
-              onChange={async (e) => {
-                // 弹框等回答时下拉框会被弹回原值，先记下选的是哪个
-                const resolution = e.target.value as VideoResolution;
-                if (
-                  !st.jobs.length ||
-                  (await askConfirm(
-                    "已经生成过的镜头保持原来的分辨率，之后生成的用新的分辨率，前后画质会不一样。确定要换吗？",
-                  ))
-                )
-                  act(() => saveShortVideoAction(v.id, { resolution }));
-              }}
-              className="w-auto rounded border border-white/10 bg-neutral-950 px-1 py-0.5 text-xs text-white"
-            >
-              {(Object.keys(VIDEO_USD_PER_SEC) as VideoResolution[]).map(
-                (r) => (
-                  <option key={r} value={r}>
-                    {r} · ${VIDEO_USD_PER_SEC[r]}–${HF_VIDEO_USD_PER_SEC[r]}/秒
-                  </option>
-                ),
-              )}
-            </select>
-            <label className="flex items-center gap-1 text-xs text-neutral-300" title="开不开声音价格一样；后期不要声音，在下面「预览与导出」里关">
-              <input type="checkbox" checked={v.sound === true} disabled={busy} onChange={(e) => act(() => saveShortVideoAction(v.id, { sound: e.target.checked }))} />
-              声音（只有环境音和动作声效，价格一样）{v.shots.some((x) => x.hook?.selfie) ? "：自拍开头那一镜不管这里，总是带声音和台词" : ""}
-            </label>
-            <span>
-              9:16 竖版 · 不用 1080p（$0.65/秒，超出每秒上限）·
-              不混入手机实拍素材
-            </span>
-          </div>
-          {kit ? (
-            <div className="mt-3 max-w-3xl rounded-lg border border-white/10 p-3">
-              <p className="mb-2 text-xs text-neutral-300">产品颜色：这条视频拍哪个颜色。新颜色在这里建、传实物照，贴好色后其他视频也能直接选。</p>
-              <ColorKits
-                kit={kit}
-                hasBase={hasBase}
-                selected={v.colorId ?? null}
-                onSelect={(id) => act(() => saveShortVideoAction(v.id, { colorId: id }), "已换颜色款")}
-                locked={v.shots.some((s) => s.stage !== "draft" || s.frameJobId) ? "已经有镜头确认或出过首帧，不能换颜色款：要拍新颜色请新建一条视频。" : undefined}
-              />
-            </div>
-          ) : null}
-          </details>
+          {!canvasMode ? moreSettings : null}
         </div>
         <div className="min-w-72 rounded-lg border border-white/10 p-3 text-xs">
           {shots.length ? (
@@ -2684,7 +2690,7 @@ export function ShortStudio({
               : ["点「按选中创意出分镜」", null]
           : todo
             ? [`${todo.hook ? "开头" : `#${shots.indexOf(todo) + 1}`}「${todo.beat}」：${DO[todo.stage] ?? ""}${!todo.hook && shots.some((s) => s.hook && s.stage !== "accepted") ? "（先做正文，开头最后做）" : ""}`, todo.id]
-            : ["镜头都采用了：到最下面「预览与导出」出成片", null];
+            : [canvasMode ? "镜头都做好了：点右边「成片」卡下载，或点下面按钮配乐、导出" : "镜头都采用了：到最下面「预览与导出」出成片", null];
         const autoStatus = (s: ShortShot) => {
           if (s.endCard || s.stage === "accepted") return "做好了 ✓";
           if (s.id !== activeId) return "等前面";

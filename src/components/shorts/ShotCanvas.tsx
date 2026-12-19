@@ -12,6 +12,7 @@ import {
   Controls,
   Handle,
   MiniMap,
+  MarkerType,
   Panel,
   Position,
   ReactFlow,
@@ -86,16 +87,17 @@ const thumbOf = (v: ShortVideo, s: ShortShot, jobs: GenJob[]) =>
 const framesOf = (jobs: GenJob[], shotId: string) => jobs.filter((j) => j.shotId === shotId && j.kind === "frame" && j.status === "completed").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
 function Pins({ use = true }: { use?: boolean }) {
+  const showLabels = !useCtx().embedded;
   return (
     <>
       <Handle type="target" position={Position.Left} id="start" className={`${pin} !bg-sky-400`} />
-      <span className="pointer-events-none absolute -left-2 top-1/2 -translate-x-full -translate-y-1/2 text-[11px] font-semibold text-sky-300">开头</span>
+      {showLabels ? <span className="pointer-events-none absolute -left-2 top-1/2 -translate-x-full -translate-y-1/2 text-[11px] font-semibold text-sky-300">开头</span> : null}
       <Handle type="source" position={Position.Right} id="end" className={`${pin} !bg-amber-400`} />
-      <span className="pointer-events-none absolute -right-2 top-1/2 translate-x-full -translate-y-1/2 text-[11px] font-semibold text-amber-300">结尾</span>
+      {showLabels ? <span className="pointer-events-none absolute -right-2 top-1/2 translate-x-full -translate-y-1/2 text-[11px] font-semibold text-amber-300">结尾</span> : null}
       {use ? (
         <>
           <Handle type="target" position={Position.Top} id="use" className={`${pin} !bg-neutral-300`} />
-          <span className="pointer-events-none absolute -top-5 left-1/2 ml-3 text-[11px] font-semibold text-neutral-300">素材接这里</span>
+          {showLabels ? <span className="pointer-events-none absolute -top-5 left-1/2 ml-3 text-[11px] font-semibold text-neutral-300">素材接这里</span> : null}
         </>
       ) : null}
     </>
@@ -428,7 +430,16 @@ export function ShotCanvas(p: Props) {
 
   const edges = useMemo<Edge[]>(() => {
     const has = new Set(canvas.nodes.map((n) => n.id));
-    const out: Edge[] = canvas.seq.map((e) => ({ id: `seq:${e.from}->${e.to}`, source: e.from, sourceHandle: "end", target: e.to, targetHandle: "start", animated: true, style: { stroke: "#fbbf24", strokeWidth: 3 } }));
+    const out: Edge[] = canvas.seq.map((e) => ({
+      id: `seq:${e.from}->${e.to}`,
+      source: e.from,
+      sourceHandle: "end",
+      target: e.to,
+      targetHandle: "start",
+      ...(p.embedded ? { markerEnd: { type: MarkerType.ArrowClosed, color: "#fbbf24" } } : {}),
+      animated: true,
+      style: { stroke: "#fbbf24", strokeWidth: 3 },
+    }));
     for (const n of canvas.nodes) {
       const s = n.ref ? video.shots.find((x) => x.id === n.ref) : null;
       if (!s) continue;
@@ -436,14 +447,14 @@ export function ShotCanvas(p: Props) {
         out.push({ id: `ver:${n.id}`, source: nodeId("shot", s.id), sourceHandle: "ver", target: n.id, targetHandle: "ver", deletable: false, style: { stroke: "#a78bfa", strokeDasharray: "6 4" } });
         continue;
       }
-      if (n.kind !== "shot") continue;
+      if (n.kind !== "shot" || p.embedded) continue;
       const use = (src: string, color: string, op = 0.9) => has.has(src) && out.push({ id: `use:${src}->${n.id}`, source: src, sourceHandle: "use", target: n.id, targetHandle: "use", deletable: false, style: { stroke: color, strokeDasharray: "6 5", opacity: op } });
       use("product", "#fbbf24", 0.35);
       use(nodeId("family", slotOf(p.families, s)), "#38bdf8");
       if (s.scene) use(nodeId("scene", s.scene.id), "#34d399");
     }
     return out.map((e) => (selEdges.includes(e.id) ? { ...e, selected: true, style: { ...e.style, strokeWidth: 5, stroke: e.id.startsWith("seq:") ? "#fde68a" : e.style?.stroke } } : e));
-  }, [canvas, video, selEdges, p.families]);
+  }, [canvas, video, selEdges, p.families, p.embedded]);
   const onEdgesChange = (ch: EdgeChange[]) => {
     for (const c of ch) if (c.type === "select") setSelEdges((cur) => (c.selected ? [...cur.filter((x) => x !== c.id), c.id] : cur.filter((x) => x !== c.id)));
   };
@@ -614,7 +625,7 @@ export function ShotCanvas(p: Props) {
 
   return (
     <CanvasCtx.Provider value={ctx}>
-      <div ref={box} className={`${p.embedded ? "h-[72vh] min-h-[32rem]" : "h-[calc(100vh-5rem)] min-h-[32rem]"} w-full overflow-hidden rounded-xl border border-white/10`}>
+      <div ref={box} className={`${p.embedded ? "h-[78vh] min-h-[32rem]" : "h-[calc(100vh-5rem)] min-h-[32rem]"} w-full overflow-hidden rounded-xl border border-white/10`}>
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -628,7 +639,9 @@ export function ShotCanvas(p: Props) {
           deleteKeyCode={["Backspace", "Delete"]}
           colorMode="dark"
           minZoom={0.15}
-          defaultViewport={firstView}
+          fitView={!!p.embedded}
+          fitViewOptions={{ padding: 0.12, maxZoom: 1 }}
+          defaultViewport={p.embedded ? undefined : firstView}
           autoPanSpeed={6}
           onMove={(_, vp) => (view.current = vp)}
           proOptions={{ hideAttribution: true }}
