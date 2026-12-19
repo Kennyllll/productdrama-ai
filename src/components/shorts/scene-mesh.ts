@@ -311,10 +311,11 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
   const g = new THREE.Group();
   const skin = mat([0.85, 0.65, 0.55], 1, 0.85);
   const sleeve = mat([0.55, 0.55, 0.6], 1, 0.85);
-  const z = 0.55;
+  const lens = 18 / tanH;
+  const z = 0.55 + ((lens - 18) / 32) * 0.15;
   const P = (nx: number, ny: number, dz = 0) => new THREE.Vector3(nx * tanH * (z + dz), ny * tanV * (z + dz), -(z + dz));
   const wrist = P(side * 0.82, -0.94);
-  const tip = act === "wave" ? P(side * 0.72, -0.6) : act === "reach" ? P(side * 0.72, -0.52) : P(side * 0.72, -0.58);
+  const tip = act === "wave" ? P(side * 0.46, -0.6) : act === "reach" ? P(side * 0.37, -0.78) : P(side * 0.4, -0.7);
   const sleeveGroup = new THREE.Group();
   sleeveGroup.name = "sleeve";
   g.add(sleeveGroup);
@@ -323,9 +324,7 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
   skinGroup.name = "skin";
   g.add(skinGroup);
   const dir = tip.clone().sub(wrist).normalize();
-  const screenAcross = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize();
-  const fanAngle = (50 * Math.PI) / 180;
-  const across = screenAcross.multiplyScalar(Math.cos(fanAngle)).add(new THREE.Vector3(0, 0, 1).multiplyScalar(Math.sin(fanAngle))).normalize();
+  const across = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize();
   const palmNormal = new THREE.Vector3().crossVectors(dir, across).normalize();
   const palmC = wrist.clone().addScaledVector(dir, 0.05);
   const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), skin);
@@ -354,7 +353,7 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
     ball(root, skin, end.x, end.y, end.z, radius * 0.64);
   };
   const top = palmC.clone().addScaledVector(dir, 0.05);
-  const fingerOffsets = [-1.2, -0.4, 0.4, 1.2];
+  const fingerOffsets = [-1.5, -0.5, 0.5, 1.5];
   const lengths = [0.068, 0.074, 0.078, 0.08];
   for (const [i, offset] of fingerOffsets.entries()) {
     const finger = new THREE.Group();
@@ -401,18 +400,17 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
     const horizontal = bounds();
     const innerEdge = side < 0 ? horizontal.x1 : horizontal.x0;
     const innerEdgeDepth = side < 0 ? horizontal.x1Depth : horizontal.x0Depth;
-    const lens = 18 / tanH;
-    const target = 0.14 + ((lens - 18) / 32) * 0.02;
+    const target = 0.12 + ((lens - 18) / 32) * 0.06;
     const targetX = side < 0 ? target : 1 - target;
     g.position.x += 2 * (targetX - innerEdge) * innerEdgeDepth * tanH;
     g.updateMatrixWorld(true);
     const vertical = bounds();
-    const targetY = 0.9 - ((lens - 18) / 32) * 0.05;
+    const targetY = 0.93 - ((lens - 18) / 32) * 0.045;
     g.position.y += 2 * (vertical.y0 - targetY) * vertical.y0Depth * tanV;
   }
   g.updateMatrixWorld(true);
   const elbow = P(side * 0.96, -1.2).sub(g.position);
-  tube(sleeveGroup, sleeve, elbow, wrist.clone().add(new THREE.Vector3(0, -0.12, 0)), 0.022, 0.02, false);
+  tube(sleeveGroup, sleeve, elbow, wrist, 0.022, 0.02, false);
   g.updateMatrixWorld(true);
   return g;
 }

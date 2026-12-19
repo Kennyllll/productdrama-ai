@@ -56,11 +56,21 @@ test("拍摄者成人手在 18–50mm 的 9:16 画面中按底角裁切", () => 
         const dir = new THREE.Vector3(0, 1, 0).applyQuaternion(palmRotation).normalize();
         const palmNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(palmRotation).normalize();
         const planeNormal = new THREE.Vector3().crossVectors(dir, palmNormal).normalize();
+        const palmCenter = palm.getWorldPosition(new THREE.Vector3());
+        const axisEnd = palmCenter.clone().addScaledVector(dir, 0.1);
+        const palmCenterScreen = palmCenter.project(camera);
+        const axisEndScreen = axisEnd.project(camera);
+        const screenAngle = (Math.atan2(
+          Math.abs(palmCenterScreen.y - axisEndScreen.y),
+          Math.abs(palmCenterScreen.x - axisEndScreen.x) * aspect,
+        ) * 180) / Math.PI;
+        const expectedAngle = act === "wave" ? 60 : act === "reach" ? 33 : 45;
         assert.ok(palmScale.x * 2 >= 0.075 && palmScale.x * 2 <= 0.095, `${lens}mm ${act} palm world width is ${palmScale.x * 2}`);
-        assert.ok(palmNormal.dot(new THREE.Vector3(0, 0, -1)) > 0.6, `${lens}mm ${act} palm should face mostly away from the lens`);
+        assert.ok(palmNormal.dot(new THREE.Vector3(0, 0, -1)) > 0.99, `${lens}mm ${act} palm back should face the lens`);
+        assert.ok(Math.abs(screenAngle - expectedAngle) <= 3, `${lens}mm ${act} hand angle is ${screenAngle.toFixed(1)}°`);
         assert.ok(palmVisible.length > 0 && palmVisible.length < palmPoints.length, `${lens}mm ${act} palm should be partly cut by the frame`);
         assert.ok(box.x1 - box.x0 >= 0.05, `${lens}mm ${act} visible hand is too narrow: ${JSON.stringify(box)}`);
-        assert.ok(box.x1 - box.x0 <= 0.16, `${lens}mm ${act} visible hand is too wide: ${JSON.stringify(box)}`);
+        assert.ok(box.x1 - box.x0 <= 0.18, `${lens}mm ${act} visible hand is too wide: ${JSON.stringify(box)}`);
         assert.ok(box.y1 - box.y0 <= 0.18, `${lens}mm ${act} visible hand is too tall: ${JSON.stringify(box)}`);
         assert.ok(box.y0 >= 0.65, `${lens}mm ${act} visible hand is not in the bottom 35%: ${JSON.stringify(box)}`);
         assert.ok(side < 0 ? box.x1 <= 0.45 : box.x0 >= 0.55, `${lens}mm ${act} visible hand is not on its outer side: ${JSON.stringify(box)}`);
