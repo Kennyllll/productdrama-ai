@@ -640,7 +640,7 @@ export function ShotCanvas(p: Props) {
           colorMode="dark"
           minZoom={0.15}
           fitView={!!p.embedded}
-          fitViewOptions={{ padding: 0.12, maxZoom: 1 }}
+          fitViewOptions={{ padding: 0.06, minZoom: 0.75, maxZoom: 1 }}
           defaultViewport={p.embedded ? undefined : firstView}
           autoPanSpeed={6}
           onMove={(_, vp) => (view.current = vp)}

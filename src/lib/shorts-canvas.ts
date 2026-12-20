@@ -174,8 +174,8 @@ export function mergeCanvas(saved: CanvasState | undefined, inp: CanvasInputs): 
   inp.shotIds.forEach((ref, i) => {
     const id = nodeId("shot", ref);
     // 新镜头放到最右边那张镜头卡后面
-    const right = Math.max(shotsX - 320, ...nodes.filter((n) => n.kind === "shot").map((n) => n.x));
-    if (!has(id)) nodes.push({ id, kind: "shot", ref, x: saved ? right + 320 : shotsX + i * 320, y: 0 });
+    const right = Math.max(shotsX - 250, ...nodes.filter((n) => n.kind === "shot").map((n) => n.x));
+    if (!has(id)) nodes.push({ id, kind: "shot", ref, x: saved ? right + 250 : shotsX + i * 250, y: 0 });
   });
   if (!has("product")) nodes.push({ id: "product", kind: "product", x: 0, y: -40 });
   inp.familySlots.forEach((ref, i) => {
@@ -186,7 +186,7 @@ export function mergeCanvas(saved: CanvasState | undefined, inp: CanvasInputs): 
     const id = nodeId("scene", ref);
     if (!has(id)) nodes.push({ id, kind: "scene", ref, x: 0, y: 260 + (inp.familySlots.length + i) * 240 });
   });
-  if (!has("preview")) nodes.push({ id: "preview", kind: "preview", x: shotsX + inp.shotIds.length * 320 + 40, y: 0 });
+  if (!has("preview")) nodes.push({ id: "preview", kind: "preview", x: shotsX + inp.shotIds.length * 250 + 30, y: 0 });
   const ids = new Set(nodes.map((n) => n.id));
   return { nodes, seq: cleanSeq(saved?.seq ?? [], ids) };
 }

@@ -9,9 +9,13 @@ const shot = (id: string, stage: ShortShot["stage"], extra: Partial<ShortShot> =
 
 test("第一次打开：每镜一张卡，产品 / 家庭 / 场景 / 成片各一张，没有连线", () => {
   const c = mergeCanvas(undefined, inp);
-  assert.deepEqual(c.nodes.filter((n) => n.kind === "shot").map((n) => n.ref), ["a", "b", "c"]);
-  assert.deepEqual(c.nodes.filter((n) => n.kind === "shot").map((n) => n.y), [0, 0, 0]);
+  const shots = c.nodes.filter((n) => n.kind === "shot");
+  assert.deepEqual(shots.map((n) => n.ref), ["a", "b", "c"]);
+  assert.deepEqual(shots.map((n) => n.x), [420, 670, 920]);
+  assert.ok(shots[0]!.x >= 260);
+  assert.deepEqual(shots.map((n) => n.y), [0, 0, 0]);
   assert.ok(["product", "family:1", "scene:s1", "preview"].every((id) => c.nodes.some((n) => n.id === id)));
+  assert.equal(c.nodes.find((n) => n.id === "preview")?.x, 1200);
   assert.equal(c.seq.length, 0);
 });
 
@@ -21,7 +25,9 @@ test("位置和连线留着；删掉的镜头、版本去掉，新镜头补在�
   assert.deepEqual(c.nodes.find((n) => n.id === "shot:a"), saved.nodes[0]);
   assert.ok(!c.nodes.some((n) => n.ref === "z" || n.job === "gone"));
   assert.equal(c.seq.length, 0);
-  assert.ok(c.nodes.find((n) => n.id === "shot:c")!.x > 5);
+  assert.equal(c.nodes.find((n) => n.id === "shot:b")!.x, 420);
+  assert.equal(c.nodes.find((n) => n.id === "shot:c")!.x, 670);
+  assert.equal(c.nodes.find((n) => n.id === "shot:c")!.x - c.nodes.find((n) => n.id === "shot:b")!.x, 250);
 });
 
 test("一张卡只有一根进线和一根出线，后连的覆盖；不能绕圈", () => {

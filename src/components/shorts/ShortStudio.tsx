@@ -2706,7 +2706,13 @@ export function ShortStudio({
         return (
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3">
             <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-semibold text-black">下一步</span>
-            <span className="text-sm text-amber-50">{text}</span>
+            {canvasMode && auto?.status === "done" && allAccepted ? (
+              <span className="text-sm text-emerald-100">
+                做好了！{auto.notes.length ? `要你看一眼：${auto.notes.join("；")}` : "这次没有需要你看的问题。"}
+              </span>
+            ) : (
+              <span className="text-sm text-amber-50">{text}</span>
+            )}
             {!shots.length ? null : auto?.status === "running" ? (
               <div className="basis-full rounded-lg border border-white/10 bg-black/20 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2730,17 +2736,17 @@ export function ShortStudio({
                 </button>
               </>
             ) : auto?.status === "done" && allAccepted ? (
-              <div className="basis-full rounded-lg border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm text-emerald-100">
-                <p className="font-semibold">做好了！</p>
-                {auto.notes.length ? <p className="mt-1">要你看一眼：{auto.notes.join("；")}</p> : <p className="mt-1">这次没有需要你看的问题。</p>}
-                {canvasMode ? (
-                  <button type="button" className="mt-2 inline-block underline" onClick={() => setPanel("export")}>
-                    去预览和下载成片 →
-                  </button>
-                ) : (
+              canvasMode ? (
+                <button type="button" className={`${primary} ml-auto`} onClick={() => setPanel("export")}>
+                  配乐 · 导出 · 下载 →
+                </button>
+              ) : (
+                <div className="basis-full rounded-lg border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm text-emerald-100">
+                  <p className="font-semibold">做好了！</p>
+                  {auto.notes.length ? <p className="mt-1">要你看一眼：{auto.notes.join("；")}</p> : <p className="mt-1">这次没有需要你看的问题。</p>}
                   <a className="mt-2 inline-block underline" href="#short-export">去预览和下载成片 →</a>
-                )}
-              </div>
+                </div>
+              )
             ) : shots.length && !allAccepted ? (
               <button className={`${primary} ml-auto px-4 py-2`} disabled={busy || !!autoFrame || autopilotQuoteBusy} onClick={() => void startAutopilot()}>
                 {autoFrame ? "正在摆 3D…" : autopilotQuoteBusy ? "正在报价…" : "开始做：自动做完整条"}
