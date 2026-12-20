@@ -16,6 +16,7 @@ import {
   Panel,
   Position,
   ReactFlow,
+  type ReactFlowInstance,
   type Connection,
   type Edge,
   type Node,
@@ -25,7 +26,7 @@ import {
 import { canvasExportAction, canvasLinkAction, pickFrameAction, saveCanvasAction, type StudioState } from "@/app/short-actions";
 import { askConfirm } from "@/components/ConfirmHost";
 import type { GenJob, ShortShot, ShortVideo } from "@/lib/shorts";
-import { cleanSeq, nodeId, seqChains, type CanvasFamily, type CanvasNode, type CanvasScene, type CanvasState, type CardStatus } from "@/lib/shorts-canvas";
+import { canvasViewportForBounds, cleanSeq, nodeId, seqChains, type CanvasFamily, type CanvasNode, type CanvasScene, type CanvasState, type CardStatus } from "@/lib/shorts-canvas";
 
 export type { CanvasFamily, CanvasScene } from "@/lib/shorts-canvas";
 interface Props {
@@ -474,6 +475,30 @@ export function ShotCanvas(p: Props) {
     const zoom = 0.75;
     return { x: 40 - x0 * zoom, y: 90 - y0 * zoom, zoom };
   });
+  const initializeViewport = (instance: ReactFlowInstance) => {
+    const element = box.current;
+    if (!p.embedded || !element) return;
+    const measured = new Map(instance.getNodes().map((node) => [node.id, node] as const));
+    const cards = p.initial.nodes.filter((node) => node.kind !== "note");
+    if (!cards.length) return;
+    const bounds = cards.reduce(
+      (current, node) => {
+        const size = measured.get(node.id)?.measured;
+        const width = size?.width ?? 230;
+        const height = size?.height ?? 330;
+        return {
+          minX: Math.min(current.minX, node.x),
+          minY: Math.min(current.minY, node.y),
+          maxX: Math.max(current.maxX, node.x + width),
+          maxY: Math.max(current.maxY, node.y + height),
+        };
+      },
+      { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
+    );
+    const viewport = canvasViewportForBounds(bounds, element.clientWidth, element.clientHeight);
+    view.current = viewport;
+    void instance.setViewport(viewport);
+  };
   const order = chain.map(shotLabel).filter(Boolean).join(" → ");
 
   const apply = (r: { error?: string; result?: StudioState }, ok: string) => {
@@ -639,9 +664,8 @@ export function ShotCanvas(p: Props) {
           deleteKeyCode={["Backspace", "Delete"]}
           colorMode="dark"
           minZoom={0.15}
-          fitView={!!p.embedded}
-          fitViewOptions={{ padding: 0.06, minZoom: 0.75, maxZoom: 1 }}
           defaultViewport={p.embedded ? undefined : firstView}
+          onInit={initializeViewport}
           autoPanSpeed={6}
           onMove={(_, vp) => (view.current = vp)}
           proOptions={{ hideAttribution: true }}

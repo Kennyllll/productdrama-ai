@@ -28,6 +28,13 @@ export interface CanvasState {
   seq: CanvasEdge[];
 }
 
+export function canvasViewportForBounds(bounds: { minX: number; minY: number; maxX: number; maxY: number }, width: number, height: number) {
+  const boundsW = Math.max(1, bounds.maxX - bounds.minX);
+  const boundsH = Math.max(1, bounds.maxY - bounds.minY);
+  const zoom = Math.max(0.75, Math.min(1, Math.min((width - 48) / boundsW, (height - 120) / boundsH)));
+  return { x: 24 - bounds.minX * zoom, y: 80 - bounds.minY * zoom, zoom };
+}
+
 export interface CanvasFamily {
   slot: string;
   name: string;
@@ -170,7 +177,7 @@ export function mergeCanvas(saved: CanvasState | undefined, inp: CanvasInputs): 
     (n.kind === "scene" && inp.sceneIds.includes(n.ref ?? ""));
   const nodes = (saved?.nodes ?? []).filter(keep);
   const has = (id: string) => nodes.some((n) => n.id === id);
-  const shotsX = 420;
+  const shotsX = 300;
   inp.shotIds.forEach((ref, i) => {
     const id = nodeId("shot", ref);
     // 新镜头放到最右边那张镜头卡后面

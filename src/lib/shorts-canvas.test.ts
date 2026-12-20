@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canvasCardStatus, cleanCanvas, cleanSeq, mergeCanvas, nodeId, orderFromChain, seqChains } from "@/lib/shorts-canvas";
+import { canvasCardStatus, canvasViewportForBounds, cleanCanvas, cleanSeq, mergeCanvas, nodeId, orderFromChain, seqChains } from "@/lib/shorts-canvas";
 import type { ShortShot, ShortVideo } from "@/lib/shorts";
 
 const inp = { shotIds: ["a", "b", "c"], frames: { b: ["f1", "f2"] }, familySlots: ["1"], sceneIds: ["s1"] };
@@ -11,12 +11,28 @@ test("第一次打开：每镜一张卡，产品 / 家庭 / 场景 / 成片各�
   const c = mergeCanvas(undefined, inp);
   const shots = c.nodes.filter((n) => n.kind === "shot");
   assert.deepEqual(shots.map((n) => n.ref), ["a", "b", "c"]);
-  assert.deepEqual(shots.map((n) => n.x), [420, 670, 920]);
+  assert.deepEqual(shots.map((n) => n.x), [300, 550, 800]);
   assert.ok(shots[0]!.x >= 260);
   assert.deepEqual(shots.map((n) => n.y), [0, 0, 0]);
   assert.ok(["product", "family:1", "scene:s1", "preview"].every((id) => c.nodes.some((n) => n.id === id)));
-  assert.equal(c.nodes.find((n) => n.id === "preview")?.x, 1200);
+  assert.equal(c.nodes.find((n) => n.id === "preview")?.x, 1080);
   assert.equal(c.seq.length, 0);
+});
+
+test("嵌入画布视口从左边开始，按内容和容器缩放并保留工具栏空间", () => {
+  const bounds = { minX: 10, minY: -40, maxX: 1320, maxY: 590 };
+  const viewport = canvasViewportForBounds(bounds, 1200, 700);
+  assert.equal(viewport.zoom, Math.max(0.75, Math.min(1, Math.min((1200 - 48) / 1310, (700 - 120) / 630))));
+  assert.equal(viewport.x, 24 - bounds.minX * viewport.zoom);
+  assert.equal(viewport.y, 80 - bounds.minY * viewport.zoom);
+  assert.ok(viewport.x + (bounds.maxX - bounds.minX) * viewport.zoom <= 1200 - 24 + 1e-8);
+});
+
+test("嵌入画布视口缩放不低于 75%，并保持左对齐", () => {
+  const viewport = canvasViewportForBounds({ minX: 10, minY: 20, maxX: 2010, maxY: 1020 }, 1200, 700);
+  assert.equal(viewport.zoom, 0.75);
+  assert.equal(viewport.x, 24 - 10 * 0.75);
+  assert.equal(viewport.y, 80 - 20 * 0.75);
 });
 
 test("位置和连线留着；删掉的镜头、版本去掉，新镜头补在最右边", () => {
@@ -25,8 +41,8 @@ test("位置和连线留着；删掉的镜头、版本去掉，新镜头补在�
   assert.deepEqual(c.nodes.find((n) => n.id === "shot:a"), saved.nodes[0]);
   assert.ok(!c.nodes.some((n) => n.ref === "z" || n.job === "gone"));
   assert.equal(c.seq.length, 0);
-  assert.equal(c.nodes.find((n) => n.id === "shot:b")!.x, 420);
-  assert.equal(c.nodes.find((n) => n.id === "shot:c")!.x, 670);
+  assert.equal(c.nodes.find((n) => n.id === "shot:b")!.x, 300);
+  assert.equal(c.nodes.find((n) => n.id === "shot:c")!.x, 550);
   assert.equal(c.nodes.find((n) => n.id === "shot:c")!.x - c.nodes.find((n) => n.id === "shot:b")!.x, 250);
 });
 
