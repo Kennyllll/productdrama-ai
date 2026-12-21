@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropIgnored, parseStoryIssues, storyBlock, storyHash, storyKey, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
+import { dropIgnored, parseStoryIssues, storyBlock, storyBlockIssues, storyHash, storyKey, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
 import type { ShortShot, ShortVideoData } from "@/lib/shorts";
 
 const shot = (id: string, caption: string, stage = "draft") => ({ id, beat: "b", stage, caption, description: "d", camera: "", productNote: "", framePrompt: "", motionPrompt: "" }) as unknown as ShortShot;
@@ -11,19 +11,42 @@ test("剧本改过：上次对账作废，不拦", () => {
   v.storyCheck = { hash: storyHash(v), at: "", pass: false, issues: [{ shotId: "b", kind: "holiday", quote: "Father's Day", why: "节日是 Boxing Day" }], fixed: [], usd: 0 };
   assert.equal(storyStale(v), false);
   const block = storyBlock(v, "b");
-  assert.match(block, /^#2 b 的文字和别的镜头对不上/);
-  assert.match(block, /一键改掉/);
+  assert.match(block, /^#2 b：节日是 Boxing Day。还没出图/);
+  assert.ok(!block.includes("一键改掉"));
+  assert.ok(!block.includes("去看"));
   assert.ok(!block.includes("K3"));
   assert.ok(!block.includes("Father's Day"));
   assert.equal(storyBlock(v, "a"), "");
   assert.equal(storyBlock(v, "b", "video"), "", "首帧已出：问题不在动作和字幕里，出视频不拦");
   v.shots[1].caption = "Get yours for Father's Day";
   v.storyCheck.hash = storyHash(v);
-  assert.match(storyBlock(v, "b", "video"), /一键改掉/);
+  assert.match(storyBlock(v, "b", "video"), /^#2 b：节日是 Boxing Day。还没出图/);
   assert.ok(!storyBlock(v, "b", "video").includes("Father's Day"));
   v.shots[1].caption = "Get yours today.";
   assert.equal(storyStale(v), true);
   assert.equal(storyBlock(v, "b"), "");
+});
+
+test("剧本拦截原因去掉句末句号，避免出现重复句号", () => {
+  const v = vid();
+  v.storyCheck = { hash: storyHash(v), at: "", pass: false, issues: [{ shotId: "b", kind: "continuity", quote: "", why: "地点不一致。。" }], fixed: [], usd: 0 };
+  assert.match(storyBlock(v, "b"), /地点不一致。还没出图/);
+  assert.ok(!storyBlock(v, "b").includes("。。"));
+});
+
+test("按首帧或视频过滤剧本问题，过期检查不拦", () => {
+  const v = vid();
+  v.shots[1].caption = "Get yours for Father's Day";
+  v.shots[1].motionPrompt = "The rider falls over";
+  const captionIssue = { shotId: "b", kind: "holiday" as const, quote: "Father's Day", why: "节日不对" };
+  const motionIssue = { shotId: "b", kind: "negative" as const, quote: "falls over", why: "产品摔倒" };
+  const descriptionIssue = { shotId: "b", kind: "people" as const, quote: "family portrait", why: "人物不对" };
+  v.storyCheck = { hash: storyHash(v), at: "", pass: false, issues: [captionIssue, motionIssue, descriptionIssue], fixed: [], usd: 0 };
+  assert.deepEqual(storyBlockIssues(v, "b", "frame"), [captionIssue, motionIssue, descriptionIssue]);
+  assert.deepEqual(storyBlockIssues(v, "b", "video"), [captionIssue, motionIssue]);
+  assert.deepEqual(storyBlockIssues(v, "missing"), []);
+  v.storyCheck.hash = "stale";
+  assert.deepEqual(storyBlockIssues(v, "b"), []);
 });
 
 test("K3 返回：草稿可改所有文字，已开始制作的只改字幕，已采用的跳过", () => {

@@ -8,7 +8,7 @@ import { requireProductReady } from "@/lib/product-readiness-repo";
 import { getAdFacts } from "@/lib/ad-facts-repo";
 import { exportReport, formalExportError } from "@/lib/export-check";
 import { getBrainKey as brainKey, kimiChat, parseJson } from "@/lib/brain/kimi";
-import { dropIgnored, parseStoryIssues, STORY_FIELDS, storyBlock, storyHash, storyKey, storyLabel, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
+import { dropIgnored, parseStoryIssues, STORY_FIELDS, storyBlock, storyBlockIssues, storyHash, storyKey, storyLabel, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
 import { previewPath } from "@/lib/export-paths";
 import { keyFromPath, putFile, readFile, storageKey } from "@/lib/storage";
 import { randomUUID } from "node:crypto";
@@ -2199,7 +2199,10 @@ export async function quoteJobAction(videoId: string, shotId: string, kind: JobK
   }
 }
 
-type AutopilotQuote = AutopilotEstimate & { blockers: string[] };
+type AutopilotQuote = AutopilotEstimate & {
+  blockers: string[];
+  storyIssues: { shotId: string; kind: StoryIssueKind; quote: string; why: string }[];
+};
 
 function autopilotSpent(v: ShortVideo, jobs: GenJob[]): number {
   return shotsSpend(jobs, v.shots.map((s) => s.id)) + (v.music?.usd ?? 0) + (v.voice?.usd ?? 0);
@@ -2264,13 +2267,22 @@ async function makeAutopilotQuote(v: ShortVideo): Promise<AutopilotQuote> {
     musicUsd: musicUsd(musicSeconds(v)),
   });
   const blockers: string[] = [];
+  const storyIssues: AutopilotQuote["storyIssues"] = [];
+  const storyIssueKeys = new Set<string>();
   const creds = getHfCreds();
   if (!creds.keyId || !creds.secret) blockers.push("还没填 Higgsfield Key：先到左边「设置」填写");
   if (v.autopilot?.status === "running") blockers.push("整条视频正在自动做，先等它完成或暂停");
   for (const s of v.shots) {
     if (s.endCard || s.stage === "accepted") continue;
     const passedFrame = ["frame_ok", "video_ready"].includes(s.stage);
-    const storyWhy = storyBlock(v, s.id, passedFrame ? "video" : "frame");
+    const kind = passedFrame ? "video" : "frame";
+    for (const issue of storyBlockIssues(v, s.id, kind)) {
+      const key = storyKey(issue);
+      if (storyIssueKeys.has(key)) continue;
+      storyIssueKeys.add(key);
+      storyIssues.push({ shotId: issue.shotId, kind: issue.kind, quote: issue.quote, why: issue.why });
+    }
+    const storyWhy = storyBlock(v, s.id, kind);
     if (storyWhy && !blockers.includes(storyWhy)) blockers.push(storyWhy);
   }
   const trialWhy = trialBlock(estimate.cap);
@@ -2279,7 +2291,7 @@ async function makeAutopilotQuote(v: ShortVideo): Promise<AutopilotQuote> {
   const neededBudget = Math.round((spent + estimate.cap) * 100) / 100;
   if (budgetOf(v) + 1e-9 < neededBudget)
     blockers.push(`要先把这条视频预算提高到 $${neededBudget.toFixed(2)}`);
-  return { ...estimate, blockers };
+  return { ...estimate, blockers, storyIssues };
 }
 
 export async function quoteAutopilotAction(videoId: string): Promise<Result<AutopilotQuote>> {
@@ -3043,6 +3055,26 @@ export async function storyCheckAction(videoId: string, all = false): Promise<Re
     return { result: state(videoId) };
   } catch (e) {
     return { ...fail(e), result: getShortVideo(videoId) ? state(videoId) : undefined };
+  }
+}
+
+/** 点「开始做」或「继续」前：剧本没查过或有对不上，先让 K3 自动查并改（草稿全改、在做的只改字幕、自动统一场地）；改不掉的留给批准框 */
+export async function autoStoryFixAction(videoId: string): Promise<Result<{ state: StudioState; note: string }>> {
+  try {
+    const v = load(videoId);
+    if (v.autopilot?.status === "running") return { result: { state: state(videoId), note: "" } };
+    const blocking = v.shots.some((s) =>
+      !s.endCard &&
+      s.stage !== "accepted" &&
+      storyBlockIssues(v, s.id, ["frame_ok", "video_ready"].includes(s.stage) ? "video" : "frame").length > 0,
+    );
+    if (!storyStale(v) && !blocking) return { result: { state: state(videoId), note: "" } };
+    await runStoryCheck(videoId, false);
+    const v2 = load(videoId);
+    const note = v2.storyCheck?.fixed?.length ? `已自动改好：${v2.storyCheck.fixed.join("；")}` : "";
+    return { result: { state: state(videoId), note } };
+  } catch (e) {
+    return { ...fail(e), result: getShortVideo(videoId) ? { state: state(videoId), note: "" } : undefined };
   }
 }
 

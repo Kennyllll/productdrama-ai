@@ -29,6 +29,7 @@ import {
   issueStatusAction,
   quoteJobAction,
   quoteAutopilotAction,
+  autoStoryFixAction,
   startAutopilotAction,
   pauseAutopilotAction,
   renderShortAction,
@@ -110,7 +111,7 @@ import { findTheme, THEMES } from "@/lib/shorts-scenes";
 import { MOVES } from "@/lib/shorts-set";
 import { basisOf, shotChecks, type TextField } from "@/lib/shorts-sync";
 import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
-import type { Conflict } from "@/lib/shorts";
+import type { Conflict, StoryIssueKind } from "@/lib/shorts";
 import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
 import { opHandIssue, opNoHand } from "@/lib/shorts-operator";
 import { filmerId, type MemberRole } from "@/lib/families";
@@ -158,6 +159,7 @@ interface AutopilotQuoteView {
   total: number;
   cap: number;
   blockers: string[];
+  storyIssues: { shotId: string; kind: StoryIssueKind; quote: string; why: string }[];
 }
 
 export function ShortStudio({
@@ -210,6 +212,8 @@ export function ShortStudio({
     null,
   );
   const [busy, start] = useTransition();
+  const [storyFixing, setStoryFixing] = useState(false);
+  const [autoRes, setAutoRes] = useState<{ ok: boolean; text: string } | null>(null);
   useLeaveGuard(dirty);
   const [pending, setPending] = useState<Pending | null>(null);
   const [autopilotQuote, setAutopilotQuote] = useState<AutopilotQuoteView | null>(null);
@@ -596,8 +600,8 @@ export function ShortStudio({
       apply(r);
       if (!r.error) startAuto([id], shots, true);
     });
-  const autoAll = async (forAutopilot = false) => {
-    let list = shots.filter(needsComp);
+  const autoAll = async (forAutopilot = false, base: ShortShot[] = shots) => {
+    let list = base.filter(needsComp);
     if (gaps.length) {
       const redo = await askConfirm(`${gaps.map((g) => `#${g.i + 1}`).join("、")} 的 3D 和分镜对不上，要按分镜重新摆（会换掉之前摆的 3D）。继续？`);
       if (!redo) list = list.filter((x) => !gaps.some((g) => g.x.id === x.id));
@@ -610,18 +614,49 @@ export function ShortStudio({
       if (forAutopilot) setAutoRes({ ok: false, text: "还有 3D 构图没摆好，先处理后再开始整条制作。" });
       return;
     }
-    startAuto(list.map((x) => x.id), shots, true, false, forAutopilot);
+    startAuto(list.map((x) => x.id), base, true, false, forAutopilot);
+  };
+  const fixStoryFirst = async (): Promise<ShortShot[] | null> => {
+    if (dirty) {
+      setMsg({ tone: "err", text: "先点保存，再点开始做" });
+      return null;
+    }
+    setStoryFixing(true);
+    setMsg({ tone: "ok", text: "先自动检查剧本，把对不上的文字改好（约 $0.03，1–3 分钟）…" });
+    try {
+      const r = await autoStoryFixAction(v.id);
+      if (r.result) apply({ error: r.error, result: r.result.state });
+      else apply({ error: r.error ?? "自动检查剧本没成功" });
+      if (r.error) {
+        setAutoRes({ ok: false, text: `自动检查剧本没成功：${r.error}` });
+        return shots;
+      }
+      if (!r.result) {
+        setAutoRes({ ok: false, text: "自动检查剧本没成功：没有收到最新剧本" });
+        return shots;
+      }
+      if (r.result.note) setAutoRes({ ok: true, text: r.result.note });
+      return r.result.state.video.shots;
+    } catch (e) {
+      const error = e instanceof Error ? e.message : "未知错误";
+      setMsg({ tone: "err", text: error });
+      setAutoRes({ ok: false, text: `自动检查剧本没成功：${error}` });
+      return shots;
+    } finally {
+      setStoryFixing(false);
+    }
   };
   const startAutopilot = async () => {
     setAutoRes(null);
-    if (shots.some(needsComp)) await autoAll(true);
+    const fresh = await fixStoryFirst();
+    if (!fresh) return;
+    if (fresh.some(needsComp)) await autoAll(true, fresh);
     else await openAutopilotQuote();
   };
   const bgCapture = (u: string) => {
     const id = new URL(u, window.location.origin).searchParams.get("shot");
     if (id) startAuto([id], shots, false);
   };
-  const [autoRes, setAutoRes] = useState<{ ok: boolean; text: string } | null>(null);
   const finishAll = async (run: AutoRun) => {
     const ok: string[] = [];
     const bad: string[] = [];
@@ -2349,7 +2384,7 @@ export function ShortStudio({
           {sc && !stale && sc.issues.length ? (
             <button
               type="button"
-              className={btn}
+              className={primary}
               disabled={busy}
               onClick={async () => {
                 if (!(await askConfirm(`让 AI 改掉这 ${sc.issues.length} 处，改完 K3 自动复查（约 $0.05）。\n\n已采用的镜头只改文字，已经出好的首帧和视频不动。\n\n确定吗？`))) return;
@@ -2732,8 +2767,12 @@ export function ShortStudio({
             ) : auto?.status === "paused" ? (
               <>
                 <p className="basis-full text-sm text-amber-100">自动制作已暂停：{auto.why || "需要你看一眼"}</p>
-                <button type="button" className={primary} disabled={busy || autopilotQuoteBusy} onClick={() => void openAutopilotQuote()}>
-                  {autopilotQuoteBusy ? "正在重新报价…" : "继续"}
+                <button type="button" className={primary} disabled={busy || storyFixing || autopilotQuoteBusy} onClick={async () => {
+                  const fresh = await fixStoryFirst();
+                  if (!fresh) return;
+                  await openAutopilotQuote();
+                }}>
+                  {storyFixing ? "正在检查剧本…" : autopilotQuoteBusy ? "正在重新报价…" : "继续"}
                 </button>
               </>
             ) : auto?.status === "done" && allAccepted ? (
@@ -2749,8 +2788,8 @@ export function ShortStudio({
                 </div>
               )
             ) : shots.length && !allAccepted ? (
-              <button className={`${primary} ml-auto px-4 py-2`} disabled={busy || !!autoFrame || autopilotQuoteBusy} onClick={() => void startAutopilot()}>
-                {autoFrame ? "正在摆 3D…" : autopilotQuoteBusy ? "正在报价…" : "开始做：自动做完整条"}
+              <button className={`${primary} ml-auto px-4 py-2`} disabled={busy || storyFixing || !!autoFrame || autopilotQuoteBusy} onClick={() => void startAutopilot()}>
+                {storyFixing ? "正在检查剧本…" : autoFrame ? "正在摆 3D…" : autopilotQuoteBusy ? "正在报价…" : "开始做：自动做完整条"}
               </button>
             ) : null}
             {go ? (
@@ -2787,10 +2826,43 @@ export function ShortStudio({
             </ul>
             <p className="mt-4 text-base font-semibold text-white">大约 {usd(autopilotQuote.total)}</p>
             <p className="mt-1 text-sm text-amber-200">最多 {usd(autopilotQuote.cap)}（有问题时会自动重出）</p>
+            {autopilotQuote.storyIssues.length ? (
+              <p className="mt-3 text-sm text-rose-200">这几处文字和画面对不上，AI 自动改过一次还没改好：</p>
+            ) : null}
             {autopilotQuote.blockers.length ? (
               <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-rose-300">
                 {autopilotQuote.blockers.map((x, i) => <li key={`${x}-${i}`}>{x}</li>)}
               </ul>
+            ) : null}
+            {autopilotQuote.storyIssues.length ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={busy || autopilotQuoteBusy}
+                  onClick={() => start(async () => {
+                    apply(await storyCheckAction(v.id, true));
+                    await openAutopilotQuote();
+                  })}
+                >
+                  让 AI 再改一次（约 $0.05）
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={busy || autopilotQuoteBusy}
+                  onClick={() => start(async () => {
+                    let last: { error?: string; result?: StudioState } | null = null;
+                    for (const issue of autopilotQuote.storyIssues) {
+                      last = await storyIgnoreAction(v.id, issue.shotId, issue.kind, issue.quote);
+                    }
+                    if (last) apply(last);
+                    await openAutopilotQuote();
+                  })}
+                >
+                  这几处不用管，照这样做
+                </button>
+              </div>
             ) : null}
             <p className="mt-4 text-xs text-neutral-400">摆 3D 时别关页面；之后可以关掉，平台在后台做完。</p>
             <div className="mt-5 flex justify-end gap-2">

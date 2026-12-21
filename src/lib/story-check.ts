@@ -52,13 +52,20 @@ export const storyStale = (v: V) => !v.storyCheck || !!v.storyCheck.error || v.s
 
 /** 这一镜还有没解决的剧本问题：出首帧 / 视频前拦住（空 = 放行） */
 /** 出视频（首帧已经有了）只看动作提示词和字幕里的问题 */
-export function storyBlock(v: V, shotId: string, kind: "frame" | "video" = "frame"): string {
-  if (storyStale(v)) return "";
+export function storyBlockIssues(v: V, shotId: string, kind: "frame" | "video" = "frame"): StoryIssue[] {
+  if (storyStale(v)) return [];
   const s = v.shots.find((x) => x.id === shotId);
-  const mine = v.storyCheck!.issues.filter((i) => i.shotId === shotId && (kind === "frame" || !s || !i.quote || s.motionPrompt.includes(i.quote) || s.caption.includes(i.quote)));
-  if (!s || !mine.length) return "";
+  if (!s) return [];
+  return v.storyCheck!.issues.filter((i) => i.shotId === shotId && (kind === "frame" || !s || !i.quote || s.motionPrompt.includes(i.quote) || s.caption.includes(i.quote)));
+}
+
+export function storyBlock(v: V, shotId: string, kind: "frame" | "video" = "frame"): string {
+  const s = v.shots.find((x) => x.id === shotId);
+  if (!s) return "";
+  const mine = storyBlockIssues(v, shotId, kind);
+  if (!mine.length) return "";
   const label = storyLabel(v, s);
-  return `${label} 的文字和别的镜头对不上，还没出图，没花出图的钱：${mine.map((i) => i.why).join("；")}。点「去看」，再点「一键改掉（只改文字）」，改完点「继续」`;
+  return `${label}：${mine.map((i) => i.why.replace(/[。.]+$/, "")).join("；")}。还没出图，没花出图的钱`;
 }
 
 /** 收 K3 返回的问题：只留存在的镜头、认识的种类，原话和原因截短 */
