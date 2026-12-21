@@ -107,7 +107,7 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
       {/* 共用场景库：看照片选场地（所有产品共用），没定场地照片的标出来 */}
       <div className="flex gap-2 overflow-x-auto pb-1">
         {scenes.map((x) => {
-          const ref = x.versions.some((y) => y.refJobId);
+          const ref = [...x.versions].reverse().find((y) => y.refJobId)?.refJobId;
           return (
             <button
               key={x.id}
