@@ -189,6 +189,8 @@ export interface ShortShot {
   logoLock?: { jobId: string; status: LogoLockStatus; file?: string; box?: [number, number, number, number]; at: string; off?: boolean; note?: string };
   /** 本镜场地（场地库 id + 版本 + 节日主题）；确认构图后锁定版本。旧数据没有时按 video.room 迁移 */
   scene?: ShotScene;
+  /** 用户在单镜上明确选择了场地；整条视频统一场地时不覆盖 */
+  scenePinned?: boolean;
   /** 第几个家庭（1 起）：同一家庭沿用演员和服装；换家庭时旧演员不当参考 */
   family?: number;
   /** 镜头级特殊要求：写进首帧和视频提示词，审片逐条核对 */

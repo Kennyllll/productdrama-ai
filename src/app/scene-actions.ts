@@ -43,6 +43,7 @@ export async function setShotSceneAction(
     const next = themedScene(sc, versionOf(sc, ver).v, cur.theme, cur.themeText);
     const geomChanged = next.id !== cur.id || next.v !== cur.v;
     s.scene = next;
+    if (patch.sceneId !== undefined || patch.v !== undefined) s.scenePinned = true;
     if (patch.family !== undefined) s.family = Math.max(1, Math.min(9, Math.round(patch.family)));
     if (patch.special !== undefined) s.special = patch.special.slice(0, 600);
     if (geomChanged) s.compFile = null;

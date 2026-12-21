@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropIgnored, parseStoryIssues, storyBlock, storyHash, storyKey, storyRewrites, storyStale } from "@/lib/story-check";
+import { dropIgnored, parseStoryIssues, storyBlock, storyHash, storyKey, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
 import type { ShortShot, ShortVideoData } from "@/lib/shorts";
 
 const shot = (id: string, caption: string, stage = "draft") => ({ id, beat: "b", stage, caption, description: "d", camera: "", productNote: "", framePrompt: "", motionPrompt: "" }) as unknown as ShortShot;
@@ -10,25 +10,95 @@ test("剧本改过：上次对账作废，不拦", () => {
   const v = vid();
   v.storyCheck = { hash: storyHash(v), at: "", pass: false, issues: [{ shotId: "b", kind: "holiday", quote: "Father's Day", why: "节日是 Boxing Day" }], fixed: [], usd: 0 };
   assert.equal(storyStale(v), false);
-  assert.match(storyBlock(v, "b"), /Father's Day.*退回构图/);
+  const block = storyBlock(v, "b");
+  assert.match(block, /^#2 b 的文字和别的镜头对不上/);
+  assert.match(block, /一键改掉/);
+  assert.ok(!block.includes("K3"));
+  assert.ok(!block.includes("Father's Day"));
   assert.equal(storyBlock(v, "a"), "");
   assert.equal(storyBlock(v, "b", "video"), "", "首帧已出：问题不在动作和字幕里，出视频不拦");
   v.shots[1].caption = "Get yours for Father's Day";
   v.storyCheck.hash = storyHash(v);
-  assert.match(storyBlock(v, "b", "video"), /Father's Day/);
+  assert.match(storyBlock(v, "b", "video"), /一键改掉/);
+  assert.ok(!storyBlock(v, "b", "video").includes("Father's Day"));
   v.shots[1].caption = "Get yours today.";
   assert.equal(storyStale(v), true);
   assert.equal(storyBlock(v, "b"), "");
 });
 
-test("K3 返回：不认识的镜头和种类丢掉；只改还在写剧本、而且有问题的镜头", () => {
+test("K3 返回：草稿可改所有文字，已开始制作的只改字幕，已采用的跳过", () => {
   const v = vid();
-  const issues = parseStoryIssues([{ shotId: "a", kind: "feature", quote: "parent handle", why: "产品没有推杆" }, { shotId: "x", kind: "feature", why: "?" }, { shotId: "a", kind: "style", why: "?" }], v);
-  assert.equal(issues.length, 1);
-  const rw = storyRewrites([{ shotId: "a", caption: "Quiet EVA wheels." }, { shotId: "b", caption: "x" }], v, [...issues, { shotId: "b", kind: "holiday", quote: "", why: "x" }]);
-  assert.deepEqual(rw, [{ shotId: "a", fields: { caption: "Quiet EVA wheels." }, changes: [] }]);
+  v.shots.push(shot("c", "Already made", "accepted"));
+  const issues = parseStoryIssues([
+    { shotId: "a", kind: "feature", quote: "parent handle", why: "产品没有推杆" },
+    { shotId: "x", kind: "feature", why: "?" },
+    { shotId: "a", kind: "style", why: "?" },
+    { shotId: "b", kind: "holiday", why: "节日不对" },
+    { shotId: "c", kind: "people", why: "人物不对" },
+  ], v);
+  assert.equal(issues.length, 3);
+  const rw = storyRewrites([
+    { shotId: "a", caption: "Quiet EVA wheels.", description: "draft description", camera: "draft camera", productNote: "draft product", framePrompt: "draft frame", motionPrompt: "draft motion" },
+    { shotId: "b", caption: "Use it today.", description: "do not change", camera: "do not change", productNote: "do not change", framePrompt: "do not change", motionPrompt: "do not change" },
+    { shotId: "c", caption: "accepted caption", description: "do not change" },
+  ], v, [...issues, { shotId: "b", kind: "holiday", quote: "", why: "x" }, { shotId: "c", kind: "people", quote: "", why: "x" }]);
+  assert.deepEqual(rw, [
+    { shotId: "a", fields: { caption: "Quiet EVA wheels.", description: "draft description", camera: "draft camera", productNote: "draft product", framePrompt: "draft frame", motionPrompt: "draft motion" }, changes: [] },
+    { shotId: "b", fields: { caption: "Use it today." }, changes: [] },
+  ]);
+  assert.deepEqual(storyRewrites([{ shotId: "b", description: "no caption" }], v, [{ shotId: "b", kind: "holiday", quote: "", why: "x" }]), []);
   const all = storyRewrites([{ shotId: "b", caption: "Get yours today.", changes: [{ quote: "Father's Day", now: "today" }] }], v, [{ shotId: "b", kind: "holiday", quote: "", why: "x" }], true);
   assert.deepEqual(all, [{ shotId: "b", fields: { caption: "Get yours today." }, changes: [{ quote: "Father's Day", now: "today" }] }], "一键改掉：已采用的也改文字");
+});
+
+const sceneShot = (
+  id: string,
+  sceneId: string,
+  overrides: Partial<Pick<ShortShot, "stage" | "hook" | "endCard" | "scenePinned">> = {},
+): Parameters<typeof unifyScenePlan>[0][number] => ({
+  id,
+  stage: "draft",
+  scene: { id: sceneId } as NonNullable<ShortShot["scene"]>,
+  hook: undefined,
+  endCard: false,
+  scenePinned: false,
+  ...overrides,
+});
+
+test("统一场地：多数场地获胜，平票按首个非自拍镜头", () => {
+  assert.deepEqual(unifyScenePlan([
+    sceneShot("bedroom-1", "bedroom"),
+    sceneShot("living", "living"),
+    sceneShot("bedroom-2", "bedroom"),
+  ]), [{ shotId: "living", sceneId: "bedroom" }]);
+  assert.deepEqual(unifyScenePlan([
+    sceneShot("first", "living"),
+    sceneShot("second", "bedroom"),
+  ]), [{ shotId: "second", sceneId: "living" }]);
+});
+
+test("统一场地：保留手动钉住的镜头，不把自拍开头或片尾计入场地票数", () => {
+  assert.deepEqual(unifyScenePlan([
+    sceneShot("pinned-bedroom", "bedroom", { scenePinned: true }),
+    sceneShot("bedroom", "bedroom"),
+    sceneShot("pinned-living", "living", { scenePinned: true }),
+  ]), []);
+  const plan = unifyScenePlan([
+    sceneShot("selfie", "living", { hook: { name: "自拍", selfie: true } }),
+    sceneShot("bedroom-1", "bedroom"),
+    sceneShot("bedroom-2", "bedroom"),
+    sceneShot("living-body", "living"),
+    sceneShot("end", "living", { endCard: true }),
+  ]);
+  assert.deepEqual(plan, [{ shotId: "living-body", sceneId: "bedroom" }]);
+});
+
+test("统一场地：不移动非草稿镜头", () => {
+  assert.deepEqual(unifyScenePlan([
+    sceneShot("bedroom-1", "bedroom"),
+    sceneShot("bedroom-2", "bedroom"),
+    sceneShot("locked", "living", { stage: "frame_ok" }),
+  ]), []);
 });
 
 test("点过「不用管」的问题：再报同一句（原话长短不同）也跳过", () => {

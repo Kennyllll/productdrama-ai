@@ -128,7 +128,7 @@ function ShotNode({ data }: NodeProps<Node<{ shotId: string }>>) {
       </div>
       {img ? <img src={img} alt="" className="h-40 w-full rounded-md bg-neutral-800 object-cover" draggable={false} /> : <div className="flex h-40 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有画面</div>}
       <p className="mt-1 line-clamp-2 text-xs text-neutral-300">{s.description || s.beat}</p>
-      {c.embedded && status?.why ? <p className="mt-1 line-clamp-2 text-[11px] text-rose-300">{status.why}</p> : null}
+      {c.embedded && status?.why ? <p className="mt-1 line-clamp-3 text-[11px] text-rose-300">{status.why}</p> : null}
       {c.embedded ? (
         <>
           <button
@@ -648,13 +648,44 @@ export function ShotCanvas(p: Props) {
     setMsg("已按镜头顺序连好，可以拖线改");
   };
 
+  const toolbar = (
+    <>
+      {!p.embedded ? (
+        <Link href={`/projects/${video.projectId}/shorts/${video.id}`} className={btn}>
+          ← 回到镜头列表
+        </Link>
+      ) : null}
+      <button type="button" className={btn} onClick={addNote}>
+        + 便签
+      </button>
+      <select className="nodrag rounded-md border border-white/15 bg-neutral-800 px-2 py-1 text-xs text-neutral-100" value="" onChange={(e) => addScene(e.target.value)}>
+        <option value="">+ 场景卡</option>
+        {p.library.map((sc) => (
+          <option key={sc.id} value={sc.id}>
+            {sc.name}
+          </option>
+        ))}
+      </select>
+      <button type="button" className={btn} onClick={linkInOrder}>
+        按镜头顺序连好
+      </button>
+      <button type="button" className="rounded-md bg-amber-400 px-2 py-1 text-xs font-semibold text-neutral-900 hover:bg-amber-300" onClick={ctx.play}>
+        ▶ 按连线预览
+      </button>
+      <span className="text-center text-[11px] text-neutral-400">{saved ? "已自动保存" : "保存中…"}</span>
+      <span className="text-[11px] text-neutral-400">{p.embedded ? "拖卡片摆位置 · 素材卡拖到镜头上 = 这一镜用它 · 滚轮缩放" : "拖卡片随便摆 · 从「结尾」拉线到下一镜「开头」 · 素材卡拖到镜头上 = 这一镜用它 · 滚轮缩放"}</span>
+    </>
+  );
   return (
     <CanvasCtx.Provider value={ctx}>
-      <div ref={box} className={`${p.embedded ? "h-[78vh] min-h-[32rem]" : "h-[calc(100vh-5rem)] min-h-[32rem]"} w-full overflow-hidden rounded-xl border border-white/10`}>
+      <div className={`${p.embedded ? "h-[78vh] min-h-[32rem] flex flex-col" : "h-[calc(100vh-5rem)] min-h-[32rem]"} w-full overflow-hidden rounded-xl border border-white/10`}>
+        {p.embedded ? <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-neutral-900/95 p-2 text-sm">{toolbar}</div> : null}
+        <div ref={box} className={p.embedded ? "min-h-0 flex-1" : "h-full w-full"}>
         <ReactFlow
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
+          className="h-full w-full"
           onNodesChange={onNodesChange}
           onNodeDragStop={onDragStop}
           onConnect={onConnect}
@@ -673,32 +704,7 @@ export function ShotCanvas(p: Props) {
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} />
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable nodeStrokeWidth={3} />
-          <Panel position="top-left" className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-neutral-900/95 p-2 text-sm">
-            {!p.embedded ? (
-              <Link href={`/projects/${video.projectId}/shorts/${video.id}`} className={btn}>
-                ← 回到镜头列表
-              </Link>
-            ) : null}
-            <button type="button" className={btn} onClick={addNote}>
-              + 便签
-            </button>
-            <select className="nodrag rounded-md border border-white/15 bg-neutral-800 px-2 py-1 text-xs text-neutral-100" value="" onChange={(e) => addScene(e.target.value)}>
-              <option value="">+ 场景卡</option>
-              {p.library.map((sc) => (
-                <option key={sc.id} value={sc.id}>
-                  {sc.name}
-                </option>
-              ))}
-            </select>
-            <button type="button" className={btn} onClick={linkInOrder}>
-              按镜头顺序连好
-            </button>
-            <button type="button" className="rounded-md bg-amber-400 px-2 py-1 text-xs font-semibold text-neutral-900 hover:bg-amber-300" onClick={ctx.play}>
-              ▶ 按连线预览
-            </button>
-            <span className="text-center text-[11px] text-neutral-400">{saved ? "已自动保存" : "保存中…"}</span>
-            <span className="text-[11px] text-neutral-400">{p.embedded ? "拖卡片摆位置 · 素材卡拖到镜头上 = 这一镜用它 · 滚轮缩放" : "拖卡片随便摆 · 从「结尾」拉线到下一镜「开头」 · 素材卡拖到镜头上 = 这一镜用它 · 滚轮缩放"}</span>
-          </Panel>
+          {!p.embedded ? <Panel position="top-left" className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-neutral-900/95 p-2 text-sm">{toolbar}</Panel> : null}
           {msg ? (
             <Panel position="bottom-center" className="flex items-center gap-3 rounded-lg border border-amber-400/40 bg-neutral-900 px-3 py-2 text-sm text-amber-100">
               {msg}
@@ -708,6 +714,7 @@ export function ShotCanvas(p: Props) {
             </Panel>
           ) : null}
         </ReactFlow>
+        </div>
       </div>
       {clips ? <Player clips={clips} onClose={() => setClips(null)} /> : null}
     </CanvasCtx.Provider>

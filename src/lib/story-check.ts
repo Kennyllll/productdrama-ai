@@ -20,6 +20,26 @@ export const storyLabel = (v: Pick<ShortVideoData, "shots">, s: Pick<ShortShot, 
   return s.hook ? `开头「${s.hook.name}」` : `#${i + 1}${s.beat ? ` ${s.beat}` : ""}`;
 };
 
+export function unifyScenePlan(
+  shots: Pick<ShortShot, "id" | "stage" | "scene" | "hook" | "endCard" | "scenePinned">[],
+): { shotId: string; sceneId: string }[] {
+  const eligible = shots.filter((s) => !s.hook?.selfie && !s.endCard && s.scene?.id);
+  if (!eligible.length) return [];
+  const counts = new Map<string, number>();
+  for (const s of eligible) {
+    const id = s.scene!.id;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const max = Math.max(...counts.values());
+  const target = eligible.find((s) => counts.get(s.scene!.id) === max)?.scene?.id;
+  if (!target) return [];
+  return shots.flatMap((s) =>
+    s.stage === "draft" && !s.scenePinned && !s.hook?.selfie && !s.endCard && s.scene?.id !== target
+      ? [{ shotId: s.id, sceneId: target }]
+      : [],
+  );
+}
+
 /** 剧本指纹：任何一镜的文字、节日或家庭改了，上次的对账就作废 */
 export function storyHash(v: V): string {
   const src = JSON.stringify([v.theme ?? "", v.themeText ?? "", v.families ?? {}, v.shots.map((s) => [s.id, ...STORY_FIELDS.map((k) => s[k] ?? "")])]);
@@ -36,8 +56,9 @@ export function storyBlock(v: V, shotId: string, kind: "frame" | "video" = "fram
   if (storyStale(v)) return "";
   const s = v.shots.find((x) => x.id === shotId);
   const mine = v.storyCheck!.issues.filter((i) => i.shotId === shotId && (kind === "frame" || !s || !i.quote || s.motionPrompt.includes(i.quote) || s.caption.includes(i.quote)));
-  if (!mine.length) return "";
-  return `剧本对账没过，没出图，出图的钱没花（对账本身的 K3 费用已记账）：${mine.map((i) => `「${i.quote}」${i.why}`).join("；")}。${s && s.stage !== "draft" ? "先点「退回构图」，" : ""}再点「剧本对账」让 AI 自动改好`;
+  if (!s || !mine.length) return "";
+  const label = storyLabel(v, s);
+  return `${label} 的文字和别的镜头对不上，还没出图，没花出图的钱：${mine.map((i) => i.why).join("；")}。点「去看」，再点「一键改掉（只改文字）」，改完点「继续」`;
 }
 
 /** 收 K3 返回的问题：只留存在的镜头、认识的种类，原话和原因截短 */
@@ -74,7 +95,7 @@ export function dropIgnored(issues: StoryIssue[], ignore: string[] | undefined):
   });
 }
 
-/** K3 给的改写：只认这轮被查出问题的镜头；all=false 时只改还在写剧本（draft）的，all=true（一键改掉）已采用的也改文字 */
+/** K3 给的改写：普通对账改草稿的全部文字、制作中的字幕；all=true（一键改掉）也改已采用镜头文字 */
 export function storyRewrites(
   raw: unknown,
   v: Pick<ShortVideoData, "shots">,
@@ -87,9 +108,15 @@ export function storyRewrites(
   return raw.flatMap((x) => {
     const o = (x ?? {}) as Record<string, unknown>;
     const s = v.shots.find((y) => y.id === o.shotId);
-    if (!s || (!all && s.stage !== "draft") || !bad.has(s.id)) return [];
+    if (!s || !bad.has(s.id) || (!all && s.stage === "accepted")) return [];
+    const captionOnly = !all && s.stage !== "draft";
     const fields: Partial<Record<StoryField, string>> = {};
-    for (const k of STORY_FIELDS) if (typeof o[k] === "string" && (o[k] as string).trim()) fields[k] = (o[k] as string).trim().slice(0, lim[k]);
+    for (const k of STORY_FIELDS) {
+      if ((!captionOnly || k === "caption") && typeof o[k] === "string" && (o[k] as string).trim()) {
+        fields[k] = (o[k] as string).trim().slice(0, lim[k]);
+      }
+    }
+    if (captionOnly && !fields.caption) return [];
     const changes = (Array.isArray(o.changes) ? o.changes : []).flatMap((c) => {
       const x = (c ?? {}) as Record<string, unknown>;
       return typeof x.quote === "string" && typeof x.now === "string" ? [{ quote: x.quote.trim().slice(0, 160), now: x.now.trim().slice(0, 160) }] : [];

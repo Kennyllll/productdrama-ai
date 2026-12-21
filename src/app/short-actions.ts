@@ -8,7 +8,7 @@ import { requireProductReady } from "@/lib/product-readiness-repo";
 import { getAdFacts } from "@/lib/ad-facts-repo";
 import { exportReport, formalExportError } from "@/lib/export-check";
 import { getBrainKey as brainKey, kimiChat, parseJson } from "@/lib/brain/kimi";
-import { dropIgnored, parseStoryIssues, STORY_FIELDS, storyBlock, storyHash, storyKey, storyLabel, storyRewrites, storyStale } from "@/lib/story-check";
+import { dropIgnored, parseStoryIssues, STORY_FIELDS, storyBlock, storyHash, storyKey, storyLabel, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
 import { previewPath } from "@/lib/export-paths";
 import { keyFromPath, putFile, readFile, storageKey } from "@/lib/storage";
 import { randomUUID } from "node:crypto";
@@ -237,6 +237,21 @@ function cleanHook(h: unknown, useSeconds: number): ShotHook {
 }
 
 
+function unifyVideoScenes(v: ShortVideo): string[] {
+  const { theme, themeText } = videoTheme(v);
+  const fixed: string[] = [];
+  for (const move of unifyScenePlan(v.shots)) {
+    const s = v.shots.find((x) => x.id === move.shotId);
+    const full = getScene(move.sceneId);
+    const latestVersion = full?.versions[full.versions.length - 1]?.v;
+    if (!s || !full || latestVersion === undefined) continue;
+    s.scene = themedScene(full, latestVersion, theme, themeText);
+    s.textBasis = basisOf(s, placeOf(v, s));
+    fixed.push(`${storyLabel(v, s)} 换成和其他镜头同一个场地「${full.name}」`);
+  }
+  return fixed;
+}
+
 function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
   const gen0 = Math.round(clampNum(s.genSeconds, VIDEO_MIN_SEC, 12, VIDEO_MIN_SEC));
   const want = Number(s.useSeconds);
@@ -274,6 +289,7 @@ function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
     textBasis: prev?.textBasis,
     // 场地、家庭、镜头特殊要求由场地地图管理，保存分镜时沿用服务器上的值
     scene: prev?.scene,
+    scenePinned: prev?.scenePinned,
     family: prev?.family,
     special: prev?.special,
     hook: s.hook ? cleanHook(s.hook, genSeconds) : s.hook === undefined ? prev?.hook : undefined,
@@ -1060,6 +1076,7 @@ export async function aiShotsAction(videoId: string): Promise<Result<StudioState
     v.shots.forEach((s, i) => (s.caption = caps[i]));
     v.room = guessRoom(c.setting);
     bindScenes(v);
+    unifyVideoScenes(v);
     v.budgetUsd = null;
     saveShortVideo(v);
     refresh(v);
@@ -2930,7 +2947,7 @@ function storyInput(v: ShortVideo, all = false) {
     productFacts: productText(v.projectId),
     families: fams.length ? fams : "no family bound: people are free, but must stay the same across all shots",
     theme: th.theme === "none" ? "none (no holiday or occasion at all)" : th.theme === "custom" ? th.themeText || "custom" : findTheme(th.theme).label,
-    shots: v.shots.map((s) => ({ shotId: s.id, label: storyLabel(v, s), editable: all || s.stage === "draft", selfie: !!s.hook?.selfie, beat: s.beat, place: storyPlace(v, s), ...Object.fromEntries(STORY_FIELDS.map((k) => [k, s[k] ?? ""])) })),
+    shots: v.shots.map((s) => ({ shotId: s.id, label: storyLabel(v, s), editable: all || s.stage === "draft" ? true : s.stage === "accepted" ? false : "caption", selfie: !!s.hook?.selfie, beat: s.beat, place: storyPlace(v, s), ...Object.fromEntries(STORY_FIELDS.map((k) => [k, s[k] ?? ""])) })),
   };
 }
 
@@ -2944,7 +2961,8 @@ const STORY_SYSTEM = [
   "5. continuity: openings (labels starting with 开头) and body shots must show the same people, the same place and the same time of day. A selfie opening (selfie=true) is filmed somewhere else on purpose (for example in a car): do not flag its place or light.",
   "place is the real 3D set each shot is filmed in. For place problems, flag the shot whose text names a different place than its own place (that text is wrong), never a shot whose text matches its place.",
   "Flag only real problems from these 5 kinds, not style or wording taste. quote = the exact words from the shot. why = one short sentence in plain Simplified Chinese for a non-technical user.",
-  "For every shot with editable=true that has a problem, also return a corrected version of all its fields that fixes every problem while keeping its beat, length, camera and role in the story. Use only features in productFacts. Keep the language of each field (caption in English, the others as they are).",
+  "editable says what you may rewrite: true = every field; \"caption\" = only caption (its picture is already being made, so return only caption for that shot); false = nothing.",
+  "For every shot with editable true or \"caption\" that has a problem you can fix within what it may rewrite, return a corrected version that fixes every problem while keeping its beat, length, camera and role in the story. Use only features in productFacts. Keep the language of each field (caption in English, the others as they are).",
   "In each rewrite, changes lists every fix: quote = the exact old words, now = the new words that replace them.",
   'Return JSON only: {"issues":[{"shotId","kind","quote","why"}],"rewrites":[{"shotId","caption","description","camera","productNote","framePrompt","motionPrompt","changes":[{"quote","now"}]}]}. No problems = empty arrays.',
 ].join("\n");
@@ -2958,6 +2976,12 @@ async function runStoryCheck(videoId: string, all = false) {
   let usd = 0;
   let issues: ReturnType<typeof parseStoryIssues> = [];
   try {
+    const sceneFixes = unifyVideoScenes(v);
+    if (sceneFixes.length) {
+      fixed.push(...sceneFixes);
+      saveShortVideo(v);
+      v = load(videoId);
+    }
     for (let round = 0; ; round++) {
       const { message, usage } = await kimiChat({ messages: [{ role: "system", content: STORY_SYSTEM }, { role: "user", content: JSON.stringify(storyInput(v, all)) }], effort: "low", json: true, maxTokens: 12_000, timeoutMs: 300_000 });
       usd += usage.usd;
@@ -3910,7 +3934,15 @@ export async function canvasLinkAction(videoId: string, shotId: string, kind: "s
     const v = load(videoId);
     const s = v.shots.find((x) => x.id === shotId);
     if (!s) throw new Error("镜头不存在");
-    if (kind === "scene" ? s.scene?.id === ref : famOf(s, v) === Number(ref)) return { result: state(videoId) };
+    if (kind === "scene" && s.scene?.id === ref) {
+      if (!s.scenePinned) {
+        s.scenePinned = true;
+        saveShortVideo(v);
+        refresh(v);
+      }
+      return { result: state(videoId) };
+    }
+    if (kind === "family" && famOf(s, v) === Number(ref)) return { result: state(videoId) };
     if (s.stage !== "draft" || s.frameJobId || s.videoJobId) throw new Error("这一镜已经确认构图或出过图：要换，先在镜头页点「退回构图」");
     if (listJobs(videoId).some((j) => j.shotId === s.id && (j.status === "submitting" || j.status === "submitted"))) throw new Error("这一镜正在生成，等生成完再换");
     if (kind === "scene") {
@@ -3918,6 +3950,7 @@ export async function canvasLinkAction(videoId: string, shotId: string, kind: "s
       if (!sc) throw new Error("场景不存在");
       const { theme, themeText } = videoTheme(v);
       s.scene = themedScene(sc, sc.versions[sc.versions.length - 1].v, theme, themeText);
+      s.scenePinned = true;
     } else {
       const slot = Number(ref);
       if (!Number.isInteger(slot) || slot < 1 || (slot > 1 && !v.families?.[String(slot)])) throw new Error("这条视频没有这个家庭");

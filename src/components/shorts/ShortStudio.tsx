@@ -2322,6 +2322,91 @@ export function ShortStudio({
       </section>
   );
   const focusedShot = focus ? shots.find((shot) => shot.id === focus) : null;
+  const storySection = (() => {
+    const sc = v.storyCheck;
+    const stale = storyStale(v);
+    const locked = sc && !stale && sc.issues.some((i) => v.shots.find((x) => x.id === i.shotId)?.stage !== "draft");
+    return (
+      <div className="mt-2 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={!sc || stale ? "text-amber-200/80" : sc.pass ? "text-emerald-300" : "text-rose-300"}>
+            剧本对账：{!sc ? "还没查，出首帧前会自动查" : sc.error ? `上次没查成（${sc.error}）` : stale ? "剧本改过，出首帧前会自动再查" : sc.pass ? "产品、人物、节日、前后都对得上" : `${sc.issues.length} 处对不上，这几镜出首帧会被拦住`}
+          </span>
+          <button
+            type="button"
+            className={btn}
+            disabled={busy}
+            title="大脑 K3 对照产品资料、家庭、节日和开头查每一镜；还没出图的镜头自动改写，已经在做的镜头只改字幕。"
+            onClick={() =>
+              start(async () => {
+                setMsg({ tone: "ok", text: "Kimi K3 对账中…（1–3 分钟）" });
+                apply(await storyCheckAction(v.id), "剧本对账完成");
+              })
+            }
+          >
+            {sc && !stale ? "重新对账" : "现在对账"}（Kimi K3，约 $0.03）
+          </button>
+          {sc && !stale && sc.issues.length ? (
+            <button
+              type="button"
+              className={btn}
+              disabled={busy}
+              onClick={async () => {
+                if (!(await askConfirm(`让 AI 改掉这 ${sc.issues.length} 处，改完 K3 自动复查（约 $0.05）。\n\n已采用的镜头只改文字，已经出好的首帧和视频不动。\n\n确定吗？`))) return;
+                start(async () => {
+                  setMsg({ tone: "ok", text: "AI 改写并复查中…（2–4 分钟）" });
+                  apply(await storyCheckAction(v.id, true), "改完了，复查结果在「剧本对账」里");
+                });
+              }}
+            >
+              一键改掉（只改文字）
+            </button>
+          ) : null}
+        </div>
+        {sc && !stale ? (
+          <ul className="list-disc space-y-0.5 pl-5">
+            {sc.fixes?.length
+              ? sc.fixes.map((f, k) => {
+                  const s = v.shots.find((x) => x.id === f.shotId);
+                  const n = s ? (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`) : "";
+                  return (
+                    <li key={`f${k}`} className={f.ok ? "text-emerald-300/90" : "text-rose-300/90"}>
+                      {f.ok ? "✓ 复查通过" : "✗ 还没改好"} · {n}：{f.why}
+                      {f.quote || f.now ? (
+                        <span className="block text-neutral-400">
+                          「{f.quote}」→「{f.now || "（整句重写）"}」
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })
+              : sc.fixed.map((f) => (
+                  <li key={f} className="text-emerald-300/90">{f}</li>
+                ))}
+            {sc.issues.map((i, k) => {
+              const s = v.shots.find((x) => x.id === i.shotId);
+              const n = s ? (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`) : "";
+              return (
+                <li key={k} className="text-rose-300/90">
+                  {n}：{i.quote ? `「${i.quote}」` : ""}{i.why}
+                  <button
+                    type="button"
+                    className="ml-2 rounded border border-white/15 px-1.5 text-[11px] text-neutral-300 hover:bg-white/10"
+                    disabled={busy}
+                    title="这一条不影响，不拦首帧和导出，以后 K3 再报也跳过（免费）"
+                    onClick={() => start(async () => apply(await storyIgnoreAction(v.id, i.shotId, i.kind, i.quote), "这一条不再管"))}
+                  >
+                    不用管
+                  </button>
+                </li>
+              );
+            })}
+            {locked ? <li className="text-neutral-400">已确认构图的镜头查的时候不自动改：点「一键改掉」只改文字，已出的画面不动</li> : null}
+          </ul>
+        ) : null}
+      </div>
+    );
+  })();
   const moreSettings = (
     <details className="text-xs text-neutral-400">
       <summary className="cursor-pointer select-none">
@@ -2362,91 +2447,7 @@ export function ShortStudio({
           ) : null}
         </div>
       ) : null}
-      {(() => {
-        const sc = v.storyCheck;
-        const stale = storyStale(v);
-        const locked = sc && !stale && sc.issues.some((i) => v.shots.find((x) => x.id === i.shotId)?.stage !== "draft");
-        return (
-          <div className="mt-2 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={!sc || stale ? "text-amber-200/80" : sc.pass ? "text-emerald-300" : "text-rose-300"}>
-                剧本对账：{!sc ? "还没查，出首帧前会自动查" : sc.error ? `上次没查成（${sc.error}）` : stale ? "剧本改过，出首帧前会自动再查" : sc.pass ? "产品、人物、节日、前后都对得上" : `${sc.issues.length} 处对不上，这几镜出首帧会被拦住`}
-              </span>
-              <button
-                type="button"
-                className={btn}
-                disabled={busy}
-                title="大脑 K3 对照产品资料、家庭、节日和开头查每一镜；还没确认构图的镜头有问题会自动改写"
-                onClick={() =>
-                  start(async () => {
-                    setMsg({ tone: "ok", text: "Kimi K3 对账中…（1–3 分钟）" });
-                    apply(await storyCheckAction(v.id), "剧本对账完成");
-                  })
-                }
-              >
-                {sc && !stale ? "重新对账" : "现在对账"}（Kimi K3，约 $0.03）
-              </button>
-              {sc && !stale && sc.issues.length ? (
-                <button
-                  type="button"
-                  className={btn}
-                  disabled={busy}
-                  onClick={async () => {
-                    if (!(await askConfirm(`让 AI 改掉这 ${sc.issues.length} 处，改完 K3 自动复查（约 $0.05）。\n\n已采用的镜头只改文字，已经出好的首帧和视频不动。\n\n确定吗？`))) return;
-                    start(async () => {
-                      setMsg({ tone: "ok", text: "AI 改写并复查中…（2–4 分钟）" });
-                      apply(await storyCheckAction(v.id, true), "改完了，复查结果在「剧本对账」里");
-                    });
-                  }}
-                >
-                  一键改掉（只改文字）
-                </button>
-              ) : null}
-            </div>
-            {sc && !stale ? (
-              <ul className="list-disc space-y-0.5 pl-5">
-                {sc.fixes?.length
-                  ? sc.fixes.map((f, k) => {
-                      const s = v.shots.find((x) => x.id === f.shotId);
-                      const n = s ? (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`) : "";
-                      return (
-                        <li key={`f${k}`} className={f.ok ? "text-emerald-300/90" : "text-rose-300/90"}>
-                          {f.ok ? "✓ 复查通过" : "✗ 还没改好"} · {n}：{f.why}
-                          {f.quote || f.now ? (
-                            <span className="block text-neutral-400">
-                              「{f.quote}」→「{f.now || "（整句重写）"}」
-                            </span>
-                          ) : null}
-                        </li>
-                      );
-                    })
-                  : sc.fixed.map((f) => (
-                      <li key={f} className="text-emerald-300/90">{f}</li>
-                    ))}
-                {sc.issues.map((i, k) => {
-                  const s = v.shots.find((x) => x.id === i.shotId);
-                  const n = s ? (s.hook ? `开头「${s.hook.name}」` : `#${v.shots.indexOf(s) + 1}`) : "";
-                  return (
-                    <li key={k} className="text-rose-300/90">
-                      {n}：{i.quote ? `「${i.quote}」` : ""}{i.why}
-                      <button
-                        type="button"
-                        className="ml-2 rounded border border-white/15 px-1.5 text-[11px] text-neutral-300 hover:bg-white/10"
-                        disabled={busy}
-                        title="这一条不影响，不拦首帧和导出，以后 K3 再报也跳过（免费）"
-                        onClick={() => start(async () => apply(await storyIgnoreAction(v.id, i.shotId, i.kind, i.quote), "这一条不再管"))}
-                      >
-                        不用管
-                      </button>
-                    </li>
-                  );
-                })}
-                {locked ? <li className="text-neutral-400">已确认构图的镜头查的时候不自动改：点「一键改掉」只改文字，已出的画面不动</li> : null}
-              </ul>
-            ) : null}
-          </div>
-        );
-      })()}
+      {!canvasMode ? storySection : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -2991,6 +2992,9 @@ export function ShortStudio({
               × 关上
             </button>
           </div>
+          {panel !== "export" && focusedShot && v.storyCheck && (v.storyCheck.error || (!storyStale(v) && v.storyCheck.issues.some((i) => i.shotId === focusedShot.id))) ? (
+            <div className="mb-4 rounded-xl border border-rose-400/40 bg-rose-950/20 p-3">{storySection}</div>
+          ) : null}
           {panel === "export" ? exportSection : shotSection}
         </aside>
       ) : null}

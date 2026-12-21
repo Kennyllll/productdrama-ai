@@ -75,7 +75,7 @@ export function canvasCardStatus(
 
     const run = running[shot.id];
     if (run?.error) {
-      result[shot.id] = { text: "没生成成功", tone: "attention", why: run.error, button: "去看" };
+      result[shot.id] = { text: "要你看一眼", tone: "attention", why: run.error, button: "去看" };
       continue;
     }
     if (run) {

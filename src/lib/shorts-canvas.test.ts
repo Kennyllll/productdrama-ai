@@ -92,7 +92,7 @@ test("画布镜头状态：做好、出视频中和任务失败", () => {
   });
   assert.deepEqual(status.done, { text: "做好了", tone: "done", button: "看 · 重做" });
   assert.deepEqual(status.video, { text: "出视频中", tone: "busy", button: "看一看" });
-  assert.deepEqual(status.error, { text: "没生成成功", tone: "attention", why: "视频生成超时", button: "去看" });
+  assert.deepEqual(status.error, { text: "要你看一眼", tone: "attention", why: "视频生成超时", button: "去看" });
 });
 
 test("自动制作暂停时只把正文顺序中的第一个未完成镜头标为要人检查", () => {
