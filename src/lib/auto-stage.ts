@@ -26,13 +26,20 @@ export interface AutoStage {
 
 const wrap = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
 
+export function normLayout(l: SetLayout, o: Pick<AutoStageOpts, "rig" | "items" | "members" | "len">): { layout: SetLayout; notes: string[] } {
+  const notes: string[] = [];
+  const pose = { figures: l.figures ?? [], bike: l.bike, bikeYaw: l.bikeYaw ?? 0, bikeLift: l.bikeLift ?? 0, bikePitch: l.bikePitch ?? 0, bikeRoll: l.bikeRoll ?? 0, bikeGround: l.bikeGround ?? 0 };
+  const r = normalizeStage(pose, o.rig, o.items, [l.camPos[0], l.camPos[1]], o.members, o.len);
+  notes.push(...r.notes);
+  return { layout: { ...l, ...r.doc, figures: r.doc.figures }, notes };
+}
+
 export function autoStage(l0: SetLayout, o: AutoStageOpts): AutoStage {
   const notes: string[] = [];
   const norm = (l: SetLayout): SetLayout => {
-    const pose = { figures: l.figures ?? [], bike: l.bike, bikeYaw: l.bikeYaw ?? 0, bikeLift: l.bikeLift ?? 0, bikePitch: l.bikePitch ?? 0, bikeRoll: l.bikeRoll ?? 0, bikeGround: l.bikeGround ?? 0 };
-    const r = normalizeStage(pose, o.rig, o.items, [l.camPos[0], l.camPos[1]], o.members, o.len);
+    const r = normLayout(l, o);
     for (const n of r.notes) if (!notes.includes(n)) notes.push(n);
-    return { ...l, ...r.doc, figures: r.doc.figures };
+    return r.layout;
   };
   let l = norm(l0);
   if (l.bike && !o.noProduct) {

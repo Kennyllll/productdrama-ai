@@ -73,6 +73,7 @@ import type { Scene } from "@/lib/shorts-scenes";
 import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision } from "@/lib/model-repo";
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
+import { needsHolder } from "@/lib/stage-rules";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
 import { cleanCarDraft, cleanShotNotes, dropGlare, dropSlow, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
@@ -1135,7 +1136,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
       if (!ok) throw new Error(msg);
     };
     switch (action) {
-      case "confirm_comp":
+      case "confirm_comp": {
         need(s.stage === "draft", "构图已确认过");
         need(!waitingFor(v, s.id), `按顺序做：先把 #${waitingFor(v, s.id)} 做到“采用”`);
         need(s.description.trim().length > 0, "「画面」还没写：用一句中文写这一镜拍什么");
@@ -1143,8 +1144,26 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
         need(!opMissing(s.operator), "拍摄者：勾了“空着的手入镜”，要先选动作");
         need(!!s.hook?.selfie || !filmerId(v, s, castOf(v.families, s.family ?? 1)?.members) || !(s.layout?.figures ?? []).some((f) => f.memberId === filmerId(v, s, castOf(v.families, s.family ?? 1)?.members)), "拿手机的人不能同时出现在画面里：换一个人拍，或者把这个人偶换成别人");
         need(s.hook?.scene === "car" || (!!s.layout && !!s.compFile && fs.existsSync(path.join(videoDir(v.projectId, v.id), s.compFile))), "先在 3D 布景里摆好机位，并保存 3D 构图");
+        const physicsBlock =
+          s.hook?.scene !== "car" &&
+          !/^\s*(无产品|没有产品|不出现产品)/.test(s.productNote ?? "") &&
+          !!s.layout?.bike &&
+          needsHolder(
+            {
+              figures: s.layout.figures ?? [],
+              bike: s.layout.bike,
+              bikeYaw: s.layout.bikeYaw ?? 0,
+              bikeLift: s.layout.bikeLift ?? 0,
+              bikePitch: s.layout.bikePitch ?? 0,
+              bikeRoll: s.layout.bikeRoll ?? 0,
+              bikeGround: s.layout.bikeGround ?? 0,
+            },
+            rigOf(v),
+          );
+        need(!physicsBlock, "车立着没人扶会倒：打开 3D 会自动让一个人扶住车把，保存后再确认构图");
         s.stage = "comp_ok";
         break;
+      }
       case "reopen_comp":
         need(s.stage !== "accepted", "已采用的镜头请先退回返工");
         s.stage = "draft";

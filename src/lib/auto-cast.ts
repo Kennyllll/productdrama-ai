@@ -73,11 +73,12 @@ const SEAT_TYPES = new Set(["sofa", "armchair", "chair", "bench"]);
 export const seatsOf = (items: { type: string; x: number; y: number; yaw?: number }[] = []): Seat[] => items.filter((i) => SEAT_TYPES.has(i.type)).map((i) => ({ x: i.x, y: i.y, yaw: i.yaw ?? 0 }));
 const SEATED: PoseTargets = { hip: [0, 0.45, -0.05], lean: 0.1, handL: [0.2, 0.5, 0.2], handR: [-0.2, 0.5, 0.2], footL: [0.15, 0.08, 0.45], footR: [-0.15, 0.08, 0.45] };
 
-export function castLayout(l: SetLayout, text: string, members: CastMember[], len = 0.8, seats: Seat[] = []): SetLayout {
+export function castLayout(l: SetLayout, text: string, members: CastMember[], len = 0.8, seats: Seat[] = [], others: { name: string }[] = []): SetLayout {
   if (l.figures?.length) return l;
   const low = text.toLowerCase();
   const named = members.filter((m) => m.name.trim() && low.includes(m.name.trim().toLowerCase())).slice(0, 4);
   if (!named.length) return l;
+  const allNames = [...members, ...others];
   const [bx, by] = l.bike ?? [0, 0];
   const n = Math.hypot(l.camPos[0] - bx, l.camPos[1] - by);
   const [ux, uy] = n > 1e-6 ? [(l.camPos[0] - bx) / n, (l.camPos[1] - by) / n] : [0, -1];
@@ -86,7 +87,7 @@ export function castLayout(l: SetLayout, text: string, members: CastMember[], le
   const halfL = Math.max(0.2, len / 2);
   const halfW = Math.max(0.2, len * 0.28);
   // 孩子自己的那段写了踩脚踏 / 蹬：是坐在车上做的（站在车旁够不着脚踏；只抓车把可以站着扶）
-  const rider = RIDE.test(text) ? named.find((m) => m.kind === "child") : named.find((m) => m.kind === "child" && KID_ON.test(ownText(text, m.name, members)));
+  const rider = RIDE.test(text) ? named.find((m) => m.kind === "child") : named.find((m) => m.kind === "child" && KID_ON.test(ownText(text, m.name, allNames)));
   // 站位：摄影机方向转 ±100°、±140°（在车两侧、略靠后），不站在摄影机和车之间
   const slots = [100, -100, 140, -140];
   let k = 0;
@@ -94,7 +95,7 @@ export function castLayout(l: SetLayout, text: string, members: CastMember[], le
     const id = `a${i + 1}`;
     const who = { memberId: m.id, ...(m.h ? { h: m.h } : {}) };
     if (m === rider) return { id, kind: m.kind, pose: "ride", onProduct: true, dx: 0, dy: 0, yaw: 0, ...who };
-    const near = (re: string) => new RegExp(re, "i").test(ownText(text, m.name, members));
+    const near = (re: string) => new RegExp(re, "i").test(ownText(text, m.name, allNames));
     if (seats.length && near("坐(?:在)?(?:沙发|椅子|长椅|单人沙发)")) {
       const st = seats.reduce((a, b) => (Math.hypot(a.x - bx, a.y - by) <= Math.hypot(b.x - bx, b.y - by) ? a : b));
       const sy = (st.yaw * Math.PI) / 180;
@@ -225,13 +226,14 @@ export function bindFigures<T extends SetLayout>(l: T, text: string, members: Ca
   return hit ? { ...l, figures } : l;
 }
 
-export function fillActions<T extends SetLayout>(l: T, text: string, members: { id: string; name: string }[]): T {
+export function fillActions<T extends SetLayout>(l: T, text: string, members: { id: string; name: string }[], others: { name: string }[] = []): T {
   if (!l.figures?.length) return l;
   let hit = false;
+  const allNames = [...members, ...others];
   const figures = l.figures.map((f) => {
     if (f.action?.trim() || !f.memberId) return f;
     const m = members.find((x) => x.id === f.memberId);
-    const action = m ? actionFromText(text, m.name, members) : "";
+    const action = m ? actionFromText(text, m.name, allNames) : "";
     if (!action) return f;
     hit = true;
     return { ...f, action };

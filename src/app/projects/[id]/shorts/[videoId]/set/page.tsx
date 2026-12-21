@@ -10,7 +10,7 @@ import { findLocalProject } from "@/lib/repo";
 import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
 import { videoTheme } from "@/lib/shorts";
 import { autoLayout, BACK_CAM } from "@/lib/shorts-set";
-import { autoStage } from "@/lib/auto-stage";
+import { autoStage, normLayout } from "@/lib/auto-stage";
 import { KB002_RIG } from "@/lib/figures";
 import { castLayout, fillActions, seatsOf } from "@/lib/auto-cast";
 import { basisOf, shotChecks } from "@/lib/shorts-sync";
@@ -59,6 +59,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
   const brainReady = Boolean(getBrainKey());
   const outdoorOf: Record<string, boolean> = {};
   const bindings: ShotBinding[] = v.shots.map((s, i) => {
+    const fam = castOf(v.families, s.family ?? 1)?.members ?? [];
     const sh = s.scene ?? legacyShotScene(scenes, v.room, videoTheme(v).theme);
     const sc = scenes.find((x) => x.id === sh.id) ?? scenes[0];
     outdoorOf[s.id] = sc.outdoor;
@@ -77,15 +78,16 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       closeUp: /特写|近景|close/i.test(s.camera ?? ""),
       backCam: BACK_CAM.test(s.camera ?? ""),
       sceneWarn: shotChecks({ ...s, layout: s.layout ?? autoLayout(s, i) }, basisOf(s, { name: sc.name, outdoor: sc.outdoor, sh, theme: videoTheme(v).theme === "custom" ? `custom:${videoTheme(v).themeText ?? ""}` : videoTheme(v).theme })).find((x) => x.startsWith("场地是")),
-      members: (castOf(v.families, s.family ?? 1)?.members ?? []).filter((m) => !!s.hook?.selfie || m.id !== filmerId(v, s, castOf(v.families, s.family ?? 1)?.members)).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100, role: m.role, label: `${m.name}（${roleOf(m.role).label}，${(m.heightCm / 100).toFixed(2)} 米）` })),
+      members: fam.filter((m) => !!s.hook?.selfie || m.id !== filmerId(v, s, fam)).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100, role: m.role, label: `${m.name}（${roleOf(m.role).label}，${(m.heightCm / 100).toFixed(2)} 米）` })),
     };
+    const others = fam.filter((m) => !(stage[s.id].members ?? []).some((x) => x.id === m.id));
     // 没摆过、或摆过但一个人都没有（分镜写了人）：按分镜文字摆人
     if (!s.layout?.figures?.length) {
-      const c = castLayout(stage[s.id].layout, nameRoles(`${s.camera} ${s.description}`, stage[s.id].members ?? []), stage[s.id].members ?? [], stage[s.id].productLen, seatsOf(sceneItems[s.id]));
+      const c = castLayout(stage[s.id].layout, nameRoles(`${s.camera} ${s.description}`, fam), stage[s.id].members ?? [], stage[s.id].productLen, seatsOf(sceneItems[s.id]), others);
       stage[s.id].layout = c;
     }
     // 人偶「动作」栏空着就按分镜填好（没确认构图的镜头）
-    if (s.stage === "draft") stage[s.id].layout = fillActions(stage[s.id].layout, s.description, stage[s.id].members ?? []);
+    if (s.stage === "draft") stage[s.id].layout = fillActions(stage[s.id].layout, s.description, stage[s.id].members ?? [], others);
     // 没保存过的镜头：平台按固定顺序一次摆好（人 → 机位 → 拍头 → 挪道具），3D 页打开时直接用，不再各自改
     if (!s.layout && s.stage === "draft" && !carIds.has(s.id)) {
       const a = autoStage(stage[s.id].layout, { rig: (base ? getRig(base.id) : null) ?? KB002_RIG, items: sceneItems[s.id], members: stage[s.id].members ?? [], len: stage[s.id].productLen ?? 0.8, close: Boolean(stage[s.id].closeUp), backCam: Boolean(stage[s.id].backCam), noProduct: Boolean(stage[s.id].noProduct) });
@@ -98,6 +100,34 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
     else if (!s.layout.figures?.length && cast.figures?.length) {
       shots[i].edited = { ...s.layout, figures: cast.figures, figure: true, source: cast.source };
       shots[i].needsCapture = true;
+    }
+    if (s.layout && s.stage === "draft" && !carIds.has(s.id) && !stage[s.id].noProduct) {
+      const layout = stage[s.id].layout;
+      const before = JSON.stringify([
+        layout.figures ?? [],
+        layout.bike,
+        layout.bikeYaw ?? 0,
+        layout.bikeLift ?? 0,
+        layout.bikePitch ?? 0,
+        layout.bikeRoll ?? 0,
+        layout.bikeGround ?? 0,
+      ]);
+      const result = normLayout(layout, { rig: (base ? getRig(base.id) : null) ?? KB002_RIG, items: sceneItems[s.id], members: stage[s.id].members ?? [], len: stage[s.id].productLen ?? 0.8 });
+      const after = JSON.stringify([
+        result.layout.figures ?? [],
+        result.layout.bike,
+        result.layout.bikeYaw ?? 0,
+        result.layout.bikeLift ?? 0,
+        result.layout.bikePitch ?? 0,
+        result.layout.bikeRoll ?? 0,
+        result.layout.bikeGround ?? 0,
+      ]);
+      if (before !== after) {
+        stage[s.id].layout = result.layout;
+        stage[s.id].auto = { moves: [], note: result.notes.join("；") };
+        shots[i].edited = result.layout;
+        shots[i].needsCapture = true;
+      }
     }
     return { code: s.id, label: labelOf(s, i), scene: sh, family: s.family ?? 1, special: s.special ?? "", locked: shots[i].locked };
   });

@@ -68,6 +68,17 @@ test("写了「指着」就摆指向、「扶着」就摆双手扶，并且站�
   assert.ok(Math.hypot(d.dx, d.dy) < Math.hypot(s[0].dx, s[0].dy));
 });
 
+test("未出镜的拍摄者不把自己的蹲姿动作算到 Zoe 头上", () => {
+  const text = "Zoe 想把车推到儿童房门外去，车头卡在地毯边缘没有过去，Zoe 推了两下没推动，皱起脸有点着急。Maya 走过来，没有直接帮她推，而是蹲下指了指座椅后面露出的座管，又比比车把高度，示意 Zoe 换个方向。";
+  const members = [{ id: "zoe", name: "Zoe", kind: "child" as const }];
+  const others = [{ name: "Maya" }];
+  const base = autoLayout({ camera: "中景", description: text }, 3);
+  const cast = castLayout(base, text, members, 0.8, [], others);
+  assert.equal(cast.figures?.[0].pose, "hold");
+  const withActions = fillActions({ ...cast, figures: cast.figures!.map((f) => ({ ...f, action: "" })) }, text, members, others);
+  assert.doesNotMatch(withActions.figures?.[0].action ?? "", /Maya|蹲/);
+});
+
 test("写了「坐在长椅上」就摆坐姿，「推出」车就摆扶车", () => {
   const base = autoLayout({ camera: "中景", description: "" }, 2);
   const l = castLayout(base, "爸爸Daniel从车库推出平衡车，妈妈Aiko坐在长椅上鼓掌", fam, 0.8);
