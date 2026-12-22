@@ -1,10 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropIgnored, parseStoryIssues, storyBlock, storyBlockIssues, storyHash, storyKey, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
+import { dropIgnored, parseStoryIssues, storyBlock, storyBlockIssues, storyHash, storyKey, storyRecovery, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
 import type { ShortShot, ShortVideoData } from "@/lib/shorts";
 
 const shot = (id: string, caption: string, stage = "draft") => ({ id, beat: "b", stage, caption, description: "d", camera: "", productNote: "", framePrompt: "", motionPrompt: "" }) as unknown as ShortShot;
 const vid = (): Pick<ShortVideoData, "shots" | "theme" | "themeText" | "families" | "storyCheck"> => ({ theme: "custom", themeText: "Boxing Day", shots: [shot("a", "But this trike has a parent handle!"), shot("b", "Ok", "comp_ok")] });
+
+test("草稿可直接修剧本；旧的暂停原因可以重新检查，不用退回构图", () => {
+  const v = vid();
+  v.storyCheck = { hash: storyHash(v), at: "", pass: false, issues: [{ shotId: "a", kind: "continuity", quote: "living room", why: "场地是儿童房" }], fixed: [], usd: 0 };
+  assert.equal(storyRecovery(v, "a"), "repair");
+  assert.equal(storyRecovery(v, "b"), null);
+  assert.equal(storyRecovery(v), "repair");
+  v.shots[0].caption = "in her room";
+  assert.equal(storyRecovery(v, "a", "剧本对账没过，没出图"), "check");
+  assert.equal(storyRecovery(v, "a", "网络中断"), null);
+});
 
 test("剧本改过：上次对账作废，不拦", () => {
   const v = vid();

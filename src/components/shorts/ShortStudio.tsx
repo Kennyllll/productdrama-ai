@@ -124,7 +124,7 @@ import { filmSeconds } from "@/lib/short-music";
 import { maxWords, VOICES, voiceSlots, wordCount } from "@/lib/short-voice";
 import { NeedKey } from "@/components/shorts/NeedKey";
 import { exportReport } from "@/lib/export-check";
-import { storyStale } from "@/lib/story-check";
+import { storyRecovery, storyStale } from "@/lib/story-check";
 import { EMPTY_FACTS, type AdFacts } from "@/lib/ad-compliance";
 import type { KitData } from "@/lib/product-kit";
 import { canvasCardStatus } from "@/lib/shorts-canvas";
@@ -234,6 +234,31 @@ export function ShortStudio({
   } | null>(null);
   const v = st.video;
   const canvasMode = view === "canvas" && shots.length > 0 && !!canvasData;
+  const repairStory = async (reprice = false) => {
+    if (dirty) {
+      setMsg({ tone: "err", text: "先保存你的修改，再检查剧本。" });
+      return;
+    }
+    if (!(await askConfirm("检查并修正剧本文字和场地（约 $0.05）。已经出好的画面不变。确定吗？"))) return;
+    setStoryFixing(true);
+    setMsg({ tone: "ok", text: "正在检查并修正剧本…" });
+    try {
+      const r = await storyCheckAction(v.id, true);
+      apply(r, "剧本已重新检查；还有问题会显示在下面。");
+      if (reprice && !r.error) await openAutopilotQuote();
+    } catch {
+      setMsg({ tone: "err", text: "没能完成剧本检查，请再试一次。" });
+    } finally {
+      setStoryFixing(false);
+    }
+  };
+  const storyFixButton = (shotId?: string, error?: string) => {
+    const recovery = storyRecovery(v, shotId, error);
+    if (!recovery) return null;
+    return <button type="button" className={primary} disabled={busy || storyFixing} onClick={() => void repairStory()}>
+      {storyFixing ? "正在检查剧本…" : recovery === "repair" ? "一键修正剧本…" : "重新检查并修正剧本…"}
+    </button>;
+  };
   const openAutopilotQuote = async () => {
     setAutopilotQuoteBusy(true);
     try {
@@ -1565,6 +1590,7 @@ export function ShortStudio({
                           #{i + 1} {name}这次没生成成功
                         </p>
                         <p className="text-xs text-rose-200/80">{r.error}</p>
+                        {storyFixButton(s.id, r.error)}
                         <button
                           className={`${btn} mt-2`}
                           onClick={() =>
@@ -2381,22 +2407,7 @@ export function ShortStudio({
           >
             {sc && !stale ? "重新对账" : "现在对账"}（Kimi K3，约 $0.03）
           </button>
-          {sc && !stale && sc.issues.length ? (
-            <button
-              type="button"
-              className={primary}
-              disabled={busy}
-              onClick={async () => {
-                if (!(await askConfirm(`让 AI 改掉这 ${sc.issues.length} 处，改完 K3 自动复查（约 $0.05）。\n\n已采用的镜头只改文字，已经出好的首帧和视频不动。\n\n确定吗？`))) return;
-                start(async () => {
-                  setMsg({ tone: "ok", text: "AI 改写并复查中…（2–4 分钟）" });
-                  apply(await storyCheckAction(v.id, true), "改完了，复查结果在「剧本对账」里");
-                });
-              }}
-            >
-              一键改掉（只改文字）
-            </button>
-          ) : null}
+          {storyFixButton()}
         </div>
         {sc && !stale ? (
           <ul className="list-disc space-y-0.5 pl-5">
@@ -2767,6 +2778,7 @@ export function ShortStudio({
             ) : auto?.status === "paused" ? (
               <>
                 <p className="basis-full text-sm text-amber-100">自动制作已暂停：{auto.why || "需要你看一眼"}</p>
+                {storyFixButton(undefined, auto.why)}
                 <button type="button" className={primary} disabled={busy || storyFixing || autopilotQuoteBusy} onClick={async () => {
                   const fresh = await fixStoryFirst();
                   if (!fresh) return;
@@ -2839,11 +2851,8 @@ export function ShortStudio({
                 <button
                   type="button"
                   className={primary}
-                  disabled={busy || autopilotQuoteBusy}
-                  onClick={() => start(async () => {
-                    apply(await storyCheckAction(v.id, true));
-                    await openAutopilotQuote();
-                  })}
+                  disabled={busy || autopilotQuoteBusy || storyFixing}
+                  onClick={() => void repairStory(true)}
                 >
                   让 AI 再改一次（约 $0.05）
                 </button>

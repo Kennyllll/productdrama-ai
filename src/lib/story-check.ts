@@ -50,6 +50,12 @@ export function storyHash(v: V): string {
 
 export const storyStale = (v: V) => !v.storyCheck || !!v.storyCheck.error || v.storyCheck.hash !== storyHash(v);
 
+export function storyRecovery(v: V, shotId?: string, error?: string): "repair" | "check" | null {
+  if (!storyStale(v) && v.storyCheck!.issues.some((issue) => !shotId || issue.shotId === shotId)) return "repair";
+  if (/^(?:剧本对账|剧本文字)/.test(error ?? "")) return "check";
+  return null;
+}
+
 /** 这一镜还有没解决的剧本问题：出首帧 / 视频前拦住（空 = 放行） */
 /** 出视频（首帧已经有了）只看动作提示词和字幕里的问题 */
 export function storyBlockIssues(v: V, shotId: string, kind: "frame" | "video" = "frame"): StoryIssue[] {
