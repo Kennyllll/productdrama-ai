@@ -1,5 +1,7 @@
 "use client";
 
+import { useUpdateDraft } from "@/lib/use-update-draft";
+
 import { askConfirm } from "@/components/ConfirmHost";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -50,6 +52,15 @@ export function NewShortForm({
   const [color, setColor] = useState("");
   const ask = gaps.find((g) => g.fields?.length);
   const [facts, setFacts] = useState<Record<string, string>>(() => Object.fromEntries((ask?.fields ?? []).map((f) => [f.key, f.value])));
+  useUpdateDraft(`new-video:${projectId}`, { title, pick, theme, themeText, fam, color, facts }, (draft) => {
+    setTitle(draft.title);
+    setPick(draft.pick);
+    setTheme(draft.theme);
+    setThemeText(draft.themeText);
+    setFam(draft.fam);
+    setColor(draft.color);
+    setFacts(draft.facts);
+  });
   const confirmFacts = () =>
     start(async () => {
       const r = await confirmBibleAction(projectId, facts);

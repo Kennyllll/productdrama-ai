@@ -1,5 +1,7 @@
 "use client";
 
+import { useUpdateDraft } from "@/lib/use-update-draft";
+
 import { askConfirm } from "@/components/ConfirmHost";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { saveShortAngleAction, saveShortCompAction, saveShortLayoutAction, setShotFilmerAction, setShotOperatorAction, shotStageAction } from "@/app/short-actions";
@@ -131,6 +133,7 @@ export function ShortSet({
   useEffect(() => setTip(!localStorage.getItem("pd-3d-tip")), []);
   const [stageDirty, setStageDirty] = useState(false);
   const [camDirty, setCamDirty] = useState(false);
+  useUpdateDraft(`camera:${videoId}:${code}`, camDirty ? camLive : null, (cam) => setBrainCam({ ...cam, n: Date.now() }));
   // 摆位已存、正在截构图：不再算“有改动未保存”，刷新也不拦
   const [leaving, setLeaving] = useState(false);
   const dirty = (stageDirty || camDirty) && !leaving;

@@ -1,5 +1,7 @@
 "use client";
 
+import { useUpdateDraft } from "@/lib/use-update-draft";
+
 import { askConfirm } from "@/components/ConfirmHost";
 import { FACE_RE, faceFix, productView, sideCam } from "@/lib/shorts-set";
 import type { CastOption } from "@/lib/families";
@@ -689,6 +691,7 @@ export function StageEditor({
     });
   const rigChanged = !same(doc.rig, init.current.rig);
   const anyChanged = itemsChanged || layoutChanged || rigChanged;
+  useUpdateDraft(`stage:${videoId}:${shotCode}`, anyChanged ? doc : null, setDoc);
   useEffect(() => {
     onDirty?.(anyChanged && !(compact && locked));
   }, [anyChanged, onDirty, compact, locked]);

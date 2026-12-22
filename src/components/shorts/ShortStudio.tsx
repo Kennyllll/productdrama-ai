@@ -17,6 +17,7 @@ import { RunProgress } from "@/components/shorts/RunProgress";
 import { NearToast } from "@/components/NearToast";
 import { DisabledWhy } from "@/components/DisabledWhy";
 import { useLeaveGuard } from "@/lib/use-leave-guard";
+import { useUpdateDraft } from "@/lib/use-update-draft";
 import { useRunPoll } from "@/lib/use-run-poll";
 import { OperatorPicker } from "@/components/shorts/OperatorPicker";
 import { effectDef } from "@/lib/hook-effects";
@@ -216,6 +217,11 @@ export function ShortStudio({
   const [storyFixing, setStoryFixing] = useState(false);
   const [autoRes, setAutoRes] = useState<{ ok: boolean; text: string } | null>(null);
   useLeaveGuard(dirty);
+  useUpdateDraft(`studio:${initial.video.id}`, dirty || brief !== st.video.brief ? { shots, dirty, brief } : null, (draft) => {
+    setShots(draft.shots);
+    setDirty(draft.dirty);
+    setBrief(draft.brief);
+  });
   const [pending, setPending] = useState<Pending | null>(null);
   const [autopilotQuote, setAutopilotQuote] = useState<AutopilotQuoteView | null>(null);
   const [autopilotQuoteBusy, setAutopilotQuoteBusy] = useState(false);
