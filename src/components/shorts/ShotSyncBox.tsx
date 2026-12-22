@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { askConfirm } from "@/components/ConfirmHost";
+import { TEXT_EDIT_USD } from "@/lib/short-check-cost";
 import type { SetLayout } from "@/lib/production-repo";
 import { figuresOf, KB002_RIG, type ProductRig } from "@/lib/figures";
 import type { CastOption } from "@/lib/families";
@@ -106,13 +108,15 @@ export function ShotSyncBox({
   ) : null;
   const showLive = !!now && (now.stale || now.extra.length > 0 || now.notes.length > 0);
   const n = sync.changes.length + sync.issues.length + (sync.fix3d?.length ?? 0);
-  const rewrite = (feedback = "", draftFields?: Record<TextField, string>) =>
+  const rewrite = async (feedback = "", draftFields?: Record<TextField, string>) => {
+    if (!(await askConfirm(`让 AI 按 3D 改写文字，预估 $${TEXT_EDIT_USD.toFixed(2)}。先预览，不会直接保存或出图。确定吗？`))) return;
     start(async () => {
       setMsg("");
       const r = await rewriteShotAction(videoId, shotId, { feedback, draft: draftFields });
       if (r.error) setMsg(`⚠ ${r.error}`);
       else if (r.result) setProp(r.result);
     });
+  };
   const apply = (p: Proposal) =>
     start(async () => {
       const r = await applyShotTextAction(videoId, shotId, p.fields);

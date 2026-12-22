@@ -50,6 +50,11 @@ export function storyHash(v: V): string {
 
 export const storyStale = (v: V) => !v.storyCheck || !!v.storyCheck.error || v.storyCheck.hash !== storyHash(v);
 
+export const storyNeedsAutoFix = (v: V) => storyStale(v) || v.shots.some((s) =>
+  !s.endCard && s.stage !== "accepted" &&
+  storyBlockIssues(v, s.id, ["frame_ok", "video_ready"].includes(s.stage) ? "video" : "frame").length > 0,
+);
+
 export function storyRecovery(v: V, shotId?: string, error?: string): "repair" | "check" | null {
   if (!storyStale(v) && v.storyCheck!.issues.some((issue) => !shotId || issue.shotId === shotId)) return "repair";
   if (/^(?:剧本对账|剧本文字)/.test(error ?? "")) return "check";

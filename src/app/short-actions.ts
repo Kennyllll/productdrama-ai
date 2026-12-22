@@ -8,10 +8,11 @@ import { requireProductReady } from "@/lib/product-readiness-repo";
 import { getAdFacts } from "@/lib/ad-facts-repo";
 import { exportReport, formalExportError } from "@/lib/export-check";
 import { getBrainKey as brainKey, kimiChat, parseJson } from "@/lib/brain/kimi";
-import { dropIgnored, parseStoryIssues, STORY_FIELDS, storyBlock, storyBlockIssues, storyHash, storyKey, storyLabel, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
+import { dropIgnored, parseStoryIssues, STORY_FIELDS, storyBlock, storyBlockIssues, storyHash, storyKey, storyLabel, storyNeedsAutoFix, storyRewrites, storyStale, unifyScenePlan } from "@/lib/story-check";
 import { previewPath } from "@/lib/export-paths";
 import { keyFromPath, putFile, readFile, storageKey } from "@/lib/storage";
 import { randomUUID } from "node:crypto";
+import { approvedPriceMatches, STORY_CHECK_USD, visualCheckUsd } from "@/lib/short-check-cost";
 import { revalidatePath } from "next/cache";
 import { AiError, chatJson } from "@/lib/ai/client";
 import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend, realismRefJob, measureFilmerHand, filmerHandIssues } from "@/lib/vision-qa";
@@ -299,21 +300,6 @@ function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
 
 const EN_STALE = "en-stale";
 
-async function englishFromChinese(s: ShortShot): Promise<{ framePrompt?: string; motionPrompt?: string }> {
-  const { data } = await chatJson({
-    system: "The user edited the Chinese description and camera of one shot of a phone-filmed TikTok product video. Rewrite the two English prompts to match them. framePrompt: only facial expression and gaze, light, mood and small details of the first frame; no positions, poses, shot size, close-ups, camera, clothes, age, hair or ethnicity. Only say what IS there: never write negatives (no \"no film grain\", \"not cinematic\") and never use the words sparkle, glow, shine, film grain, cinematic or bokeh. motionPrompt: what happens during the clip in two or three plain sentences; when two or more people are in the shot, write a real back-and-forth in 2-3 beats (one does something to or with the other: talks, hands something over, helps, teases, points something out; the other reacts), and faces change with the action (talking, laughing out loud, surprised, concentrating), never one held smile or two people just smiling at each other; no camera movement; people never look straight into the lens; say what each person looks at (the handlebar, the product, another person), never just \"ahead\" or \"forward\". Use the people's names as written. Output json: {\"framePrompt\":\"\",\"motionPrompt\":\"\"}",
-    user: JSON.stringify({ description: s.description, camera: s.camera, productState: s.productNote, oldFramePrompt: s.framePrompt, oldMotionPrompt: s.motionPrompt }),
-    maxTokens: 800,
-    thinking: false,
-    timeoutMs: 60_000,
-  });
-  const d = data as { framePrompt?: unknown; motionPrompt?: unknown };
-  return {
-    ...(typeof d.framePrompt === "string" && d.framePrompt.trim() ? { framePrompt: d.framePrompt.trim().slice(0, 2000) } : {}),
-    ...(typeof d.motionPrompt === "string" && d.motionPrompt.trim() ? { motionPrompt: d.motionPrompt.trim().slice(0, 2000) } : {}),
-  };
-}
-
 export async function saveShortVideoAction(
   videoId: string,
   patch: { title?: string; brief?: string; templateId?: string; resolution?: VideoResolution; sound?: boolean; exportSound?: boolean; musicOn?: boolean; conceptId?: string | null; shots?: Partial<ShortShot>[]; exportHooks?: string[]; captions?: boolean; colorId?: string | null },
@@ -346,16 +332,11 @@ export async function saveShortVideoAction(
       await trashShots(v, v.shots.filter((s) => !kept.some((k) => k.id === s.id)), "删除镜头");
       v.shots = [...kept.filter((s) => s.hook), ...kept.filter((s) => !s.hook)];
       v.hooksReady = true;
-      // 只改了中文画面 / 机位：英文出图和动作提示词跟着改，否则生成时还用旧的
       for (const s of v.shots) {
         const p = old.find((x) => x.id === s.id);
         if (p && (p.description !== s.description || p.camera !== s.camera || p.productNote !== s.productNote) && p.framePrompt === s.framePrompt && p.motionPrompt === s.motionPrompt) {
-          const en = await englishFromChinese(s).catch(() => englishFromChinese(s)).catch(() => ({}));
-          const ok = Object.keys(en).length > 0;
-          Object.assign(s, en);
           s.issues = (s.issues ?? []).filter((x) => x.id !== EN_STALE);
-          // 文字模型不在（没 Key / 没回应）：出图直接用中文，不让新手去改英文
-          if (!ok) Object.assign(s, zhPrompts(s));
+          Object.assign(s, zhPrompts(s));
         }
       }
       // 文字改过（或第一次保存）：记下这份文字对应的 3D
@@ -2149,6 +2130,11 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const s = v.shots.find((x) => x.id === shotId);
   if (!s) throw new Error("镜头不存在");
   if (kind === "video" && s.hook?.selfie && !s.hook.line?.trim()) throw new Error("自拍台词必填：在「生成视频」旁边填");
+  const checks = {
+    storyCheckUsd: kind !== "scene" && brainKey() && storyStale(v) ? STORY_CHECK_USD : 0,
+    visualCheckUsd: visionReady() ? visualCheckUsd(kind) : 0,
+  };
+  const blockedStory = kind !== "scene" && brainKey() ? storyBlock(v, shotId, kind) : "";
   const held: GenJob[] = reservedOf(videoId).map((r) => ({ id: `held-${r.shotId}`, videoId, shotId: r.shotId, kind: r.kind, model: "", paramsHash: "", seconds: 0, estUsd: r.usd, actualUsd: null, status: "submitting", requestId: null, reason: "", isTest: false, hasOutput: false, error: null, createdAt: new Date().toISOString() }));
   const jobs = [...listJobs(videoId).map(toJobView), ...held];
   if (fix === "bar") {
@@ -2166,10 +2152,11 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     if (!plan) throw new Error("车把标的点不清楚，裁不出车把这一块：只能整张重出");
     const prompt = barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "");
     const hash = paramsKey("frame", { prompt, resolution: BAR_PATCH_MODEL, frameJobId: base.id });
-    const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: BAR_PATCH_USD, seconds: 0, reason, overLimit });
+    const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: BAR_PATCH_USD, seconds: 0, reason, overLimit, ...checks });
     quote.model = BAR_PATCH_MODEL;
+    if (blockedStory) quote.blocked.push(blockedStory);
     quote.resolution = `只擦掉横杆中段和立管上半截重画，握把和手不动：从原图裁 ${plan.box.width}×${plan.box.height}，放大到 ${plan.size.width}×${plan.size.height}（约 ${((plan.size.width * plan.size.height) / 1e6).toFixed(2)} 百万像素）再贴回`;
-    const overTrial = trialBlock(quote.costUsd);
+    const overTrial = trialBlock(quote.approvalUsd);
     if (overTrial) quote.blocked.push(overTrial);
     return { v, s, kind, seconds: 0, prompt, hash, unit: BAR_PATCH_USD, quote, patch: { base: base.id, box: plan.box, size: plan.size, mask: plan.mask, plan } };
   }
@@ -2182,7 +2169,8 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   if ((kind === "scene" || (kind === "frame" && frameModelOf(s).id === "sunburst")) && prompt.length > 5000) throw new Error(`提示词 ${prompt.length} 字符，超过 Sunburst 的 5000 上限：首帧换成 Seedream 4.5 就能出`);
   const hash = paramsKey(kind, { prompt, seconds: secs, resolution: kind === "video" ? v.resolution : kind === "frame" ? jobModelOf(kind, s) : "", frameJobId: kind === "video" ? s.frameJobId : kind === "scene" ? `${me!.sc.id}:v${me!.ver.v}` : s.compFile });
   const unit = await unitPrice(kind, s, v, secs);
-  const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: unit, seconds: secs, reason, overLimit });
+  const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: unit, seconds: secs, reason, overLimit, ...checks });
+  if (blockedStory) quote.blocked.push(blockedStory);
   if (kind !== "scene") {
     const own = promptConflicts(s, rigOf(v));
     const extra = kind === "frame" ? [...new Set([...shotChecks(s, basisOf(s, placeOf(v, s))), ...castConflicts(v, s)])].filter((m) => !own.some((c) => c.msg === m)) : [];
@@ -2205,7 +2193,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
       quote.blocked.push(`这一镜拍的是车的${need}，产品资料里还没有这一面的实物照：出图 AI 只能猜这一面的零件，车会画变形。先上传一张「${need}」实物照（免费）。左右长得一样的产品，也可以在产品资料里选「左右一样」，平台自动翻转另一面的照片`);
     }
   }
-  const overTrial = trialBlock(quote.costUsd);
+  const overTrial = trialBlock(quote.approvalUsd);
   if (overTrial) quote.blocked.push(overTrial);
   return { v, s, kind, seconds: secs, prompt, hash, unit, quote };
 }
@@ -2224,7 +2212,8 @@ type AutopilotQuote = AutopilotEstimate & {
 };
 
 function autopilotSpent(v: ShortVideo, jobs: GenJob[]): number {
-  return shotsSpend(jobs, v.shots.map((s) => s.id)) + (v.music?.usd ?? 0) + (v.voice?.usd ?? 0);
+  const checks = visionReady() ? jobs.filter((j) => j.status === "completed" && !j.isTest).reduce((sum, j) => sum + visualCheckUsd(j.kind), 0) : 0;
+  return shotsSpend(jobs, v.shots.map((s) => s.id)) + checks + (v.storyCheck?.usd ?? 0) + (v.music?.usd ?? 0) + (v.voice?.usd ?? 0);
 }
 
 function hasCurrentAutopilotExport(v: ShortVideo): boolean {
@@ -2284,6 +2273,8 @@ async function makeAutopilotQuote(v: ShortVideo): Promise<AutopilotQuote> {
     frameUsd: (s) => framePrices.get(s.id) ?? frameModelOf(s).usd,
     videoUsd: (s) => videoPrices.get(s.id) ?? Math.round(videoUsdPerSec(s, v.resolution) * Math.max(VIDEO_MIN_SEC, Math.round(s.genSeconds)) * 1000) / 1000,
     musicUsd: musicUsd(musicSeconds(v)),
+    storyCheckUsd: brainKey() && storyStale(v) ? STORY_CHECK_USD : 0,
+    visualCheckUsd: visionReady() ? visualCheckUsd : undefined,
   });
   const blockers: string[] = [];
   const storyIssues: AutopilotQuote["storyIssues"] = [];
@@ -2569,35 +2560,13 @@ export async function saveProductRefAction(projectId: string, name: string, data
   }
 }
 
-/** 人偶「动作」栏：中文原话译成英文（DeepSeek，不到 $0.01）；没改过的沿用上次的译文 */
-async function translateActions(l: SetLayout, prev: SetLayout | null, bill?: { projectId: string; shotCode?: string; what: string }) {
+function keepActionText(l: SetLayout, prev: SetLayout | null) {
   const old = new Map(prev ? figuresOf(prev).map((f) => [f.id, f] as const) : []);
-  const todo = (l.figures ?? []).filter((f) => {
+  for (const f of l.figures ?? []) {
     const o = old.get(f.id);
-    if (f.action && o?.action === f.action && o.actionEn) f.actionEn = o.actionEn;
+    if (f.action) f.actionEn = o?.action === f.action && o.actionEn ? o.actionEn : f.action.slice(0, 400);
     else delete f.actionEn;
-    return !!f.action && !f.actionEn;
-  });
-  if (!todo.length) return;
-  // 翻译失败（没 Key、超时、输出截断）不拦保存：先用中文原话，出图模型看得懂
-  const zh = () => todo.forEach((f) => (f.actionEn = f.action!.slice(0, 400)));
-  let data: unknown = null;
-  try {
-    ({ data } = await chatJson({
-    system: "Translate each Chinese line, describing what one person is doing in a photo, into one short literal English phrase for an image model, starting with a present participle (e.g. 'gripping the handlebars with both hands to hold the bike steady'). Add nothing that is not in the Chinese. If the line starts with a person's name, that person is the one doing it: drop the name, never turn it into someone else's name (\"Ryan在旁边弯腰\" → \"bending over beside him\" is wrong; → \"bending over nearby\"). Output json: {\"items\":[\"...\"]} in the same order.",
-    user: JSON.stringify(todo.map((f) => f.action)),
-    maxTokens: 2000,
-    thinking: false,
-    bill,
-  }));
-  } catch {
-    return zh();
   }
-  const items = (data as { items?: unknown } | null)?.items;
-  todo.forEach((f, k) => {
-    const t = Array.isArray(items) ? items[k] : null;
-    f.actionEn = (typeof t === "string" && t.trim() ? t.trim() : f.action!).slice(0, 400);
-  });
 }
 
 /** 人偶动作栏写了 3D 做不到的，程序换成做得到的（免费，不调 AI；动作不进 3D 构图图，构图不作废） */
@@ -2656,7 +2625,7 @@ export async function saveShortLayoutAction(videoId: string, shotId: string, lay
     const filmer = filmerId(v, s, fam);
     const cast = fam.filter((m) => !!s.hook?.selfie || m.id !== filmer).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100 }));
     const l = l0 ? fillActions(bindFigures(l0, s.description, cast), s.description, fam) : null;
-    if (l) await translateActions(l, s.layout, { projectId: v.projectId, shotCode: `${v.title} / ${v.shots.indexOf(s) + 1}`, what: "3D 人偶动作翻成英文" });
+    if (l) keepActionText(l, s.layout);
     s.layout = l;
     if (l && !s.hook?.selfie) fitOp(s, l.camPos[2], l, !!shotScene(v, s)?.sc.outdoor);
     s.compFile = null;
@@ -2913,15 +2882,26 @@ export async function runJobAction(
   fix: "" | "bar" = "",
 ): Promise<Result<StudioState>> {
   try {
+    const verifyQuote = async () => {
+      const p = await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix);
+      if (!approvedPriceMatches(approvedUsd, p.quote.approvalUsd))
+        throw new Error("价格变了，请重新审批");
+      if (p.quote.blocked.length) throw new Error(p.quote.blocked[0]);
+      return p;
+    };
     // 花钱前先对账剧本（K3 约 $0.03）：剧本改过就重查；这一镜还有问题就拦住。没配 K3 Key 就跳过
     if ((kind === "frame" || kind === "video") && brainKey()) {
       // 对账要 1–3 分钟：放后台跑，跑完自动接着出图；不让一个请求挂太久（外网隧道约 100 秒就断，页面会报错）
       if (storyStale(load(videoId))) {
-        const key = runKey(videoId, shotId);
-        const cur = runs.get(key);
-        if (cur && !cur.error) throw new Error("这一镜正在生成，等它完成");
-        const info = { kind, startedAt: Date.now(), step: "prep" as const, story: true, usd: approvedUsd };
-        runs.set(key, info);
+        const { key, info, afterCheckUsd } = await withVideoLock(videoId, async () => {
+          const p = await verifyQuote();
+          if (!p.quote.storyCheckUsd) throw new Error("剧本检查状态变了，请重新审批");
+          if (reservedOf(videoId).length) throw new Error("还有镜头在生成，请等它完成再检查整条剧本");
+          const key = runKey(videoId, shotId);
+          const info = { kind, startedAt: Date.now(), step: "prep" as const, story: true, usd: approvedUsd };
+          runs.set(key, info);
+          return { key, info, afterCheckUsd: p.quote.approvalUsd - p.quote.storyCheckUsd };
+        });
         void (async () => {
           try {
             await runStoryCheck(videoId);
@@ -2931,7 +2911,7 @@ export async function runJobAction(
             return;
           }
           if (runs.get(key) === info) runs.delete(key);
-          const r = await runJobAction(videoId, shotId, kind, seconds, reason, overLimit, approvedUsd, fix);
+          const r = await runJobAction(videoId, shotId, kind, seconds, reason, overLimit, afterCheckUsd, fix);
           if (r.error) {
             runs.set(key, { ...info, error: r.error });
             void autopilotTick(videoId);
@@ -2943,9 +2923,12 @@ export async function runJobAction(
       if (b) throw new Error(b);
     }
     const { p, key, approval } = await withVideoLock(videoId, async () => {
-      const p = await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix);
-      if (p.quote.blocked.length) throw new Error(p.quote.blocked[0]);
-      if (Math.abs(p.quote.costUsd - approvedUsd) > 0.005) throw new Error(`价格变了（$${approvedUsd.toFixed(2)} → $${p.quote.costUsd.toFixed(2)}），请重新审批`);
+      const p = await verifyQuote();
+      if (p.quote.storyCheckUsd) throw new Error("剧本有变动，请重新审批");
+      if (kind !== "scene" && brainKey()) {
+        const block = storyBlock(p.v, shotId, kind);
+        if (block) throw new Error(block);
+      }
       const key = runKey(videoId, shotId);
       const cur = runs.get(key);
       if (cur && !cur.error) throw new Error("这一镜正在生成，等它完成");
@@ -3068,8 +3051,11 @@ export async function storyIgnoreAction(videoId: string, shotId: string, kind: S
   }
 }
 
-export async function storyCheckAction(videoId: string, all = false): Promise<Result<StudioState>> {
+export async function storyCheckAction(videoId: string, all: boolean, approvedUsd: number): Promise<Result<StudioState>> {
   try {
+    if (!approvedPriceMatches(approvedUsd, STORY_CHECK_USD)) throw new Error("先确认剧本检查费用");
+    const overTrial = trialBlock(STORY_CHECK_USD);
+    if (overTrial) throw new Error(overTrial);
     await runStoryCheck(videoId, all);
     return { result: state(videoId) };
   } catch (e) {
@@ -3078,16 +3064,14 @@ export async function storyCheckAction(videoId: string, all = false): Promise<Re
 }
 
 /** 点「开始做」或「继续」前：剧本没查过或有对不上，先让 K3 自动查并改（草稿全改、在做的只改字幕、自动统一场地）；改不掉的留给批准框 */
-export async function autoStoryFixAction(videoId: string): Promise<Result<{ state: StudioState; note: string }>> {
+export async function autoStoryFixAction(videoId: string, approvedUsd: number): Promise<Result<{ state: StudioState; note: string }>> {
   try {
     const v = load(videoId);
     if (v.autopilot?.status === "running") return { result: { state: state(videoId), note: "" } };
-    const blocking = v.shots.some((s) =>
-      !s.endCard &&
-      s.stage !== "accepted" &&
-      storyBlockIssues(v, s.id, ["frame_ok", "video_ready"].includes(s.stage) ? "video" : "frame").length > 0,
-    );
-    if (!storyStale(v) && !blocking) return { result: { state: state(videoId), note: "" } };
+    if (!storyNeedsAutoFix(v)) return { result: { state: state(videoId), note: "" } };
+    if (!approvedPriceMatches(approvedUsd, STORY_CHECK_USD)) throw new Error("先确认剧本检查费用");
+    const overTrial = trialBlock(STORY_CHECK_USD);
+    if (overTrial) throw new Error(overTrial);
     await runStoryCheck(videoId, false);
     const v2 = load(videoId);
     const note = v2.storyCheck?.fixed?.length ? `已自动改好：${v2.storyCheck.fixed.join("；")}` : "";
@@ -3686,7 +3670,7 @@ async function startAutopilotJob(videoId: string, shotId: string, kind: "frame" 
     return false;
   }
   const spent = autopilotSpent(latest, jobs);
-  const spentIfDone = Math.max(0, spent - active.startSpent) + quote.result.costUsd;
+  const spentIfDone = Math.max(0, spent - active.startSpent) + quote.result.approvalUsd;
   if (spentIfDone > active.capUsd + 1e-9) {
     await pauseAutopilot(
       videoId,
@@ -3711,7 +3695,7 @@ async function startAutopilotJob(videoId: string, shotId: string, kind: "frame" 
     };
     saveShortVideo(beforeRun);
   }
-  const started = await runJobAction(videoId, shotId, kind, seconds, reason, false, quote.result.costUsd);
+  const started = await runJobAction(videoId, shotId, kind, seconds, reason, false, quote.result.approvalUsd);
   if (started.error) {
     if (started.error.startsWith("这一镜正在生成，等它完成")) return false;
     await pauseAutopilot(videoId, started.error);

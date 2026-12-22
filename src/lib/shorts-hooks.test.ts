@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shortConceptPrompt } from "@/lib/ai/short-prompts";
 import { BRAND_REDO, HAND_REDO, findTemplate } from "@/lib/shorts";
+import { approvedPriceMatches, STORY_CHECK_USD, visualCheckUsd } from "@/lib/short-check-cost";
 import { defaultBudget, finalSeconds, hookBudget, quoteJob, shotCuts, waitingFor, type GenJob, type ShortShot, type ShortVideoData } from "./shorts";
 
 const shot = (id: string, p: Partial<ShortShot> = {}): ShortShot => ({
@@ -35,6 +36,19 @@ const video = (shots: ShortShot[]): ShortVideoData => ({
   room: "living",
   resolution: "720p",
   budgetUsd: null,
+});
+
+test("生成审批把生成前和生成后的检查计入总报价与预算", () => {
+  const s = shot("a", { stage: "comp_ok" });
+  const v = { ...video([s]), budgetUsd: 0.25 };
+  const q = quoteJob({ kind: "frame", shot: s, video: v, jobs: [], paramsHash: "hash", unitUsd: 0.1, seconds: 0, reason: "", overLimit: false, storyCheckUsd: STORY_CHECK_USD, visualCheckUsd: visualCheckUsd("frame") });
+  assert.equal(q.costUsd, 0.1);
+  assert.equal(q.approvalUsd, 0.4);
+  assert.equal(q.remainingAfter, -0.15);
+  assert.match(q.blocked.join(""), /超出本条视频预算/);
+  assert.equal(approvedPriceMatches(q.costUsd, q.approvalUsd), false);
+  assert.equal(approvedPriceMatches(NaN, q.approvalUsd), false);
+  assert.equal(approvedPriceMatches(q.approvalUsd, 0.4), true);
 });
 
 const job = (shotId: string, usd: number): GenJob => ({

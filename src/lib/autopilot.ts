@@ -35,6 +35,8 @@ export interface AutopilotPrices {
   frameUsd: (shot: ShortShot) => number;
   videoUsd: (shot: ShortShot) => number;
   musicUsd: number;
+  storyCheckUsd?: number;
+  visualCheckUsd?: (kind: "frame" | "video") => number;
 }
 
 const issueText = (issues: string[]) => issues.join("；");
@@ -148,16 +150,21 @@ export function estimateAutopilot(
   prices: AutopilotPrices,
 ): AutopilotEstimate {
   const items: AutopilotEstimate["items"] = [];
+  let checks = 0;
   for (const [index, shot] of v.shots.entries()) {
     if (shot.endCard || shot.stage === "accepted") continue;
     const label = shot.hook ? "开头" : `#${index + 1}`;
     if (!shot.frameJobId || !["frame_ok", "video_ready", "accepted"].includes(shot.stage)) {
       const usd = prices.frameUsd(shot);
       items.push({ label: `${label} 出图 $${usd.toFixed(2)}`, usd });
+      checks += prices.visualCheckUsd?.("frame") ?? 0;
     }
     const usd = prices.videoUsd(shot);
     items.push({ label: `${label} 出视频 $${usd.toFixed(2)}`, usd });
+    checks += prices.visualCheckUsd?.("video") ?? 0;
   }
+  if (checks) items.push({ label: "自动检查画面（预估）", usd: checks });
+  if (prices.storyCheckUsd) items.push({ label: "剧本检查（预估）", usd: prices.storyCheckUsd });
   if (!v.music) items.push({ label: `配乐 $${prices.musicUsd.toFixed(2)}`, usd: prices.musicUsd });
 
   const total = Math.round(items.reduce((sum, item) => sum + item.usd, 0) * 100) / 100;

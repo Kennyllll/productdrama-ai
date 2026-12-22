@@ -124,7 +124,8 @@ import { filmSeconds } from "@/lib/short-music";
 import { maxWords, VOICES, voiceSlots, wordCount } from "@/lib/short-voice";
 import { NeedKey } from "@/components/shorts/NeedKey";
 import { exportReport } from "@/lib/export-check";
-import { storyRecovery, storyStale } from "@/lib/story-check";
+import { storyNeedsAutoFix, storyRecovery, storyStale } from "@/lib/story-check";
+import { STORY_CHECK_USD, TEXT_EDIT_USD } from "@/lib/short-check-cost";
 import { EMPTY_FACTS, type AdFacts } from "@/lib/ad-compliance";
 import type { KitData } from "@/lib/product-kit";
 import { canvasCardStatus } from "@/lib/shorts-canvas";
@@ -239,11 +240,11 @@ export function ShortStudio({
       setMsg({ tone: "err", text: "先保存你的修改，再检查剧本。" });
       return;
     }
-    if (!(await askConfirm("检查并修正剧本文字和场地（约 $0.05）。已经出好的画面不变。确定吗？"))) return;
+    if (!(await askConfirm(`检查并修正剧本文字和场地（预估 ${usd(STORY_CHECK_USD)}）。已经出好的画面不变。确定吗？`))) return;
     setStoryFixing(true);
     setMsg({ tone: "ok", text: "正在检查并修正剧本…" });
     try {
-      const r = await storyCheckAction(v.id, true);
+      const r = await storyCheckAction(v.id, true, STORY_CHECK_USD);
       apply(r, "剧本已重新检查；还有问题会显示在下面。");
       if (reprice && !r.error) await openAutopilotQuote();
     } catch {
@@ -646,10 +647,12 @@ export function ShortStudio({
       setMsg({ tone: "err", text: "先点保存，再点开始做" });
       return null;
     }
+    if (!storyNeedsAutoFix(v)) return shots;
+    if (!(await askConfirm(`先检查并修正剧本（预估 ${usd(STORY_CHECK_USD)}）。检查完成后再给出视频制作报价，不会自动生成。确定吗？`))) return null;
     setStoryFixing(true);
-    setMsg({ tone: "ok", text: "先自动检查剧本，把对不上的文字改好（约 $0.03，1–3 分钟）…" });
+    setMsg({ tone: "ok", text: "正在检查剧本，把对不上的文字改好…" });
     try {
-      const r = await autoStoryFixAction(v.id);
+      const r = await autoStoryFixAction(v.id, STORY_CHECK_USD);
       if (r.result) apply({ error: r.error, result: r.result.state });
       else apply({ error: r.error ?? "自动检查剧本没成功" });
       if (r.error) {
@@ -795,7 +798,8 @@ export function ShortStudio({
   }, [pollOn]);
   const goShot = (id: string) => setFocus(id);
 
-  const rewrite = (shotId: string, feedback = "", draft?: Record<TextField, string>, motionOnly = false) =>
+  const rewrite = async (shotId: string, feedback = "", draft?: Record<TextField, string>, motionOnly = false) => {
+    if (!(await askConfirm(`让 AI 按 3D 改写文字，预估 ${usd(TEXT_EDIT_USD)}。先预览，不会直接保存或出图。确定吗？`))) return;
     start(async () => {
       setMsg(null);
       setRw({ shotId, text: "改写中…（几秒到半分钟）" });
@@ -807,6 +811,7 @@ export function ShortStudio({
         setTimeout(() => document.getElementById(`proposal-${shotId}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
       }
     });
+  };
 
   // 审批框里的冲突：没退回构图的先退回（免费），再带去要改的地方，或者交给 AI 按 3D 改文字
   const fixConflict = (shotId: string, c: Conflict, ai: boolean) => {
@@ -2398,14 +2403,15 @@ export function ShortStudio({
             className={btn}
             disabled={busy}
             title="大脑 K3 对照产品资料、家庭、节日和开头查每一镜；还没出图的镜头自动改写，已经在做的镜头只改字幕。"
-            onClick={() =>
+            onClick={async () => {
+              if (!(await askConfirm(`检查剧本，预估 ${usd(STORY_CHECK_USD)}，不会出图。确定吗？`))) return;
               start(async () => {
-                setMsg({ tone: "ok", text: "Kimi K3 对账中…（1–3 分钟）" });
-                apply(await storyCheckAction(v.id), "剧本对账完成");
-              })
-            }
+                setMsg({ tone: "ok", text: "正在检查剧本…" });
+                apply(await storyCheckAction(v.id, false, STORY_CHECK_USD), "剧本检查完成");
+              });
+            }}
           >
-            {sc && !stale ? "重新对账" : "现在对账"}（Kimi K3，约 $0.03）
+            {sc && !stale ? "重新检查剧本…" : "检查剧本…"}
           </button>
           {storyFixButton()}
         </div>
@@ -2784,7 +2790,7 @@ export function ShortStudio({
                   if (!fresh) return;
                   await openAutopilotQuote();
                 }}>
-                  {storyFixing ? "正在检查剧本…" : autopilotQuoteBusy ? "正在重新报价…" : "继续"}
+                  {storyFixing ? "正在检查剧本…" : autopilotQuoteBusy ? "正在重新报价…" : "继续（先看费用）"}
                 </button>
               </>
             ) : auto?.status === "done" && allAccepted ? (
@@ -2854,7 +2860,7 @@ export function ShortStudio({
                   disabled={busy || autopilotQuoteBusy || storyFixing}
                   onClick={() => void repairStory(true)}
                 >
-                  让 AI 再改一次（约 $0.05）
+                  让 AI 再改一次…
                 </button>
                 <button
                   type="button"
@@ -3121,7 +3127,7 @@ export function ShortStudio({
           loss={(() => { const cur = shots.find((x) => x.id === pending.shotId); return cur ? replaceLoss(st.jobs, cur, pending.kind) : 0; })()}
           projectId={v.projectId}
           videoId={v.id}
-          storyCheck={storyStale(v)}
+          onStoryFix={storyRecovery(v, pending.shotId) ? () => void repairStory() : undefined}
           pending={pending}
           shotIndex={shots.findIndex((s) => s.id === pending.shotId) + 1}
           busy={busy}
@@ -3137,7 +3143,7 @@ export function ShortStudio({
             setPending(null);
             setMsg({
               tone: "ok",
-              text: `${kindName(p.kind)}生成中…（${usd(p.quote.costUsd)}）关掉页面也不会重复扣费`,
+              text: `${kindName(p.kind)}生成中…（预估 ${usd(p.quote.approvalUsd)}）关掉页面也不会重复扣费`,
             });
             act(
               () =>
@@ -3148,7 +3154,7 @@ export function ShortStudio({
                   p.seconds,
                   p.reason,
                   p.overLimit,
-                  p.quote!.costUsd,
+                  p.quote!.approvalUsd,
                   p.fix ?? "",
                 ),
               `#${shots.findIndex((s) => s.id === p.shotId) + 1} ${kindName(p.kind)}已开始生成，进度看这一镜和右下角`,
@@ -3239,12 +3245,11 @@ function Approval({
   onCancel,
   onFix,
   onApprove,
-  storyCheck,
+  onStoryFix,
 }: {
   projectId: string;
   videoId: string;
-  /** 出图 / 视频前要先跑一次剧本对账（剧本改过才跑），这笔 K3 费用也要先告诉用户 */
-  storyCheck: boolean;
+  onStoryFix?: () => void;
   /** 这一镜已有结果的花费：新的出来会替换它（旧的进回收站） */
   loss: number;
   pending: Pending;
@@ -3304,18 +3309,13 @@ function Approval({
                 ? `$${q.unitUsd}/秒`
                 : `$${q.unitUsd}/张`,
             )}
-            {row("本次费用", usd(q.costUsd), "text-amber-300 font-semibold")}
-            {pending.kind === "frame"
-              ? row("看图检查", "出图后自动看 1 次：对照提示词和 3D（Gemini 约 $0.01；Gemini 不能用时换 K3，约 $0.05–$0.10；另算）")
-              : pending.kind === "video"
-                ? row("看图检查", "出视频后自动看 1 次：抽几帧对照首帧和产品照（约 $0.02，另算）")
-                : null}
-            {storyCheck && (pending.kind === "frame" || pending.kind === "video")
-              ? row("生成前对账", "剧本改过，先用 K3 对账（约 $0.05–$0.15，另算；有问题会自动改写再查，最多 3 轮）；没过就不出图，出图的钱不花")
-              : null}
+            {row("本次费用预估（含检查）", usd(q.approvalUsd), "text-amber-300 font-semibold")}
+            {row("生成", usd(q.costUsd))}
+            {q.visualCheckUsd > 0 ? row("生成后检查画面", usd(q.visualCheckUsd)) : null}
+            {q.storyCheckUsd > 0 ? row("生成前检查剧本（未通过则不生成）", usd(q.storyCheckUsd)) : null}
             {row("这是本镜第几次", q.total > q.attempt ? `第 ${q.total} 次（这一版构图第 ${q.attempt} 次）` : `第 ${q.attempt} 次`)}
-            {row("本镜累计（含本次）", usd(q.shotSpent + q.costUsd))}
-            {row(q.extraHook ? "这个开头累计（含本次）" : "本条视频累计（含本次）", usd(q.videoSpent + q.costUsd))}
+            {row("本镜累计（含本次）", usd(q.shotSpent + q.approvalUsd))}
+            {row(q.extraHook ? "这个开头累计（含本次）" : "本条视频累计（含本次）", usd(q.videoSpent + q.approvalUsd))}
             {row(
               q.extraHook ? "这个开头的预算 / 余量" : "预算 / 余量",
               `${usd(q.budget)} / ${usd(q.remainingAfter)}`,
@@ -3397,6 +3397,11 @@ function Approval({
             去产品资料上传「{q.photoNeed}」实物照（免费）
           </a>
         ) : null}
+        {onStoryFix ? (
+          <button type="button" className={primary} onClick={() => { onCancel(); onStoryFix(); }}>
+            先修正剧本…
+          </button>
+        ) : null}
         <div className="flex justify-end gap-2">
           <button className={btn} onClick={onCancel}>
             取消
@@ -3406,7 +3411,7 @@ function Approval({
             disabled={busy || !q || q.blocked.length > 0 || (!!q.conflicts?.length && !ack)}
             onClick={onApprove}
           >
-            {q ? `批准并花 ${usd(q.costUsd)}` : "批准"}
+            {q ? `批准，预估 ${usd(q.approvalUsd)}` : "批准"}
           </button>
         </div>
       </div>

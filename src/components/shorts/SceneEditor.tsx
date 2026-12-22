@@ -1,6 +1,7 @@
 "use client";
 
 import { askConfirm } from "@/components/ConfirmHost";
+import { TEXT_EDIT_USD } from "@/lib/short-check-cost";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { aiSceneAction, createSceneAction, saveSceneVersionAction, sceneConflictsAction, setShotSceneAction } from "@/app/scene-actions";
@@ -281,7 +282,8 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
           type="button"
           className="rounded bg-sky-500/80 px-2 py-1 text-black disabled:opacity-40"
           disabled={pending || ai.trim().length < 2}
-          onClick={() =>
+          onClick={async () => {
+            if (!(await askConfirm(`让 AI 改这个场地，预估 $${TEXT_EDIT_USD.toFixed(2)}，不会出图。确定吗？`))) return;
             start(async () => {
               setMsg("AI 正在改模型（DeepSeek 文字调用，不出图）…");
               const r = await aiSceneAction(projectId, ai, sc.id, ver.v);
@@ -289,8 +291,8 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
               setEdit(r.result.items);
               setMeta((m) => ({ ...m, description: r.result!.description || m.description }));
               setMsg("AI 改好了，看 3D 预览，满意再保存");
-            })
-          }
+            });
+          }}
         >
           AI 改这个场地
         </button>
@@ -298,7 +300,8 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
           type="button"
           className="rounded bg-sky-500/40 px-2 py-1 disabled:opacity-40"
           disabled={pending || ai.trim().length < 2}
-          onClick={() =>
+          onClick={async () => {
+            if (!(await askConfirm(`让 AI 新建场地草稿，预估 $${TEXT_EDIT_USD.toFixed(2)}，不会出图。确定吗？`))) return;
             start(async () => {
               setMsg("AI 正在生成新场地模型…");
               const r = await aiSceneAction(projectId, ai);
@@ -307,8 +310,8 @@ export function SceneEditor({ projectId, videoId, shot, scenes, onDraft, dirty }
               setIsNew(true);
               setMeta({ name: r.result.name, description: r.result.description, special: "" });
               setMsg("新场地已生成，满意后点「保存为新场地」");
-            })
-          }
+            });
+          }}
         >
           AI 新建场地
         </button>

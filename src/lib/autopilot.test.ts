@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { nextAutoStep, estimateAutopilot, type Autopilot } from "@/lib/autopilot";
+import { STORY_CHECK_USD, visualCheckUsd } from "@/lib/short-check-cost";
 import { BRAND_REDO, HAND_REDO, RULE1_REDO, type GenJob, type ShortShot, type ShortVideoData } from "@/lib/shorts";
 
 const shot = (id: string, stage: ShortShot["stage"], patch: Partial<ShortShot> = {}): ShortShot =>
@@ -35,6 +36,16 @@ const frameCheck = (s: ShortShot, check: NonNullable<ShortShot["frameCheck"]>) =
   ({ ...s, frameCheck: { ...check, jobId: s.frameJobId! } });
 const videoCheck = (s: ShortShot, check: NonNullable<ShortShot["videoCheck"]>) =>
   ({ ...s, videoCheck: { ...check, jobId: s.videoJobId! } });
+
+test("整条报价含一次剧本检查和剩余镜头的自动看图费用", () => {
+  const q = estimateAutopilot(video([shot("a", "draft"), shot("b", "frame_ok"), shot("c", "accepted")]), [], {
+    frameUsd: () => 0.1, videoUsd: () => 0.5, musicUsd: 0.1, storyCheckUsd: STORY_CHECK_USD, visualCheckUsd,
+  });
+  assert.equal(q.items.find((i) => i.label.startsWith("剧本检查"))?.usd, STORY_CHECK_USD);
+  assert.equal(q.items.find((i) => i.label.startsWith("自动检查"))?.usd, 0.25);
+  assert.equal(q.total, 1.6);
+  assert.equal(q.cap, 2.3);
+});
 
 test("runs a clean shot through confirmation, frame, video, music and export", () => {
   const draft = shot("a", "draft");

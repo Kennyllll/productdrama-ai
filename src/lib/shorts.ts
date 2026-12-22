@@ -456,6 +456,8 @@ export interface QuoteInput {
   seconds: number;
   reason: string;
   overLimit: boolean;
+  storyCheckUsd?: number;
+  visualCheckUsd?: number;
 }
 
 /** fix：text = 改文字（可交给 AI 按 3D 改），3d = 去摆放界面改人偶；fig = 要改的人偶 id */
@@ -474,6 +476,9 @@ export interface Quote {
   resolution: string;
   unitUsd: number;
   costUsd: number;
+  storyCheckUsd: number;
+  visualCheckUsd: number;
+  approvalUsd: number;
   shotSpent: number;
   videoSpent: number;
   /** 额外开头：费用和预算只算这个开头 */
@@ -507,6 +512,9 @@ export function quoteJob(q: QuoteInput): Quote {
   const since = kind === "frame" ? compSavedAt(shot.compFile) : 0;
   const charged = sameKind.filter((j) => j.status !== "failed" && Date.parse(j.createdAt) > since);
   const costUsd = r2(q.unitUsd * (kind === "video" ? q.seconds : 1));
+  const storyCheckUsd = q.storyCheckUsd ?? 0;
+  const visualCheckUsd = q.visualCheckUsd ?? 0;
+  const approvalUsd = r2(costUsd + storyCheckUsd + visualCheckUsd);
   const extraHook = isExtraHook(video, shot);
   const extraIds = new Set(video.shots.filter((s) => isExtraHook(video, s)).map((s) => s.id));
   const shotSpent = r2(mine.reduce((s, j) => s + jobCost(j), 0));
@@ -518,7 +526,7 @@ export function quoteJob(q: QuoteInput): Quote {
     ? r2(jobs.filter((j) => !j.isTest && hookIds.has(j.shotId)).reduce((s, j) => s + jobCost(j), 0))
     : r2(jobs.filter((j) => !j.isTest && !extraIds.has(j.shotId)).reduce((s, j) => s + jobCost(j), 0));
   const budget = extraHook ? r2(hookShots.reduce((a, s) => a + hookBudget(s), 0)) : budgetOf(video);
-  const overHook = extraHook && videoSpent + costUsd > budget + 1e-9;
+  const overHook = extraHook && videoSpent + approvalUsd > budget + 1e-9;
   const secs = Math.max(1, finalSeconds(video));
   const attempt = charged.length + 1;
   const blocked: string[] = [];
@@ -545,10 +553,10 @@ export function quoteJob(q: QuoteInput): Quote {
   if (rule1 && rule1Done >= RULE1_MAX) blocked.push(`因为车不对已经重出 ${rule1Done} 次：别再花钱重出。换一个能看清产品的 3D 角度、补同角度的实物照，或者向工厂要 STEP`);
   if (attempt > DEFAULT_ATTEMPTS && !q.overLimit && !rule1 && !brandRedo && !handRedo) blocked.push(`本镜已经 ${charged.length} 次，超过默认上限（1 次 + 1 次重做）：先考虑剪辑或补短镜头；确实要重做请在下面选原因，点「放行这一次」`);
   if (overHook) {
-    if (!q.overLimit) blocked.push(`超出这个开头的预算 $${budget.toFixed(2)}（生成秒数 × $${MAX_USD_PER_SECOND}）：已花 $${videoSpent.toFixed(2)}，本次 $${costUsd.toFixed(2)}。确实要做请在下面选原因，点「放行这一次」`);
-  } else if (videoSpent + costUsd > budget + 1e-9) blocked.push(`超出本条视频预算 $${budget.toFixed(2)}：已花 $${videoSpent.toFixed(2)}，本次 $${costUsd.toFixed(2)}。需要你主动提高预算`);
-  else if (videoSpent + costUsd >= budget * BUDGET_WARN_RATIO) warnings.push(`花完这次将用掉预算的 ${Math.round(((videoSpent + costUsd) / budget) * 100)}%`);
-  const perSecondAfter = r2((videoSpent + costUsd) / secs);
+    if (!q.overLimit) blocked.push(`超出这个开头的预算 $${budget.toFixed(2)}（生成秒数 × $${MAX_USD_PER_SECOND}）：已花 $${videoSpent.toFixed(2)}，本次 $${approvalUsd.toFixed(2)}。确实要做请在下面选原因，点「放行这一次」`);
+  } else if (videoSpent + approvalUsd > budget + 1e-9) blocked.push(`超出本条视频预算 $${budget.toFixed(2)}：已花 $${videoSpent.toFixed(2)}，本次 $${approvalUsd.toFixed(2)}。需要你主动提高预算`);
+  else if (videoSpent + approvalUsd >= budget * BUDGET_WARN_RATIO) warnings.push(`花完这次将用掉预算的 ${Math.round(((videoSpent + approvalUsd) / budget) * 100)}%`);
+  const perSecondAfter = r2((videoSpent + approvalUsd) / secs);
   if (!extraHook && perSecondAfter > MAX_USD_PER_SECOND) {
     const msg = `成片每秒成本将到 $${perSecondAfter.toFixed(2)}，超过 $${MAX_USD_PER_SECOND} 上限`;
     if (q.overLimit) warnings.push(msg);
@@ -564,11 +572,14 @@ export function quoteJob(q: QuoteInput): Quote {
     resolution: kind === "video" ? video.resolution : "2k 竖版",
     unitUsd: q.unitUsd,
     costUsd,
+    storyCheckUsd,
+    visualCheckUsd,
+    approvalUsd,
     shotSpent,
     videoSpent,
     extraHook,
     budget,
-    remainingAfter: r2(budget - videoSpent - costUsd),
+    remainingAfter: r2(budget - videoSpent - approvalUsd),
     perSecondAfter,
     attempt,
     total: sameKind.filter((j) => j.status !== "failed").length + 1,
