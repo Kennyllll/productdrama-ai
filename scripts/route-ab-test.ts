@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -29,6 +29,13 @@ type Route = "A" | "B";
 type Ratio = "9:16" | "16:9";
 type JobRow = { output_file: string | null; model: string; params: string };
 type Setting = { key?: string; keyId?: string; secret?: string };
+type StepKey = { shotId: string } & ({ step: "end-image" } | { route: Route });
+type StepState = { status?: "submitting"; requestId?: string; reservedUsd?: number; usd?: number };
+type RunEvent = (StepKey & StepState & { completionTokens?: number; pricing?: string }) | { status: "ready"; reservedUsd: number };
+type RunJournal = {
+  projectId: string; videoId: string; shotIds: string[];
+  estimateUsd: number; capUsd: number; trackedUsd: number; events: RunEvent[];
+};
 type Candidate = {
   shot: ShortShot;
   first: string;
@@ -139,34 +146,143 @@ export async function compare(grey: string, clip: string, output: string, w: num
     "-t", "4", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", output]);
 }
 
+async function writeAtomically(target: string, write: (tmp: string) => Promise<unknown>) {
+  const ext = path.extname(target);
+  const tmp = `${target.slice(0, target.length - ext.length)}.${randomUUID()}.partial${ext}`;
+  try {
+    await write(tmp);
+    await rename(tmp, target);
+  } finally {
+    await rm(tmp, { force: true });
+  }
+}
+
 async function download(url: string, target: string) {
   if (new URL(url).protocol !== "https:") throw new Error("Provider did not return an HTTPS download.");
   const r = await fetch(url, { signal: AbortSignal.timeout(120_000) });
   if (!r.ok || !r.body) throw new Error(`Download failed (HTTP ${r.status}).`);
-  await pipeline(Readable.fromWeb(r.body as NodeReadableStream<Uint8Array>), createWriteStream(target, { flags: "wx" }));
+  await writeAtomically(target, (tmp) => pipeline(
+    Readable.fromWeb(r.body as NodeReadableStream<Uint8Array>), createWriteStream(tmp, { flags: "wx" }),
+  ));
 }
 
-async function poll<T extends HfRequest>(get: () => Promise<T>, id: string) {
-  const until = Date.now() + 20 * 60_000;
-  while (Date.now() < until) {
-    const r = await get();
-    if (r.status === "completed") return r;
-    if (r.status === "failed" || r.status === "nsfw" || r.status === "canceled") {
-      throw new Error(`Provider job ${id} ended with status ${r.status}. No retry submitted.`);
+export function errorMessage(error: unknown, secrets: readonly string[] = []) {
+  const status = error instanceof HiggsfieldError && error.status ? `HTTP ${error.status}: ` : "";
+  let message = error instanceof Error ? error.message : String(error);
+  message = message.replace(/(?:https?:\/\/|data:)[^\s"'<>）]+/gi, "[redacted URL]")
+    .replace(/\bBearer\s+[^\s"',;）]+/gi, "Bearer [redacted]");
+  for (const secret of [...new Set(secrets)].filter(Boolean).sort((a, b) => b.length - a.length)) {
+    message = message.replaceAll(secret, "[redacted]");
+  }
+  return status + message;
+}
+
+export async function poll<T extends HfRequest>(
+  get: () => Promise<T>, id: string, describe: (error: unknown) => string = errorMessage,
+  clock = { now: Date.now, wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)), warn: console.warn },
+) {
+  const until = clock.now() + 20 * 60_000;
+  let delay = 5_000;
+  while (clock.now() < until) {
+    let r: T | undefined;
+    try {
+      r = await get();
+    } catch (error) {
+      clock.warn(`Provider job ${id} status check failed: ${describe(error)}`);
     }
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    if (r) {
+      if (r.status === "completed") return r;
+      if (r.status === "failed" || r.status === "nsfw" || r.status === "canceled") {
+        throw new Error(`Provider job ${id} ended with status ${r.status}. No retry submitted.`);
+      }
+      delay = 5_000;
+    }
+    const wait = Math.min(delay, until - clock.now());
+    if (wait > 0) await clock.wait(wait);
+    if (!r) delay = Math.min(30_000, delay * 2);
   }
   throw new Error(`Provider job ${id} timed out. Check the provider dashboard before retrying.`);
 }
 
-async function main() {
-  const argv = process.argv.slice(2);
+export async function runArgs(argv: string[]) {
+  const positional = argv.filter((arg) => arg !== "--yes");
   const run = argv.includes("--yes");
-  const [projectId, videoId, ...shotIds] = argv.filter((arg) => arg !== "--yes");
-  if (!projectId || !videoId || shotIds.length !== 3 || new Set(shotIds).size !== 3 || [projectId, videoId, ...shotIds].some((id) => id.startsWith("-"))) {
-    throw new Error("Usage: npx --no-install tsx scripts/route-ab-test.ts PROJECT_ID VIDEO_ID SHOT_ID_1 SHOT_ID_2 SHOT_ID_3 [--yes]");
+  let output: string | undefined;
+  const resume = positional.indexOf("--resume");
+  if (resume >= 0) {
+    const dir = positional[resume + 1];
+    if (positional.length !== 2 || resume !== 0 || !dir || dir.startsWith("-")) throw new Error("Usage: --resume RUN_DIR [--yes]");
+    output = path.resolve(dir);
   }
+  const journal = output ? JSON.parse(await readFile(path.join(output, "run.json"), "utf8")) as RunJournal : undefined;
+  if (output && (!journal || !Number.isFinite(journal.trackedUsd) || journal.trackedUsd < 0 ||
+    !Array.isArray(journal.shotIds) || !Array.isArray(journal.events))) throw new Error("Invalid run.json; cannot safely resume.");
+  const [projectId, videoId, ...shotIds] = journal ? [journal.projectId, journal.videoId, ...journal.shotIds] : positional;
+  if (shotIds.length !== 3 || new Set(shotIds).size !== 3 || [projectId, videoId, ...shotIds].some((id) => typeof id !== "string" || !id || id.startsWith("-"))) {
+    throw new Error("Usage: npx --no-install tsx scripts/route-ab-test.ts (PROJECT_ID VIDEO_ID SHOT_ID_1 SHOT_ID_2 SHOT_ID_3 | --resume RUN_DIR) [--yes]");
+  }
+  return { run, output, journal, projectId, videoId, shotIds };
+}
+
+export function recordedStep(events: RunEvent[], key: StepKey): StepState {
+  const state: StepState = {};
+  for (const event of events) {
+    if (!("shotId" in event) || event.shotId !== key.shotId) continue;
+    if ("step" in key ? !("step" in event) : !("route" in event) || key.route !== event.route) continue;
+    Object.assign(state, event);
+  }
+  if ((state.usd !== undefined && (!Number.isFinite(state.usd) || state.usd < 0 || !state.requestId)) ||
+    (state.requestId !== undefined && (typeof state.requestId !== "string" || !state.requestId)) ||
+    (state.reservedUsd !== undefined && (!Number.isFinite(state.reservedUsd) || state.reservedUsd <= 0))) {
+    throw new Error(`Invalid run.json entry for shot ${key.shotId}; cannot safely resume.`);
+  }
+  return state;
+}
+
+export function outstandingBudget(events: RunEvent[], reservations: { key: StepKey; usd: number }[]) {
+  return reservations.reduce((total, { key, usd }) => {
+    const state = recordedStep(events, key);
+    return total + (state.usd === undefined ? state.reservedUsd ?? usd : 0);
+  }, 0);
+}
+
+export async function runStep<T>(step: {
+  key: StepKey; state: StepState; reservedUsd: number; outputReady: boolean;
+  checkBudget: () => void; record: (event: RunEvent) => Promise<void>;
+  prepareSubmit: () => Promise<() => Promise<string>>; poll: (id: string) => Promise<T>;
+  cost: (result: T) => { usd: number; completionTokens?: number; pricing?: string };
+  save: (result: T, id: string) => Promise<void>;
+}) {
+  const { key, state, record, reservedUsd } = step;
+  let requestId = state.requestId;
+  if (state.usd !== undefined && step.outputReady) return;
+  if (!requestId) {
+    if (state.status === "submitting") {
+      throw new Error(`Shot ${key.shotId} ${"route" in key ? `route ${key.route}` : key.step}: submission recorded without a request ID. Check the provider dashboard and run.json; refusing to risk a duplicate charge.`);
+    }
+    step.checkBudget();
+    const submit = await step.prepareSubmit();
+    await record({ ...key, status: "submitting", reservedUsd });
+    requestId = await submit();
+    if (!requestId) throw new Error("Provider did not return a request ID. Check the dashboard and run.json.");
+    await record({ ...key, requestId });
+  }
+  const result = await step.poll(requestId);
+  if (state.usd === undefined) await record({ ...key, requestId, ...step.cost(result) });
+  if (!step.outputReady) await step.save(result, requestId);
+}
+
+async function videoReady(file: string) {
+  if (!(await stat(file).catch(() => null))?.size) return false;
+  // Older runs could leave a partial file at its final name on interruption.
+  return ffmpeg(["-loglevel", "error", "-xerror", "-i", file, "-map", "0:v:0", "-f", "null", "-"]).then(() => true, () => false);
+}
+
+async function main(secrets: string[]) {
+  const { run, output: resume, journal, projectId, videoId, shotIds } = await runArgs(process.argv.slice(2));
   const { shots, ark, fal, hf } = load(projectId, videoId, shotIds, run);
+  secrets.push(ark.key ?? "", fal.key ?? "", hf.keyId ?? "", hf.secret ?? "");
+  const describe = (error: unknown) => errorMessage(error, secrets);
   if (shots.filter(({ shot }) => shot.hook?.selfie).length > 1) throw new Error("Select at most one selfie shot.");
   const plans = await Promise.all(shots.map(async (s) => {
     await Promise.all([s.first, s.video, s.start, s.end].map(async (file) => {
@@ -193,121 +309,137 @@ async function main() {
     console.log("Dry run: no network or spend. Add --yes to authorize generation and temporary provider uploads of the selected assets.");
     return;
   }
-  if (!ark.key || !fal.key) throw new Error("在应用设置中配置方舟和 fal Key（fal 用于临时视频上传）。");
+  const arkKey = ark.key;
+  if (!arkKey || !fal.key) throw new Error("在应用设置中配置方舟和 fal Key（fal 用于临时视频上传）。");
   const hfCreds = { keyId: hf.keyId ?? "", secret: hf.secret ?? "" };
   if (shots.some((s) => s.model.id === "sunburst") && (!hfCreds.keyId || !hfCreds.secret)) {
     throw new Error("选中的镜头使用 Sunburst，请在应用设置中配置 Higgsfield Key。");
   }
   const falOptions = { key: fal.key, expiresIn: EXPIRY };
-  const output = path.join(DATA_DIR, "run-route-test", `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`);
+  const output = resume ?? path.join(DATA_DIR, "run-route-test", `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`);
   await mkdir(output, { recursive: true });
-  console.log(`Outputs: ${output}`);
-  const events: object[] = [];
-  let spent = 0;
-  async function record(event: object) {
-    events.push(event);
-    await writeFile(path.join(output, "run.json"), JSON.stringify({ projectId, videoId, shotIds, estimateUsd: planned, capUsd: CAP, trackedUsd: spent, events }, null, 2));
+  const log: RunJournal = journal ?? { projectId, videoId, shotIds, estimateUsd: planned, capUsd: CAP, trackedUsd: 0, events: [] };
+  console.log(`${resume ? "Resuming" : "Outputs"}: ${output}; already tracked ${money(log.trackedUsd)}.`);
+  async function record(event: RunEvent) {
+    log.trackedUsd += "usd" in event ? event.usd ?? 0 : 0;
+    log.events.push(event);
+    await writeAtomically(path.join(output, "run.json"), (tmp) => writeFile(tmp, JSON.stringify(log, null, 2)));
   }
 
   const prepared = [];
+  const reservations: { key: StepKey; usd: number }[] = [];
   for (const [i, s] of plans.entries()) {
     const prefix = path.join(output, `shot-${i + 1}`);
-    const first = `${prefix}-first.jpg`, reference = `${prefix}-reference.mp4`;
-    await sharp(s.first).autoOrient().resize(s.w, s.h, { fit: "contain" }).jpeg({ quality: 92 }).toFile(first);
-    await copyFile(s.start, `${prefix}-grey-start.png`);
-    await copyFile(s.end, `${prefix}-grey-end.png`);
-    await prepareRef(s.video, reference, s.w, s.h);
+    const first = `${prefix}-first.jpg`, reference = `${prefix}-reference.mp4`, greyEnd = `${prefix}-grey-end.png`;
+    if (!(await stat(first).catch(() => null))?.size) {
+      await writeAtomically(first, (tmp) => sharp(s.first).autoOrient().resize(s.w, s.h, { fit: "contain" }).jpeg({ quality: 92 }).toFile(tmp));
+    }
+    for (const [source, target] of [[s.start, `${prefix}-grey-start.png`], [s.end, greyEnd]]) {
+      if (!(await stat(target).catch(() => null))?.size) await writeAtomically(target, (tmp) => copyFile(source, tmp));
+    }
+    if (!await videoReady(reference)) await writeAtomically(reference, (tmp) => prepareRef(s.video, tmp, s.w, s.h));
     const sunburst = s.model.id === "sunburst";
-    const imageInput = sunburst
+    const imageKey = { shotId: s.shot.id, step: "end-image" } as const;
+    const imageState = recordedStep(log.events, imageKey);
+    let imageUsd: number = imageState.reservedUsd ?? s.model.usd;
+    const input = sunburst
       ? { prompt: s.framePrompt, quality: "high", resolution: "2k", aspect_ratio: s.ratio, enhance_prompt: false }
       : { prompt: s.framePrompt, image_size: s.ratio === "9:16" ? "portrait_16_9" : "landscape_16_9", num_images: 1, max_images: 1, enable_safety_checker: true };
-    let imageUsd = s.model.usd as number;
-    if (sunburst) {
-      const quote = await estimate(s.model.model, imageInput, hfCreds);
-      if (!Number.isFinite(quote.usd) || quote.usd <= 0) throw new Error("Sunburst didn't provide a dollar quote; stopping before any paid submission.");
+    const uploadInputs = async () => {
+      const upload = async (file: string, mime: string) => {
+        const bytes = await readFile(file);
+        return sunburst ? uploadFile(bytes, mime, hfCreds) : uploadToFal(bytes, mime, path.basename(file), falOptions);
+      };
+      return { ...input, image_urls: [await upload(first, "image/jpeg"), await upload(greyEnd, "image/png")] };
+    };
+    let quotedInput: Awaited<ReturnType<typeof uploadInputs>> | undefined;
+    if (!imageState.requestId && !imageState.status && sunburst) {
+      quotedInput = await uploadInputs();
+      const quote = await estimate(s.model.model, quotedInput, hfCreds);
+      if (!Number.isFinite(quote.usd) || quote.usd <= 0) throw new Error("Sunburst exact-input dollar quote unavailable.");
       imageUsd = quote.usd;
     }
-    prepared.push({ ...s, prefix, first, reference, sunburst, imageInput, imageUsd });
+    reservations.push({ key: imageKey, usd: imageUsd });
+    for (const route of ["A", "B"] as const) reservations.push({ key: { shotId: s.shot.id, route }, usd: reserve(route) });
+    prepared.push({ ...s, prefix, first, reference, sunburst, quotedInput, uploadInputs, imageUsd, imageKey });
   }
-  let remaining = prepared.reduce((n, s) => n + s.imageUsd + reserve("A") + reserve("B"), 0);
-  console.log(`Budget reservation after image pricing: ${money(remaining)}.`);
-  assertBudget(spent, remaining);
-  const ready = [];
-  for (const s of prepared) {
-    const firstBytes = await readFile(s.first);
-    const firstData = `data:image/jpeg;base64,${firstBytes.toString("base64")}`;
-    const videoRef = await uploadToFal(await readFile(s.reference), "video/mp4", "camera-reference.mp4", falOptions);
-    const uploadImage = (bytes: Buffer, mime: string, name: string) =>
-      s.sunburst ? uploadFile(bytes, mime, hfCreds) : uploadToFal(bytes, mime, name, falOptions);
-    const image_urls = [
-      await uploadImage(firstBytes, "image/jpeg", "first.jpg"),
-      await uploadImage(await readFile(s.end), "image/png", "grey-end.png"),
-    ];
-    const input = { ...s.imageInput, image_urls };
-    if (s.sunburst) {
-      const quote = await estimate(s.model.model, input, hfCreds);
-      if (!Number.isFinite(quote.usd) || quote.usd <= 0) throw new Error("Sunburst exact-input quote unavailable.");
-      remaining += quote.usd - s.imageUsd;
-      s.imageUsd = quote.usd;
-    }
-    assertBudget(spent, remaining);
-    ready.push({ ...s, firstData, videoRef, input });
+  const remaining = () => outstandingBudget(log.events, reservations);
+  const checkBudget = () => assertBudget(log.trackedUsd, remaining());
+  console.log(`Outstanding reservation: ${money(remaining())}.`);
+  if (!resume) {
+    checkBudget();
+    await record({ status: "ready", reservedUsd: remaining() });
   }
-  console.log(`Final reservation before paid submissions: ${money(remaining)}.`);
-  await record({ status: "ready", reservedUsd: remaining });
 
-  for (const s of ready) {
+  for (const s of prepared) {
     const id = s.shot.id;
-    await record({ shotId: id, step: "end-image", status: "submitting", reservedUsd: s.imageUsd });
-    const image = s.sunburst ? await submit(s.model.model, s.input, randomUUID(), hfCreds) : await falSubmitImage(s.model.model, s.input, falOptions);
-    const imageId = image.request_id;
-    await record({ shotId: id, step: "end-image", requestId: imageId });
-    const still = await poll(() => s.sunburst ? getStatus(imageId, hfCreds) : falGetImage(s.model.model, imageId, fal.key), imageId);
-    spent += s.imageUsd;
-    remaining -= s.imageUsd;
-    await record({ shotId: id, step: "end-image", requestId: imageId, usd: s.imageUsd, pricing: s.sunburst ? "exact-input provider quote; no billed USD in status" : "published per-image price" });
-    const stillUrl = still.images?.[0]?.url;
-    if (!stillUrl) throw new Error("End-frame generation returned no image.");
-    const endFile = `${s.prefix}-A-end.jpg`;
-    const raw = `${s.prefix}-A-end-source`;
-    await download(stillUrl, raw);
-    if (s.sunburst) await deleteRequest(imageId, hfCreds).catch(() => console.warn(`Could not delete remote image job ${imageId}.`));
-    const end = await sharp(raw).autoOrient().resize(s.w, s.h, { fit: "contain" }).jpeg({ quality: 92 }).toBuffer();
-    await writeFile(endFile, end, { flag: "wx" });
+    const imageState = recordedStep(log.events, s.imageKey);
+    const endFile = `${s.prefix}-A-end.jpg`, raw = `${s.prefix}-A-end-source`;
+    const saveEnd = () => writeAtomically(endFile, (tmp) => sharp(raw).autoOrient().resize(s.w, s.h, { fit: "contain" }).jpeg({ quality: 92 }).toFile(tmp));
+    let endReady = await sharp(endFile).stats().then(() => true, () => false);
+    if (!endReady && imageState.usd !== undefined && await sharp(raw).stats().then(() => true, () => false)) {
+      await saveEnd();
+      endReady = true;
+    }
+    await runStep({
+      key: s.imageKey, state: imageState, reservedUsd: s.imageUsd, outputReady: endReady, record, checkBudget,
+      prepareSubmit: async () => {
+        const input = s.quotedInput ?? await s.uploadInputs();
+        return async () => (s.sunburst
+          ? await submit(s.model.model, input, randomUUID(), hfCreds)
+          : await falSubmitImage(s.model.model, input, falOptions)).request_id;
+      },
+      poll: (imageId) => poll(() => s.sunburst ? getStatus(imageId, hfCreds) : falGetImage(s.model.model, imageId, fal.key), imageId, describe),
+      cost: () => ({ usd: s.imageUsd, pricing: s.sunburst ? "exact-input provider quote; no billed USD in status" : "published per-image price" }),
+      save: async (still, imageId) => {
+        const stillUrl = still.images?.[0]?.url;
+        if (!stillUrl) throw new Error("End-frame generation returned no image.");
+        await download(stillUrl, raw);
+        await saveEnd();
+        if (s.sunburst) await deleteRequest(imageId, hfCreds).catch(() => console.warn(`Could not delete remote image job ${imageId}.`));
+      },
+    });
 
     for (const route of ["A", "B"] as const) {
-      assertBudget(spent, remaining);
-      await record({ shotId: id, route, status: "submitting", reservedUsd: reserve(route) });
-      const taskId = await arkSubmitComparison({
-        first: s.firstData, ratio: s.ratio,
-        prompt: s.videoPrompt + (route === "B" ? "\nUse the reference video only for camera movement and timing; follow its whole path over the output duration. Use the reference image for photorealistic appearance. Do not reproduce grey geometry." : "\nStart and finish at the two supplied images."),
-        ...(route === "A" ? { end: `data:image/jpeg;base64,${end.toString("base64")}` } : { referenceVideo: s.videoRef }),
-      }, ark.key);
-      console.log(`Shot ${id} route ${route}: ${taskId}`);
-      await record({ shotId: id, route, requestId: taskId });
-      const result = await poll(() => arkGetTask(taskId, ark.key), taskId);
-      if (!result.tokens || !Number.isSafeInteger(result.tokens) || result.tokens <= 0) throw new Error(`Missing Ark billing usage for ${taskId}; stopping before further spend.`);
-      const usd = videoActual(route, result.tokens);
-      spent += usd;
-      remaining -= reserve(route);
-      await record({ shotId: id, route, requestId: taskId, completionTokens: result.tokens, usd });
-      if (!result.video?.url) throw new Error(`No clip returned for ${taskId}.`);
-      const clip = `${s.prefix}-${route}.mp4`;
-      await download(result.video.url, clip);
-      await compare(s.reference, clip, `${s.prefix}-${route}-compare.mp4`, s.w, s.h);
-      assertBudget(spent, remaining);
+      const key = { shotId: id, route };
+      const clip = `${s.prefix}-${route}.mp4`, composite = `${s.prefix}-${route}-compare.mp4`;
+      const clipReady = await videoReady(clip);
+      await runStep({
+        key, state: recordedStep(log.events, key), reservedUsd: reserve(route), outputReady: clipReady, record, checkBudget,
+        prepareSubmit: async () => {
+          const first = `data:image/jpeg;base64,${(await readFile(s.first)).toString("base64")}`;
+          const input = {
+            first, ratio: s.ratio,
+            prompt: s.videoPrompt + (route === "B" ? "\nUse the reference video only for camera movement and timing; follow its whole path over the output duration. Use the reference image for photorealistic appearance. Do not reproduce grey geometry." : "\nStart and finish at the two supplied images."),
+            ...(route === "A"
+              ? { end: `data:image/jpeg;base64,${(await readFile(endFile)).toString("base64")}` }
+              : { referenceVideo: await uploadToFal(await readFile(s.reference), "video/mp4", "camera-reference.mp4", falOptions) }),
+          };
+          return () => arkSubmitComparison(input, arkKey);
+        },
+        poll: (taskId) => poll(() => arkGetTask(taskId, arkKey), taskId, describe),
+        cost: (result) => {
+          if (!result.tokens || !Number.isSafeInteger(result.tokens) || result.tokens <= 0) {
+            throw new Error(`Missing Ark billing usage for ${result.request_id}; stopping before further spend.`);
+          }
+          return { usd: videoActual(route, result.tokens), completionTokens: result.tokens };
+        },
+        save: async (result, taskId) => {
+          if (!result.video?.url) throw new Error(`No clip returned for ${taskId}.`);
+          await download(result.video.url, clip);
+        },
+      });
+      if (!clipReady || !await videoReady(composite)) await writeAtomically(composite, (tmp) => compare(s.reference, clip, tmp, s.w, s.h));
     }
   }
-  console.log(`Completed: 6 clips and 6 comparisons. Tracked total ${money(spent)} (Ark usage converted at ${CNY_PER_USD} CNY/USD; image quote/list pricing).`);
+  console.log(`Completed: 6 clips and 6 comparisons. Tracked total ${money(log.trackedUsd)} (Ark usage converted at ${CNY_PER_USD} CNY/USD; image quote/list pricing).`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error: unknown) => {
-    if (error instanceof HiggsfieldError) {
-      console.error(`Provider request failed${error.status ? ` (HTTP ${error.status})` : ""}. Check the provider dashboard and run.json before retrying.`);
-    } else {
-      console.error(error instanceof Error ? error.message : "Route test failed.");
-    }
+  const secrets: string[] = [];
+  main(secrets).catch((error: unknown) => {
+    console.error(errorMessage(error, secrets));
+    if (error instanceof HiggsfieldError) console.error("Check the provider dashboard and run.json before retrying.");
     process.exitCode = 1;
   });
 }
