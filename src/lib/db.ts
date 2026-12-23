@@ -405,6 +405,9 @@ function migrate(db: Database.Database) {
   add("remote_url", "TEXT");
   const vcols = db.prepare("PRAGMA table_info(short_videos)").all() as { name: string }[];
   if (!vcols.some((c) => c.name === "deleted_at")) db.exec("ALTER TABLE short_videos ADD COLUMN deleted_at TEXT");
+  const lcols = db.prepare("PRAGMA table_info(ledger)").all() as { name: string }[];
+  if (!lcols.some((c) => c.name === "short_video_id")) db.exec("ALTER TABLE ledger ADD COLUMN short_video_id TEXT");
+  if (!lcols.some((c) => c.name === "short_shot_id")) db.exec("ALTER TABLE ledger ADD COLUMN short_shot_id TEXT");
   db.exec("CREATE INDEX IF NOT EXISTS product_models_scope ON product_models(project_id, color_id, status)");
 }
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
 import { localPath, putFile, removePrefix, storageKey } from "@/lib/storage";
-import { emptyShortData, type GenJob, type JobKind, type JobStatus, type ShortVideo, type ShortVideoData } from "@/lib/shorts";
+import { emptyShortData, type CheckSpend, type GenJob, type JobKind, type JobStatus, type ShortVideo, type ShortVideoData } from "@/lib/shorts";
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const now = () => new Date().toISOString();
@@ -235,10 +235,29 @@ export function saveJobOutput(j: JobRecord, bytes: Buffer, ext: string, mime: st
 }
 
 /** 写入项目费用账本（与长剧共用账本页） */
-export function addLedgerEntry(e: { projectId: string; shotCode: string; kind: "first_frame" | "video" | "check" | "text" | "sound"; model: string; usd: number; note: string }) {
+export function addLedgerEntry(e: { projectId: string; shotCode: string; kind: "first_frame" | "video" | "check" | "text" | "sound"; model: string; usd: number; note: string; videoId?: string; shotId?: string }) {
   getDb()
-    .prepare("INSERT INTO ledger (id, project_id, episode, shot_code, kind, model, usd, exact, used, note, created_at) VALUES (?, ?, 0, ?, ?, ?, ?, 1, 0, ?, ?)")
-    .run(randomUUID(), e.projectId, e.shotCode, e.kind, e.model, e.usd, e.note, now());
+    .prepare("INSERT INTO ledger (id, project_id, episode, shot_code, kind, model, usd, exact, used, note, created_at, short_video_id, short_shot_id) VALUES (?, ?, 0, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)")
+    .run(randomUUID(), e.projectId, e.shotCode, e.kind, e.model, e.usd, e.note, now(), e.videoId ?? null, e.shotId ?? null);
+}
+
+export function shortCheckSpend(v: ShortVideo): CheckSpend {
+  const db = getDb();
+  const { n } = db.prepare("SELECT COUNT(*) AS n FROM short_videos WHERE project_id = ? AND title = ?").get(v.projectId, v.title) as { n: number };
+  const prefix = `${v.title} / `;
+  const rows = db.prepare(`SELECT short_video_id, short_shot_id, shot_code, usd FROM ledger
+    WHERE project_id = ? AND episode = 0 AND kind = 'check'
+      AND (short_video_id = ? OR (short_video_id IS NULL AND ? = 1 AND substr(shot_code, 1, ?) = ?))`)
+    .all(v.projectId, v.id, n, Array.from(prefix).length, prefix) as { short_video_id: string | null; short_shot_id: string | null; shot_code: string; usd: number }[];
+  const spend: CheckSpend = { total: 0, byShot: {} };
+  for (const row of rows) {
+    const legacy = row.short_video_id ? "" : row.shot_code.slice(prefix.length);
+    if (legacy && legacy !== "剧本" && !/^[1-9]\d*$/.test(legacy)) continue;
+    const shotId = row.short_shot_id ?? (legacy ? v.shots[Number(legacy) - 1]?.id : null);
+    spend.total += row.usd;
+    if (shotId) spend.byShot[shotId] = (spend.byShot[shotId] ?? 0) + row.usd;
+  }
+  return spend;
 }
 
 /** 轮询用的「有没有变化」戳：只读两个时间，不解析整条视频 */

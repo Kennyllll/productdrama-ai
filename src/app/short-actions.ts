@@ -25,7 +25,7 @@ import { promisify } from "node:util";
 import { createHook, getHook } from "@/lib/hooks-repo";
 import { cleanHookValues, fillCaption, HOOK_ENTRIES } from "@/lib/hooks";
 import { isHookEffect } from "@/lib/hook-effects";
-import { bodyOf, budgetOf, compSavedAt, hookParts, hooksOf, isExtraHook, needsComposite, shotSound, type StoryFix, type StoryIssueKind } from "@/lib/shorts";
+import { bodyOf, budgetOf, compSavedAt, hookParts, hooksOf, isExtraHook, needsComposite, shotSound, type CheckSpend, type StoryFix, type StoryIssueKind } from "@/lib/shorts";
 import { afterLogoLock, trimAdvice } from "@/lib/video-trim";
 import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleText, renameText, VIEW_LABEL, type HookPerson, addNamedPeople } from "@/lib/hook-stage";
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
@@ -100,12 +100,13 @@ import {
   videoDir,
   updateJob,
   type JobRecord,
+  shortCheckSpend,
 } from "@/lib/shorts-repo";
 import { reservedOf, runKey, runningOf, runs, withVideoLock, type RunInfo } from "@/lib/shorts-runs";
 import { currentActor, requireAdmin } from "@/lib/admin";
 import { logAction } from "@/lib/audit-repo";
 import { applyBudgetChange } from "@/lib/budget-change";
-import { missingBody, shotsSpend } from "@/lib/spend";
+import { missingBody, shortSpend } from "@/lib/spend";
 import { auditJobEnd, auditStage, auditSubmit, gateOverLimit, recordExport, trashCleared, trashReplaced, trashShortVideo, trashShots } from "@/lib/short-audit";
 import { getRig } from "@/lib/product-rig-repo";
 import { castOf, getFamily, portraitPath } from "@/lib/families-repo";
@@ -126,13 +127,14 @@ export interface StudioState {
   running: Record<string, RunInfo>;
   video: ShortVideo;
   jobs: GenJob[];
+  checkSpend: CheckSpend;
   /** 每镜文字和 3D 的同步检查 */
   sync: Record<string, ShotSync>;
 }
 
 const state = (videoId: string): StudioState => {
   const video = getShortVideo(videoId)!;
-  return { video, jobs: listJobs(videoId).map(toJobView), sync: syncOf(video), running: runningOf(videoId, (id) => getJob(id)?.status === "completed") };
+  return { video, jobs: listJobs(videoId).map(toJobView), checkSpend: shortCheckSpend(video), sync: syncOf(video), running: runningOf(videoId, (id) => getJob(id)?.status === "completed") };
 };
 
 function load(videoId: string): ShortVideo {
@@ -1543,7 +1545,7 @@ async function withCheckLedger(videoId: string, shotId: string, label: string, f
   const { usd } = await withVisionSpend(fn);
   const v = getShortVideo(videoId);
   if (!v || usd <= 0) return;
-  addLedgerEntry({ projectId: v.projectId, shotCode: `${v.title} / ${v.shots.findIndex((x) => x.id === shotId) + 1}`, kind: "check", model: "kimi-k3.1-pro", usd: Math.round(usd * 10000) / 10000, note: `短视频 · ${label}（K3 看图）` });
+  addLedgerEntry({ projectId: v.projectId, videoId, shotId, shotCode: `${v.title} / ${v.shots.findIndex((x) => x.id === shotId) + 1}`, kind: "check", model: "kimi-k3.1-pro", usd: Math.round(usd * 10000) / 10000, note: `短视频 · ${label}（K3 看图）` });
 }
 
 const runFrameCheck = (videoId: string, shotId: string, jobId: string, bytes: Buffer) =>
@@ -2140,6 +2142,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   }
   if (kind === "video" && s.hook?.selfie && !s.hook.line?.trim()) throw new Error("自拍台词必填：在「生成视频」旁边填");
   const checks = {
+    checkSpend: shortCheckSpend(v),
     storyCheckUsd: kind !== "scene" && brainKey() && storyStale(v) ? STORY_CHECK_USD : 0,
     visualCheckUsd: visionReady() ? visualCheckUsd(kind) : 0,
   };
@@ -2221,8 +2224,7 @@ type AutopilotQuote = AutopilotEstimate & {
 };
 
 function autopilotSpent(v: ShortVideo, jobs: GenJob[]): number {
-  const checks = visionReady() ? jobs.filter((j) => j.status === "completed" && !j.isTest).reduce((sum, j) => sum + visualCheckUsd(j.kind), 0) : 0;
-  return shotsSpend(jobs, v.shots.map((s) => s.id)) + checks + (v.storyCheck?.usd ?? 0) + (v.music?.usd ?? 0) + (v.voice?.usd ?? 0);
+  return shortSpend(jobs, shortCheckSpend(v)) + (v.music?.usd ?? 0) + (v.voice?.usd ?? 0);
 }
 
 function hasCurrentAutopilotExport(v: ShortVideo): boolean {
@@ -3036,7 +3038,7 @@ async function runStoryCheck(videoId: string, all = false) {
     throw e;
   } finally {
     saveShortVideo(v);
-    if (usd > 0) addLedgerEntry({ projectId: v.projectId, shotCode: `${v.title} / 剧本`, kind: "check", model: "kimi-k3.1-pro", usd: Math.round(usd * 10000) / 10000, note: "短视频 · 剧本对账（K3）" });
+    if (usd > 0) addLedgerEntry({ projectId: v.projectId, videoId: v.id, shotCode: `${v.title} / 剧本`, kind: "check", model: "kimi-k3.1-pro", usd: Math.round(usd * 10000) / 10000, note: "短视频 · 剧本对账（K3）" });
     refresh(v);
   }
 }

@@ -3,8 +3,9 @@ import { notFound } from "next/navigation";
 import { NewShortForm } from "@/components/shorts/NewShortForm";
 import { Card, PageHeader, Tag } from "@/components/ui";
 import { findLocalProject, getProduct, listAssets } from "@/lib/repo";
-import { budgetOf, finalSeconds, findTemplate, jobCost, MAX_USD_PER_SECOND, SHORT_TEMPLATES } from "@/lib/shorts";
-import { finalPath, listProjectJobs, listShortVideos, toJobView } from "@/lib/shorts-repo";
+import { budgetOf, finalSeconds, findTemplate, MAX_USD_PER_SECOND, SHORT_TEMPLATES } from "@/lib/shorts";
+import { finalPath, listProjectJobs, listShortVideos, shortCheckSpend, toJobView } from "@/lib/shorts-repo";
+import { shortSpend } from "@/lib/spend";
 import fs from "node:fs";
 import path from "node:path";
 import { ProductRefs } from "@/components/shorts/ProductRefs";
@@ -28,8 +29,8 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
     .map((n) => `/api/cad/${id}?f=short-refs/${n}.png&t=${Math.round(fs.statSync(path.join(cadDir(id), "short-refs", `${n}.png`)).mtimeMs)}`);
   const videos = listShortVideos(id);
   const jobs = listProjectJobs(id).map(toJobView);
-  const spentOf = (vid: string) => jobs.filter((j) => j.videoId === vid && !j.isTest).reduce((s, j) => s + jobCost(j), 0);
-  const total = jobs.filter((j) => !j.isTest).reduce((s, j) => s + jobCost(j), 0);
+  const spending = videos.map((v) => shortSpend(jobs.filter((j) => j.videoId === v.id), shortCheckSpend(v)));
+  const total = spending.reduce((sum, usd) => sum + usd, 0);
 
   return (
     <>
@@ -43,9 +44,9 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
             <p className="py-6 text-center text-sm text-neutral-400">还没有短视频。在右边选模板和家庭，点「新建」。</p>
           ) : (
             <ul className="space-y-2">
-              {videos.map((v) => {
+              {videos.map((v, i) => {
                 const secs = finalSeconds(v);
-                const spent = spentOf(v.id);
+                const spent = spending[i];
                 const per = secs ? spent / secs : 0;
                 const accepted = v.shots.filter((s) => s.stage === "accepted").length;
                 return (

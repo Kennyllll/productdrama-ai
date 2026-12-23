@@ -8,7 +8,7 @@ import { addExportVersion } from "@/lib/export-versions-repo";
 import { addTrash } from "@/lib/trash-repo";
 import { buildSnapshot, jobUsd, shotsSpend, usdText } from "@/lib/spend";
 import type { JobKind, ShortShot, ShortVideo } from "@/lib/shorts";
-import { listJobs, type JobRecord } from "@/lib/shorts-repo";
+import { listJobs, shortCheckSpend, type JobRecord } from "@/lib/shorts-repo";
 
 const KIND: Record<string, string> = { frame: "首帧", video: "视频", scene: "场地参考图" };
 const STAGE: Record<string, string> = {
@@ -97,7 +97,7 @@ export async function trashShortVideo(v: ShortVideo) {
 /** 每次成功导出：另存 mp4 + 快照，返回版本号 */
 export async function recordExport(v: ShortVideo, hook: ShortShot | null, file: string): Promise<number> {
   const actor = await actorSafe();
-  const snapshot = buildSnapshot(v, hook, listJobs(v.id));
+  const snapshot = buildSnapshot(v, hook, listJobs(v.id), shortCheckSpend(v));
   const ver = addExportVersion({ projectId: v.projectId, videoId: v.id, hookId: hook?.id ?? null, src: file, snapshot, actor: actor?.name ?? "系统" });
   logAction(actor, { projectId: v.projectId, videoId: v.id, action: "导出成片", detail: `第 ${ver.n} 版${hook ? `，开头「${hook.hook?.name}」` : ""}，${snapshot.shots.length} 镜 ${snapshot.seconds} 秒，字幕${snapshot.captions ? "开" : "关"}`, usd: snapshot.mediaUsd, refId: ver.id });
   return ver.n;

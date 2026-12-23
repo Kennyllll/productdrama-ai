@@ -7,7 +7,7 @@ import { type Precision } from "@/lib/model-precision";
 import { figuresOf } from "@/lib/figures";
 import { ExportHistory } from "@/components/admin/ExportHistory";
 import { OverLimitApproval } from "@/components/admin/OverLimitApproval";
-import { replaceLoss, shotsSpend } from "@/lib/spend";
+import { replaceLoss, shortSpend, shotsSpend } from "@/lib/spend";
 import { askConfirm, askPrompt } from "@/components/ConfirmHost";
 
 const TEXT_COST = "调用 DeepSeek 文字模型 2 次（写 + 把字幕翻成英文），约 $0.01，不出图、不出视频，费用记在费用页。\n\n确定吗？";
@@ -439,9 +439,7 @@ export function ShortStudio({
   const live = useMemo(() => ({ ...v, shots }), [v, shots]);
   const secs = finalSeconds(live);
   const budget = budgetOf(live);
-  const spent = st.jobs
-    .filter((j) => !j.isTest)
-    .reduce((s, j) => s + jobCost(j), 0);
+  const spent = shortSpend(st.jobs, st.checkSpend);
   const ratio = budget > 0 ? spent / budget : 0;
   const perSec = secs ? spent / secs : 0;
   const plannedGen = shots.reduce((s, x) => s + x.genSeconds, 0);
@@ -1058,7 +1056,7 @@ export function ShortStudio({
                 overLimit: false,
                 quote: null,
               });
-            const shotSpent = js.reduce((a, j) => a + jobCost(j), 0);
+            const shotSpent = shortSpend(js, st.checkSpend, s.id);
             const locked = s.stage !== "draft";
             // 灰按钮旁写清楚还差哪一步
             const next = runBusy
@@ -2776,7 +2774,7 @@ export function ShortStudio({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-medium text-amber-100">整条正在自动做</p>
                   <p className="text-xs text-neutral-300">
-                    已花 {usd(Math.max(0, shotsSpend(st.jobs, shots.map((s) => s.id)) + (v.music?.usd ?? 0) + (v.voice?.usd ?? 0) - auto.startSpent))} / 上限 {usd(auto.capUsd)}
+                    已花 {usd(Math.max(0, spent + (v.music?.usd ?? 0) + (v.voice?.usd ?? 0) - auto.startSpent))} / 上限 {usd(auto.capUsd)}
                   </p>
                   <button type="button" className={btn} disabled={busy} onClick={() => act(() => pauseAutopilotAction(v.id), "已暂停")}>暂停</button>
                 </div>

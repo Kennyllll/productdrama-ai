@@ -70,6 +70,15 @@ const job = (shotId: string, usd: number): GenJob => ({
   createdAt: "",
 });
 
+test("历史检查收费算进余额，不当作生成次数", () => {
+  const s = shot("a", { stage: "comp_ok" });
+  const q = quoteJob({ kind: "frame", shot: s, video: { ...video([s]), budgetUsd: 0.70 }, jobs: [job("a", 0.47)], paramsHash: "next", unitUsd: 0.10, seconds: 0, reason: "", overLimit: false, checkSpend: { total: 0.15, byShot: { a: 0.09 } } });
+  assert.equal(q.shotSpent, 0.56);
+  assert.equal(q.videoSpent, 0.62);
+  assert.equal(q.attempt, 1);
+  assert.match(q.blocked.join(""), /超出本条视频预算/);
+});
+
 test("开头不参与正文顺序锁，正文只等正文", () => {
   const v = video([shot("h1", { hook: { name: "原版" } }), shot("h2", { hook: { name: "价格" } }), shot("b1"), shot("b2")]);
   assert.equal(waitingFor(v, "h2"), 0);

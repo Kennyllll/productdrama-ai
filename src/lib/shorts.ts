@@ -458,6 +458,7 @@ export interface QuoteInput {
   overLimit: boolean;
   storyCheckUsd?: number;
   visualCheckUsd?: number;
+  checkSpend?: CheckSpend;
 }
 
 /** fix：text = 改文字（可交给 AI 按 3D 改），3d = 去摆放界面改人偶；fig = 要改的人偶 id */
@@ -503,6 +504,8 @@ export interface Quote {
 
 const r2 = (n: number) => Math.round(n * 1000) / 1000;
 
+export type CheckSpend = { total: number; byShot: Record<string, number> };
+
 /** 花钱前的全部检查。blocked 非空时按钮必须禁用 */
 export function quoteJob(q: QuoteInput): Quote {
   const { kind, shot, video, jobs } = q;
@@ -517,14 +520,15 @@ export function quoteJob(q: QuoteInput): Quote {
   const approvalUsd = r2(costUsd + storyCheckUsd + visualCheckUsd);
   const extraHook = isExtraHook(video, shot);
   const extraIds = new Set(video.shots.filter((s) => isExtraHook(video, s)).map((s) => s.id));
-  const shotSpent = r2(mine.reduce((s, j) => s + jobCost(j), 0));
+  const checkOf = (id: string) => q.checkSpend?.byShot[id] ?? 0;
+  const shotSpent = r2(mine.reduce((s, j) => s + jobCost(j), 0) + checkOf(shot.id));
   // 额外开头可能有两段（切镜前 / 后）：费用和预算按整个开头算
   const hookKey = shot.hook?.partOf ?? shot.id;
   const hookShots = extraHook ? video.shots.filter((s) => s.hook && (s.hook.partOf ?? s.id) === hookKey) : [];
   const hookIds = new Set(hookShots.map((s) => s.id));
   const videoSpent = extraHook
-    ? r2(jobs.filter((j) => !j.isTest && hookIds.has(j.shotId)).reduce((s, j) => s + jobCost(j), 0))
-    : r2(jobs.filter((j) => !j.isTest && !extraIds.has(j.shotId)).reduce((s, j) => s + jobCost(j), 0));
+    ? r2(jobs.filter((j) => !j.isTest && hookIds.has(j.shotId)).reduce((s, j) => s + jobCost(j), 0) + [...hookIds].reduce((sum, id) => sum + checkOf(id), 0))
+    : r2(jobs.filter((j) => !j.isTest && !extraIds.has(j.shotId)).reduce((s, j) => s + jobCost(j), 0) + (q.checkSpend?.total ?? 0) - [...extraIds].reduce((sum, id) => sum + checkOf(id), 0));
   const budget = extraHook ? r2(hookShots.reduce((a, s) => a + hookBudget(s), 0)) : budgetOf(video);
   const overHook = extraHook && videoSpent + approvalUsd > budget + 1e-9;
   const secs = Math.max(1, finalSeconds(video));

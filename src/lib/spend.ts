@@ -1,11 +1,14 @@
 // 钱和快照的纯计算：哪一镜花了多少、删掉/替换会丢多少、导出用了哪一版（不碰数据库，方便测试）
-import { bodyOf, hookParts, jobCost, shotLen, type GenJob, type ShortShot, type ShortVideoData, hasClip } from "@/lib/shorts";
+import { bodyOf, hookParts, jobCost, shotLen, type CheckSpend, type GenJob, type ShortShot, type ShortVideoData, hasClip } from "@/lib/shorts";
 
 type Job = Pick<GenJob, "id" | "shotId" | "kind" | "status" | "actualUsd" | "estUsd" | "isTest" | "model">;
 
 const round = (n: number) => Math.round(n * 100) / 100;
 export const usdText = (n: number) => `$${n.toFixed(2)}`;
 const cost = (j: Job) => (j.isTest ? 0 : jobCost(j as GenJob));
+export const shortSpend = (jobs: Job[], checks?: CheckSpend, shotId?: string): number =>
+  jobs.reduce((sum, job) => sum + (!shotId || job.shotId === shotId ? cost(job) : 0), 0) +
+  (shotId ? checks?.byShot[shotId] ?? 0 : checks?.total ?? 0);
 
 /** 一个任务花了多少（失败 = 0，测试 = 0） */
 export const jobUsd = (jobs: Job[], id: string | null | undefined) => {
@@ -66,7 +69,7 @@ export function missingBody(v: Pick<ShortVideoData, "shots">): string[] {
   return v.shots.flatMap((s, i) => (!s.hook && (s.stage !== "accepted" || !hasClip(s)) ? [`#${i + 1}${s.beat ? ` ${s.beat}` : ""}`] : []));
 }
 
-export function buildSnapshot(v: Pick<ShortVideoData, "shots" | "captions" | "resolution" | "exportSound" | "music" | "musicOn" | "voice" | "voiceOn">, hook: ShortShot | null, jobs: Job[]): ExportSnapshot {
+export function buildSnapshot(v: Pick<ShortVideoData, "shots" | "captions" | "resolution" | "exportSound" | "music" | "musicOn" | "voice" | "voiceOn">, hook: ShortShot | null, jobs: Job[], checks?: CheckSpend): ExportSnapshot {
   const parts = hook ? hookParts(v, hook) : [];
   const list = [...parts, ...bodyOf(v)].filter((s) => s.stage === "accepted" && hasClip(s));
   const model = (id: string | null) => (id ? (jobs.find((j) => j.id === id)?.model ?? "") : "");
@@ -96,7 +99,7 @@ export function buildSnapshot(v: Pick<ShortVideoData, "shots" | "captions" | "re
     seconds: round(list.reduce((a, s) => a + shotLen(s), 0)),
     resolution: v.resolution,
     mediaUsd: round(shots.reduce((a, s) => a + s.usd, 0)),
-    videoSpentUsd: round(jobs.reduce((a, j) => a + cost(j), 0)),
+    videoSpentUsd: round(shortSpend(jobs, checks)),
     priceBasis: estOnly ? "部分是审批时的估价（供应商没回实际价）" : "供应商回的实际价",
   };
 }

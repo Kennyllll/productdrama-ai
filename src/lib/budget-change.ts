@@ -3,13 +3,12 @@ import "server-only";
 import { checkBudgetChange } from "@/lib/admin-core";
 import { currentActor } from "@/lib/admin";
 import { logAction } from "@/lib/audit-repo";
-import { budgetOf, defaultBudget, jobCost, type ShortVideo } from "@/lib/shorts";
-import { listJobs, saveShortVideo } from "@/lib/shorts-repo";
+import { budgetOf, defaultBudget, type ShortVideo } from "@/lib/shorts";
+import { listJobs, saveShortVideo, shortCheckSpend } from "@/lib/shorts-repo";
+import { shortSpend } from "@/lib/spend";
 
 export async function applyBudgetChange(v: ShortVideo, usd: number | null, reason: string, bigOk: boolean): Promise<void> {
-  const spent = listJobs(v.id)
-    .filter((j) => !j.isTest)
-    .reduce((s, j) => s + jobCost(j), 0);
+  const spent = shortSpend(listJobs(v.id), shortCheckSpend(v));
   const before = budgetOf(v);
   const next = usd === null ? null : Math.round(usd * 100) / 100;
   const after = next ?? defaultBudget(v);

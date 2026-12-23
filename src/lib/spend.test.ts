@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { emptyShortData, type GenJob, type ShortShot } from "@/lib/shorts";
-import { buildSnapshot, currentMediaUsd, missingBody, replaceLoss, shotsSpend } from "@/lib/spend";
+import { buildSnapshot, currentMediaUsd, missingBody, replaceLoss, shortSpend, shotsSpend } from "@/lib/spend";
 
 const shot = (id: string, p: Partial<ShortShot> = {}): ShortShot => ({
   id,
@@ -56,6 +56,15 @@ test("正式导出：正文有没采用的镜头要列出来，不能静默跳�
   const v = { ...emptyShortData(), shots: [shot("h", { hook: { name: "开头 A" } }), shot("a"), shot("b", { stage: "video_ready" }), shot("c", { videoJobId: null })] };
   assert.deepEqual(missingBody(v), ["#3 b", "#4 c"]);
   assert.deepEqual(missingBody({ shots: [shot("a")] }), []);
+});
+
+test("短视频与导出总花费包含历次检查，镜头只计自己的检查", () => {
+  const v = { ...emptyShortData(), shots: [shot("a"), shot("b")] };
+  const jobs = [job("f-a", "a", "frame", 0.10), job("v-a", "a", "video", 0.47), job("t", "a", "frame", 0.10, { isTest: true })];
+  const checkSpend = { total: 0.13, byShot: { a: 0.09 } };
+  assert.equal(shortSpend(jobs, checkSpend).toFixed(2), "0.70");
+  assert.equal(shortSpend(jobs, checkSpend, "a").toFixed(2), "0.66");
+  assert.equal(buildSnapshot(v, null, jobs, checkSpend).videoSpentUsd, 0.70);
 });
 
 test("成片快照：记下开头、每镜首帧和视频版本、字幕、价格依据", () => {
