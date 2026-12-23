@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { DEMO_PROJECT_ID, demoProject } from "@/lib/mock/demo";
 import { stepHref, workflowSteps } from "@/lib/navigation";
 import type { ProjectKind } from "@/lib/types";
 import { useActor } from "@/components/admin/AdminContext";
 import { GlobalRuns } from "@/components/GlobalRuns";
+import { watchTrialBudget, type TrialBudget } from "@/lib/trial-budget-poll";
 
 export interface ShellProject {
   id: string;
@@ -53,7 +54,17 @@ const TrialCtx = createContext<ShellTrial | null>(null);
 /** 试用版里不显示「项目中心」这类去不了的入口 */
 export const useTrial = () => useContext(TrialCtx);
 
-export function AppShell({ children, projects, trial }: { children: ReactNode; projects: ShellProject[]; trial?: ShellTrial | null }) {
+export function AppShell({ children, projects, trial: initialTrial }: { children: ReactNode; projects: ShellProject[]; trial?: ShellTrial | null }) {
+  const [budget, setBudget] = useState<TrialBudget | null>(null);
+  const trial = initialTrial && { ...initialTrial, ...budget };
+  const trackBudget = Boolean(initialTrial?.budget);
+  useEffect(() => {
+    if (!trackBudget) return;
+    return watchTrialBudget(document, async (signal) => {
+      const res = await fetch("/api/trial-budget", { signal, cache: "no-store" });
+      return res.ok ? res.json() : null;
+    }, setBudget);
+  }, [trackBudget]);
   const pathname = usePathname();
   const projectId = pathname.match(/^\/projects\/([^/]+)/)?.[1] ?? null;
   const page = pathname.split("/")[3] ?? "";

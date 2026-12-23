@@ -4,6 +4,7 @@ import { Card, PageHeader, Tag } from "@/components/ui";
 import { listLedger, type LedgerEntry } from "@/lib/production-repo";
 import { findLocalProject } from "@/lib/repo";
 import { trialSpend } from "@/lib/trial";
+import { TrialBudgetSummary } from "@/components/TrialBudgetSummary";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +38,7 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
   return (
     <>
       <PageHeader title="费用" description="每个生成任务一条记录：属于哪个镜头、用的什么模型、花了多少。" />
-      {trial ? (
-        <p className="mb-4 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
-          试用版从开通到现在花了 <b>{usd(trial.spent)}</b>，最多 {usd(trial.budget)}（就是左上角那个数）。下面的金额是这个产品从一开始的全部花费，包括开通试用以前做的视频，开通前的不算进 {usd(trial.budget)}。
-        </p>
-      ) : null}
+      {trial ? <TrialBudgetSummary initial={trial} /> : null}
       <div className="mb-4 flex gap-1">
         {FILTERS.map(([k, label]) => (
           <Link key={k} href={k === "all" ? "?" : `?f=${k}`} className={`rounded-lg px-3 py-1 text-sm ${f === k ? "bg-amber-400/15 text-amber-200" : "text-neutral-400 hover:bg-white/5"}`}>
