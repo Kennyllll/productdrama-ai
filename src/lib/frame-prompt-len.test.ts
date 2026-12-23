@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frameLimit, refLines } from "@/lib/prompt-clean";
-import { HAND_ACTS, operatorPrompt } from "@/lib/shorts-operator";
+import { HAND_ACTS, operatorPrompt, SELFIE_HAND_RULE } from "@/lib/shorts-operator";
 import { autoLayout } from "@/lib/shorts-set";
 
 test("连着 3 张定妆照、要求一样：合成一句，图号对得上", () => {
@@ -21,14 +21,13 @@ test("首帧里拍的人身体不入镜、只露手：只写手，不写整段�
   const video = operatorPrompt("stand+hand=point", l, who);
   assert.match(frame, /^Only the free left hand of the person filming/);
   for (const prompt of [frame, video]) {
-    assert.match(prompt, /3D blocking hand is only a rough position-and-size marker/);
+    assert.match(prompt, /3D hand's small apparent size and corner placement/);
     assert.match(prompt, /real adult hand/);
-    assert.match(prompt, /closest to the lens/);
-    assert.match(prompt, /same room light/);
-    assert.match(prompt, /natural skin, knuckle creases and nails/);
-    assert.match(prompt, /exactly five digits, one thumb and four fingers, none extra, missing, fused or merged; the same five in every frame \(a digit cut off by the frame edge is fine\)/);
-    assert.match(prompt, /Only the fingers and part of the palm are in the frame/);
-    assert.match(prompt, /bottom-left corner of the frame cuts the hand off across the palm, so no wrist, forearm or sleeve shows/);
+    assert.match(prompt, /held away from the lens/);
+    assert.match(prompt, /natural skin, knuckles and nails/);
+    assert.match(prompt, /Exactly five digits \(one thumb and four fingers\); cropping or curling can hide digits/);
+    assert.match(prompt, /Only fingers and part of the palm show/);
+    assert.match(prompt, /cropped at the bottom-left corner, with no wrist or sleeve/);
     assert.match(prompt, /hand covers at most one sixth of the frame width/);
   }
   assert.match(video, /slight motion blur/);
@@ -40,7 +39,7 @@ test("首帧里拍的人身体不入镜、只露手：只写手，不写整段�
 
 test("每种手部动作都有具体视频动作，帧和视频都要求五指完整", () => {
   const l = autoLayout({ camera: "中景，手机手持", description: "" }, 1);
-  const digits = "exactly five digits, one thumb and four fingers, none extra, missing, fused or merged; the same five in every frame";
+  const digits = "Exactly five digits (one thumb and four fingers)";
   const motions = [
     ["point", "The index finger points with a small natural bob toward the kid, then the hand relaxes; it stays in the bottom-left corner, in the bottom third of the frame."],
     ["wave", "It waves naturally from the wrist only: the elbow and forearm stay below the frame and do not move; the open relaxed hand rocks side to side 2–3 times at a normal, unhurried speed (about two swings per second), fingers loose and slightly apart, then lowers a little. The hand stays in the bottom-left corner the whole time: it never rises above the bottom third of the frame."],
@@ -57,6 +56,16 @@ test("每种手部动作都有具体视频动作，帧和视频都要求五指�
   const bodyFrame = operatorPrompt("stand+hand=wave", null, undefined, true);
   assert.ok(bodyFrame.includes("caught mid-wave, open relaxed hand"));
   assert.doesNotMatch(bodyFrame, /side to side|slight motion blur/);
+});
+
+test("手留在画面边缘，不遮产品：左右手、自订描述和自拍都适用", () => {
+  for (const frame of [true, false]) {
+    const rightHand = operatorPrompt("stand+hand=point+phoneL", null, undefined, frame);
+    assert.match(rightHand, /cropped at the bottom-right corner/);
+    assert.match(rightHand, /Leave visible space.*outlines of the product and people/);
+    assert.match(operatorPrompt("free hand in foreground", null, undefined, frame), /outside every person and product silhouette/);
+  }
+  assert.match(SELFIE_HAND_RULE, /at body depth, away from the lens.*never crosses the product/);
 });
 
 test("空着的手动作写得自然", () => {

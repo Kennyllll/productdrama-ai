@@ -65,7 +65,7 @@ export function visionReady(): boolean {
 }
 
 export const FILMER_HAND_FRAME_CHECK =
-  'The allowed hand of the person filming is never an extra person. Report it as an issue starting with "拍摄者的手：" if it is wider than about one fifth of the frame, shows a long forearm or sleeve, looks sharp or CGI-clean, has unnaturally bent fingers, floats, or does not enter from the frame edge. Count the thumb and fingers: more than 5 digits is always an issue; fewer than 5 is an issue only when no digit is cut off by the frame edge or hidden behind the hand or an object. Report it exactly as "拍摄者的手：手指数量不对（数到 N 根）", using the counted number.';
+  'Inspect the filming person’s hand separately from the rider’s hands. A permitted hand is not an extra person. Report any hand that is wider than about one fifth of the frame or overlaps any visible part of the product (even just a wheel or grip) or another person, even if the hand is scripted. For a non-selfie, also report if it shows a long forearm or sleeve, looks sharp or CGI-clean, has unnaturally bent fingers, floats, or does not enter from the frame edge. Start each issue with "拍摄者的手：". Count the thumb and fingers: more than 5 digits is always an issue; fewer than 5 is an issue only when no digit is cut off by the frame edge or hidden behind the hand or an object. Report it exactly as "拍摄者的手：手指数量不对（数到 N 根）", using the counted number.';
 export const FILMER_HAND_VIDEO_CHECK =
   'The allowed hand of the person filming is never an extra person. In every supplied frame count its thumb and fingers: more than 5 digits is always an issue; fewer than 5, or a count that changes between frames, is an issue only when it is not explained by a digit cut off by the frame edge or hidden behind the hand or an object. Report "拍摄者的手：第 X 秒手指数量不对（N 根）", replacing X with the timestamp and N with the counted number. Also report if the hand looks stiff or robotic, frozen in place, jerks or morphs, or if it grows or moves toward the lens; start each issue with "拍摄者的手：" and include the time.';
 
@@ -394,7 +394,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
         `1. Exactly one person: ${o.car.person}. They sit in the driver's seat of a parked car taking a front-camera selfie (arm toward the camera, looking into the lens). Nobody else, nobody duplicated.`,
         "2. Their age, gender, hair and clothes match that description.",
         `3. Must not appear anywhere: the ${name}, any tricycle, bike, stroller or ride-on toy, any box or packaging, the phone itself, garbled text, watermarks.`,
-        "4. Human anatomy is correct (hands, fingers, limbs, faces).",
+        `4. Human anatomy is correct (hands, fingers, limbs, faces). ${FILMER_HAND_FRAME_CHECK}`,
         'Return JSON only: {"pass": boolean, "issues": string[]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "画面里出现了三轮车").',
       ].join("\n")
     : [
@@ -541,7 +541,7 @@ export function filmerHandIssues(frames: HandFrame[], act: "point" | "wave" | "r
   }
   const w = (f: (typeof vis)[number]) => f.box[2] - f.box[0];
   const size = (f: (typeof vis)[number]) => Math.max(f.box[2] - f.box[0], f.box[3] - f.box[1]);
-  const wide = vis.find((f) => w(f) > 0.25);
+  const wide = vis.find((f) => w(f) > 0.2);
   if (wide) out.push(`${P}${sec(wide.t)}手太大（约占画面宽度 ${Math.round(w(wide) * 100)}%）`);
   const base = [...vis.slice(0, 3).map(size)].sort((a, b) => a - b)[Math.min(1, vis.slice(0, 3).length - 1)];
   const grown = vis.find((f) => size(f) > base * 1.4);

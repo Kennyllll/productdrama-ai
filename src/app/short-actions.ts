@@ -78,7 +78,7 @@ import { gripCount, gripsBoth, unsupportedBalanceBike, wantsGrip } from "@/lib/s
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
 import { cleanCarDraft, cleanShotNotes, dropGlare, dropSlow, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
-import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator, freeHand } from "@/lib/shorts-operator";
+import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator, freeHand, SELFIE_HAND_RULE } from "@/lib/shorts-operator";
 import { blockingText, handContacts, handlebarOnScreen, itemSight, PEDAL_RULE } from "@/lib/shorts-blocking";
 import path from "node:path";
 import sharp from "sharp";
@@ -1611,7 +1611,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
         noBox: s0.hook ? s0.hook.entry !== "unbox" : !/\b(box|packag|unbox)/i.test(s0.framePrompt),
         // 提示词让露的拍摄者部位（拖鞋尖、手）也告诉检查，不然会当成多出来的人
-        filmer: s0.hook?.selfie ? undefined : operatorPrompt(s0.operator, s0.layout, filmerText(v0, s0), true, !!shotScene(v0, s0)?.sc.outdoor),
+        filmer: s0.hook?.selfie ? SELFIE_HAND_RULE : operatorPrompt(s0.operator, s0.layout, filmerText(v0, s0), true, !!shotScene(v0, s0)?.sc.outdoor),
         car: s0.hook?.scene === "car" ? { person: carPersonText(v0, s0) } : undefined,
         ...(await checkRefs(v0, s0)),
         cadRender: await cadRenderFor(v0, s0),
@@ -1820,7 +1820,7 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
 
 /** 自拍开头：拿手机的人自己入镜（前置摄像头，手臂伸直），其余人和产品在他身后 / 旁边 */
 function selfieFrameText(filmer: string): string {
-  return `Selfie shot from the phone's front camera: ${filmer || "the parent filming"} holds the phone at arm's length and is in the frame, face and upper body in the right part of the frame, exactly where the 3D blocking puts them, looking into the lens, mouth slightly open as if about to speak; the product and anyone else stay clearly visible behind or beside them. The phone itself is not visible.`;
+  return `Selfie shot from the phone's front camera: ${filmer || "the parent filming"} holds the phone at arm's length; face and upper body on the right as in the 3D blocking, looking into the lens, about to speak. Keep the product and everyone else visible. No phone in frame. ${SELFIE_HAND_RULE}`;
 }
 
 /** 自拍的人：镜头指定的拿手机的人 → AI 放进画面的大人 → 家里第一个大人 */
@@ -1865,7 +1865,7 @@ function carFramePrompt(v: ShortVideo, s: ShortShot): string {
     SELFIE_STYLE,
     ...refPlan(v, s).map((r, k) => `Image ${k + 1} ${r.text}`),
     `Selfie inside a parked car: ${selfieWho(v, s)} sits in the driver's seat of a parked car with the seat belt on and holds the phone at arm's length with the front camera. Face and shoulders fill the middle of the frame, looking into the lens, mouth slightly open as if about to speak. Behind them: the headrest, the side window and part of the roof, soft daylight through the windows. The phone itself is not visible.`,
-    `This person is ${carPersonText(v, s)}.`,
+    `This person is ${carPersonText(v, s)}. ${SELFIE_HAND_RULE}`,
     notes ? `Shot notes (expression, light and mood only): ${notes}` : "",
     `Nobody else in the car. No ${name || "product"}, no tricycle, bike, stroller or ride-on toy anywhere in the image: the product only appears after the cut.`,
     "No text, captions, watermarks or UI overlays in the image.",
@@ -2060,7 +2060,7 @@ function scenePromptOf(me: NonNullable<ReturnType<typeof shotScene>>, withLayout
 function soundPrompt(v: Pick<ShortVideo, "sound">, s: Pick<ShortShot, "hook" | "caption">, filmer: string): string {
   if (s.hook?.selfie) {
     const line = (s.hook.line ?? "").trim().replace(/"/g, "'");
-    return `Selfie video: ${filmer || "the person filming"} holds the phone at arm's length with the front camera, looks into the lens and says: "${line}". Any hand over the mouth comes down before speaking. Audio: only that spoken line plus ambient sound and the sounds of the actions on screen; no music, nobody else speaks.`;
+    return `Selfie video: ${filmer || "the person filming"} holds the phone at arm's length with the front camera, looks into the lens and says: "${line}". Any hand over the mouth comes down before speaking. ${SELFIE_HAND_RULE} Audio: only that spoken line plus ambient sound and the sounds of the actions on screen; no music, nobody else speaks.`;
   }
   return shotSound(v, s) ? "Audio: only ambient sound and the sound effects of the actions on screen; nobody speaks, no music." : "";
 }

@@ -56,6 +56,7 @@ export const opString = (o: OpSpec) =>
   o.custom ?? [o.pose, o.hand ? (o.act ? `hand=${o.act}` : "hand") : "", o.shadow ? "shadow" : "", o.hand && o.phone === "L" ? "phoneL" : ""].filter(Boolean).join("+");
 /** 空着的手：右手拿手机 → 左手从画面左下角进 */
 export const freeHand = (o: OpSpec) => (o.phone === "R" ? { side: "left" as const, zh: "左手", other: "right" } : { side: "right" as const, zh: "右手", other: "left" });
+export const SELFIE_HAND_RULE = "Keep the phone-holding hand and arm outside the picture. Any gesture by the free hand stays at body depth, away from the lens, and never crosses the product's silhouette.";
 /** 会画进 3D 构图的部分（姿态、空着的手）；变了构图要重新保存 */
 /** 勾了空着的手但没选动作 */
 export const opMissing = (op: string | undefined) => {
@@ -211,7 +212,7 @@ function opPromptOf(o: OpSpec, l: SetLayout | null | undefined, who: string | un
     return `Only the free ${fh.side} hand of the person filming${who ? ` (${who})` : ""} shows: it enters from the bottom-${fh.side} corner of the frame${action ? `, ${action}` : ""}. ${freeHandAppearance(fh.side, false)} Never cover the product or anyone's face. No other part of them, no phone and no face in the image.`;
   }
   const bits: string[] = who ? [`The person holding the phone and filming is ${who}; only the parts described below can show.`] : [];
-  if (o.custom) bits.push(`The person filming with the phone is partly visible: ${o.custom}.`);
+  if (o.custom) bits.push(`The person filming with the phone is partly visible: ${o.custom}. If their free hand appears, crop it at the palm at the lower edge; keep it under one sixth of the frame width and outside every person and product silhouette.`);
   else {
     const p = poseOf(o.pose);
     const v = l ? operatorView(o.pose, l) : null;
@@ -234,7 +235,7 @@ function opPromptOf(o: OpSpec, l: SetLayout | null | undefined, who: string | un
 }
 
 function freeHandAppearance(side: "left" | "right", video: boolean): string {
-  return `The 3D blocking hand is only a rough position-and-size marker: draw a real adult hand, closest to the lens and soft/out of focus${video ? " with slight motion blur" : ""}, lit by the same room light, with natural skin, knuckle creases and nails; exactly five digits, one thumb and four fingers, none extra, missing, fused or merged; the same five in every frame (a digit cut off by the frame edge is fine). Only the fingers and part of the palm are in the frame: the bottom-${side} corner of the frame cuts the hand off across the palm, so no wrist, forearm or sleeve shows. The hand covers at most one sixth of the frame width.`;
+  return `Use the 3D hand's small apparent size and corner placement: draw a real adult hand, held away from the lens, softly focused${video ? " with slight motion blur" : ""}, with natural skin, knuckles and nails. Exactly five digits (one thumb and four fingers); cropping or curling can hide digits. Only fingers and part of the palm show, cropped at the bottom-${side} corner, with no wrist or sleeve. The hand covers at most one sixth of the frame width. Leave visible space between its fingertips and the outlines of the product and people; if necessary crop more of the palm, never enlarge or move it inward.`;
 }
 
 function freeHandAction(act: HandAct | null, frame: boolean): string {

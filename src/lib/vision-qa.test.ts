@@ -26,6 +26,7 @@ test("one look counts once per part and falls back to the part name", () => {
 test("首帧和视频质检保留允许的拍摄者手，并报告不自然的手", () => {
   assert.match(FILMER_HAND_FRAME_CHECK, /拍摄者的手：/);
   assert.match(FILMER_HAND_FRAME_CHECK, /one fifth/);
+  assert.match(FILMER_HAND_FRAME_CHECK, /overlaps any visible part of the product \(even just a wheel or grip\)/);
   assert.match(FILMER_HAND_FRAME_CHECK, /long forearm or sleeve/);
   assert.match(FILMER_HAND_FRAME_CHECK, /sharp or CGI-clean/);
   assert.match(FILMER_HAND_FRAME_CHECK, /unnaturally bent fingers/);
