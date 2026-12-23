@@ -4,6 +4,7 @@ import { KB002_RIG } from "@/lib/figures";
 import { holdsGrip } from "@/lib/stage-rules";
 import type { SetLayout } from "@/lib/production-repo";
 import { normLayout } from "@/lib/auto-stage";
+import { promptConflicts } from "@/lib/shorts-conflicts";
 
 test("已保存的构图再次规范化：平衡车立着没人扶时让 Zoe 扶住车把", () => {
   const bad: SetLayout = {
@@ -46,4 +47,17 @@ test("已保存的构图再次规范化：平衡车立着没人扶时让 Zoe 扶
   };
   assert.ok(holdsGrip(pose.figures[0], pose, KB002_RIG));
   assert.ok(result.notes.some((note) => note.includes("扶住车把")), result.notes.join("；"));
+});
+
+test("打开已保存的扶车镜头：旧构图手够不到，自动摆好的实时构图通过握把检查", () => {
+  const layout: SetLayout = {
+    lens: 34, camPos: [0.7, -2, 1.05], lookAt: [0, 0, 0.42], aspect: 0.5625, source: "local",
+    bike: [0, 0], bikeYaw: 30,
+    figures: [{ id: "adult", kind: "adult", pose: "stand", onProduct: false, dx: 1.5, dy: 0, yaw: 0, h: 1.68, action: "一只手扶住车把" }],
+  };
+  const checkGrip = (layout: SetLayout) => promptConflicts({ layout, description: "", framePrompt: "", motionPrompt: "" }, KB002_RIG)
+    .some((issue) => issue.msg.includes("手没碰到车把"));
+  assert.equal(checkGrip(layout), true);
+  const result = normLayout(layout, { rig: KB002_RIG, items: [], members: [], len: 0.8 });
+  assert.equal(checkGrip(result.layout), false);
 });
