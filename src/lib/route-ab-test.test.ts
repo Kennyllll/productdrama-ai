@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import ffmpeg from "ffmpeg-static";
-import { assertBudget, compare, comparisonCameraExport, errorMessage, outstandingBudget, poll, prepareRef, recordedStep, referenceVideoUrl, routeReservations, runArgs, runStep, videoActual, videoQuote } from "../../scripts/route-ab-test";
+import { assertBudget, compare, comparisonCameraExport, errorMessage, outstandingBudget, poll, prepareHiggsfieldB, prepareRef, recordedStep, referenceVideoUrl, routeReservations, runArgs, runStep, videoActual, videoQuote, videoSource } from "../../scripts/route-ab-test";
 import { ArkError, arkComparisonBody } from "./ark";
 import { cameraExportRevision } from "./camera-greybox";
 import { cameraPreset } from "./camera-path";
@@ -54,10 +54,11 @@ test("route comparison inputs use exclusive Seedance modes", () => {
   }
 });
 
-test("reference minimum and posted usage drive the A/B budget", () => {
+test("posted Ark usage and Higgsfield 480p list prices drive the dry-run estimate", () => {
   assert.equal(videoQuote("A"), videoActual("A", 38_430));
-  assert.equal(videoQuote("B"), videoActual("B", 67_253));
-  assert.doesNotThrow(() => assertBudget(0, 3 * (0.04 + videoQuote("A") + videoQuote("B"))));
+  assert.equal(videoQuote("B"), 0.5548);
+  assert.equal(videoQuote("B", "bytedance/seedance-2.0/reference-to-video"), 0.3964);
+  assert.throws(() => assertBudget(0, 3 * (0.04 + videoQuote("A") + videoQuote("B"))), /Budget stop/);
   assert.doesNotThrow(() => assertBudget(1.2, 1.4));
   assert.throws(() => assertBudget(1.21, 1.4), /Budget stop/);
   assert.throws(() => assertBudget(NaN, 0), /Budget stop/);
@@ -152,6 +153,66 @@ test("route selection defaults to A,B and rejects unsupported or ambiguous value
   for (const invalid of [["--routes"], ["--routes", "C"], ["--routes", "B,A"], ["--routes", "A", "--routes", "B"]]) {
     await assert.rejects(runArgs([...ids, ...invalid]), /--routes requires/);
   }
+});
+
+test("Route B model and subset do not replace the run's shot IDs", async () => {
+  const ids = ["project", "video", "one", "two", "three"];
+  const model = "bytedance/seedance-2.0/reference-to-video";
+  const chosen = await runArgs([...ids, "--routes", "B", "--shots", "three,two", "--b-model", model]);
+  assert.deepEqual(chosen.shotIds, ["one", "two", "three"]);
+  assert.deepEqual(chosen.bShotIds, ["two", "three"]);
+  assert.equal(chosen.bModel, model);
+  assert.deepEqual((await runArgs(ids)).bShotIds, ["one", "two", "three"]);
+  assert.equal((await runArgs(ids)).bModel, "bytedance/seedance-2.5/reference-to-video");
+  await assert.rejects(runArgs([...ids, "--routes", "A", "--shots", "one"]), /only to Route B/);
+  await assert.rejects(runArgs([...ids, "--shots", "other"]), /must name shots in the run/);
+  await assert.rejects(runArgs([...ids, "--b-model", "bytedance/seedance-2.5/image-to-video"]), /reference-to-video/);
+});
+
+test("Higgsfield B quotes the exact uploaded inputs and uses that quote in the budget", async () => {
+  const bModel = "bytedance/seedance-2.5/reference-to-video";
+  const uploads: string[] = [];
+  const upload = async (file: string, mime: string) => {
+    uploads.push(`${file} ${mime}`);
+    return `https://hf.test/${file}`;
+  };
+  const quoted = await prepareHiggsfieldB(bModel, "motion", "9:16", "first.jpg", "grey.mp4", undefined, upload, async (model, payload) => {
+    assert.equal(model, bModel);
+    assert.deepEqual(payload, { prompt: "motion", image_urls: ["https://hf.test/first.jpg"], video_urls: ["https://hf.test/grey.mp4"],
+      duration: 4, resolution: "480p", aspect_ratio: "9:16", generate_audio: false });
+    return { usd: 0.59 };
+  });
+  assert.deepEqual(uploads, ["first.jpg image/jpeg", "grey.mp4 video/mp4"]);
+  const reserved = outstandingBudget([], routeReservations("shot", ["B"], 0.04, quoted.usd));
+  assert.equal(reserved, 0.59);
+  assert.throws(() => assertBudget(2.02, reserved), /Budget stop/);
+  await assert.rejects(prepareHiggsfieldB(bModel, "motion", "9:16", "first.jpg", "grey.mp4", undefined, upload, async () => ({ usd: NaN })), /no task submitted/);
+});
+
+test("video journal preserves the submitted provider and model across resume", async () => {
+  const key = { shotId: "shot", route: "B" } as const;
+  const b25 = "bytedance/seedance-2.5/reference-to-video";
+  const b20 = "bytedance/seedance-2.0/reference-to-video";
+  const source = videoSource("B", {}, b25);
+  type Step = Parameters<typeof runStep<string>>[0];
+  const events: Parameters<Step["record"]>[0][] = [];
+  const callbacks: Omit<Step, "source" | "state" | "poll"> = {
+    key, outputReady: false, reservedUsd: 0.57, checkBudget: () => {},
+    record: async (event) => { events.push(event); },
+    prepareSubmit: async () => async () => "hf-task", cost: () => ({ usd: 0.57 }), save: async () => {},
+  };
+  await assert.rejects(runStep({ ...callbacks, source, state: {}, poll: async () => { throw new Error("interrupted"); } }), /interrupted/);
+  assert.deepEqual(events.at(-1), { ...key, requestId: "hf-task", provider: "higgsfield", model: b25 });
+  const state = recordedStep(events, key);
+  const resumedSource = videoSource("B", state, b20);
+  assert.deepEqual(resumedSource, { provider: "higgsfield", model: b25 });
+  assert.equal(videoSource("B", { requestId: "legacy-task" }, b20).provider, "ark");
+  assert.deepEqual(videoSource("B", { status: "submitting" }, b20), { provider: "higgsfield", model: b20 });
+  assert.equal(videoSource("A", {}, b20).provider, "ark");
+  assert.equal(outstandingBudget(events, routeReservations("shot", ["B"], 0, videoQuote("B", b20))), 0.57);
+  await runStep({ ...callbacks, source: resumedSource, state, prepareSubmit: async () => assert.fail("must not resubmit"),
+    poll: async (id) => { assert.equal(id, "hf-task"); return id; } });
+  assert.deepEqual(events.at(-1), { ...key, requestId: "hf-task", usd: 0.57, provider: "higgsfield", model: b25 });
 });
 
 test("per-shot HTTPS references bypass upload and log only the host", async () => {

@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import Database from "better-sqlite3";
 import ffmpegPath from "ffmpeg-static";
 import sharp from "sharp";
-import { arkGetTask, arkSubmitComparison, arkUsd, CNY_PER_USD } from "@/lib/ark";
+import { ARK_VIDEO_MODEL, arkGetTask, arkSubmitComparison, arkUsd, CNY_PER_USD } from "@/lib/ark";
 import { currentCameraExport } from "@/lib/camera-greybox";
 import { uploadToFal } from "@/lib/fal";
 import { falGetImage, falSubmitImage } from "@/lib/fal-image";
@@ -23,6 +23,14 @@ import { localPath, storageKey } from "@/lib/storage";
 
 const CAP = 2.60;
 const REF_SECONDS = 3;
+const VIDEO_SECONDS = 4;
+const B_PROMPT = "\nUse the reference video only for camera movement and timing; follow its whole path over the output duration. Use the reference image for photorealistic appearance. Do not reproduce grey geometry.";
+const B_MODELS = {
+  "bytedance/seedance-2.5/reference-to-video": 0.1387,
+  "bytedance/seedance-2.0/reference-to-video": 0.0991,
+} as const;
+type BModel = keyof typeof B_MODELS;
+const DEFAULT_B_MODEL: BModel = "bytedance/seedance-2.5/reference-to-video";
 const EXPIRY = 3600;
 const money = (n: number) => `$${n.toFixed(4)}`;
 type Route = "A" | "B";
@@ -31,7 +39,9 @@ type Ratio = "9:16" | "16:9";
 type JobRow = { output_file: string | null; model: string; params: string };
 type Setting = { key?: string; keyId?: string; secret?: string };
 type StepKey = { shotId: string } & ({ step: "end-image" } | { route: Route });
-type StepState = { status?: "submitting" | "rejected"; requestId?: string; reservedUsd?: number; usd?: number };
+type VideoProvider = "ark" | "higgsfield";
+type VideoSource = { provider: VideoProvider; model?: string };
+type StepState = { status?: "submitting" | "rejected"; requestId?: string; reservedUsd?: number; usd?: number } & Partial<VideoSource>;
 type RunEvent = (StepKey & StepState & { completionTokens?: number; pricing?: string; error?: string }) | { status: "ready"; reservedUsd: number };
 type RunJournal = {
   projectId: string; videoId: string; shotIds: string[];
@@ -48,20 +58,19 @@ type Candidate = {
   videoPrompt: string;
 };
 
-export function videoQuote(route: Route) {
-  // Seedance 2.5's 480p 16:9/9:16 pricing table: 854×480, 24 fps, and a reference minimum of 67,253 tokens at 4s output.
-  const tokens = 854 * 480 * 24 / 1024 * (4 + (route === "B" ? REF_SECONDS : 0));
-  return videoActual(route, route === "B" ? Math.max(67_253, Math.ceil(tokens)) : Math.ceil(tokens));
+export function videoQuote(route: Route, bModel = DEFAULT_B_MODEL) {
+  if (route === "B") return VIDEO_SECONDS * B_MODELS[bModel];
+  return videoActual(route, Math.ceil(854 * 480 * 24 / 1024 * VIDEO_SECONDS));
 }
 
 export function videoActual(route: Route, tokens: number) {
   return route === "A" ? arkUsd(tokens) : tokens * 42 / 1e6 / CNY_PER_USD;
 }
 
-function reserve(route: Route) {
+function reserveArkA() {
   // Use the app's wider 480p dimension for headroom and round the dollar allowance up to cents.
-  const tokens = Math.ceil(864 * 480 * 24 / 1024 * (4 + (route === "B" ? REF_SECONDS : 0)));
-  return Math.ceil(videoActual(route, tokens) * 100) / 100;
+  const tokens = Math.ceil(864 * 480 * 24 / 1024 * VIDEO_SECONDS);
+  return Math.ceil(videoActual("A", tokens) * 100) / 100;
 }
 
 export function assertBudget(spent: number, remaining: number) {
@@ -206,9 +215,11 @@ export async function poll<T extends HfRequest>(
 }
 
 export async function runArgs(argv: string[]) {
+  const usage = "Usage: npx --no-install tsx scripts/route-ab-test.ts (PROJECT_ID VIDEO_ID SHOT_ID_1 SHOT_ID_2 SHOT_ID_3 | --resume RUN_DIR) [--routes A|B|A,B] [--shots SHOT_ID[,SHOT_ID...]] [--b-model MODEL_ID] [--reference-url SHOT_ID=https://...] [--retry-unconfirmed] [--yes]";
   const positional: string[] = [];
   const referenceUrls = new Map<string, URL>();
   let run = false, retryUnconfirmed = false, selectedRoutes: readonly Route[] | undefined;
+  let requestedBShots: string[] | undefined, selectedBModel: BModel | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--yes") run = true;
@@ -219,6 +230,18 @@ export async function runArgs(argv: string[]) {
         throw new Error("--routes requires exactly one of A, B, or A,B.");
       }
       selectedRoutes = value === "A,B" ? ALL_ROUTES : [value];
+    } else if (arg === "--shots") {
+      const ids = argv[++i]?.split(",");
+      if (requestedBShots || !ids?.length || ids.some((id) => !id || id.startsWith("-")) || new Set(ids).size !== ids.length) {
+        throw new Error("--shots requires distinct comma-separated shot IDs.");
+      }
+      requestedBShots = ids;
+    } else if (arg === "--b-model") {
+      const value = argv[++i];
+      if (selectedBModel || !value || !Object.hasOwn(B_MODELS, value)) {
+        throw new Error(`--b-model requires one of: ${Object.keys(B_MODELS).join(", ")}.`);
+      }
+      selectedBModel = value as BModel;
     } else if (arg === "--reference-url") {
       const value = argv[++i] ?? "";
       const split = value.indexOf("=");
@@ -237,7 +260,7 @@ export async function runArgs(argv: string[]) {
   const resume = positional.indexOf("--resume");
   if (resume >= 0) {
     const dir = positional[resume + 1];
-    if (positional.length !== 2 || resume !== 0 || !dir || dir.startsWith("-")) throw new Error("Usage: --resume RUN_DIR [--routes A|B|A,B] [--reference-url SHOT_ID=https://...] [--retry-unconfirmed] [--yes]");
+    if (positional.length !== 2 || resume !== 0 || !dir || dir.startsWith("-")) throw new Error(usage);
     output = path.resolve(dir);
   }
   const journal = output ? JSON.parse(await readFile(path.join(output, "run.json"), "utf8")) as RunJournal : undefined;
@@ -245,12 +268,16 @@ export async function runArgs(argv: string[]) {
     !Array.isArray(journal.shotIds) || !Array.isArray(journal.events))) throw new Error("Invalid run.json; cannot safely resume.");
   const [projectId, videoId, ...shotIds] = journal ? [journal.projectId, journal.videoId, ...journal.shotIds] : positional;
   if (shotIds.length !== 3 || new Set(shotIds).size !== 3 || [projectId, videoId, ...shotIds].some((id) => typeof id !== "string" || !id || id.startsWith("-"))) {
-    throw new Error("Usage: npx --no-install tsx scripts/route-ab-test.ts (PROJECT_ID VIDEO_ID SHOT_ID_1 SHOT_ID_2 SHOT_ID_3 | --resume RUN_DIR) [--routes A|B|A,B] [--reference-url SHOT_ID=https://...] [--retry-unconfirmed] [--yes]");
+    throw new Error(usage);
   }
   if ([...referenceUrls.keys()].some((shotId) => !shotIds.includes(shotId))) {
     throw new Error("--reference-url must name a shot in the run.");
   }
-  return { run, output, journal, projectId, videoId, shotIds, routes, retryUnconfirmed, referenceUrls };
+  if ((requestedBShots || selectedBModel) && !routes.includes("B")) throw new Error("--shots and --b-model apply only to Route B.");
+  if (requestedBShots?.some((id) => !shotIds.includes(id))) throw new Error("--shots must name shots in the run.");
+  const bShotIds = routes.includes("B") ? shotIds.filter((id) => !requestedBShots || requestedBShots.includes(id)) : [];
+  const bModel = selectedBModel ?? DEFAULT_B_MODEL;
+  return { run, output, journal, projectId, videoId, shotIds, routes, bShotIds, bModel, retryUnconfirmed, referenceUrls };
 }
 
 export async function referenceVideoUrl(override: URL | undefined, upload: () => Promise<string>, log = console.log) {
@@ -268,6 +295,7 @@ export function recordedStep(events: RunEvent[], key: StepKey): StepState {
   }
   if ((state.usd !== undefined && (!Number.isFinite(state.usd) || state.usd < 0 || !state.requestId)) ||
     (state.requestId !== undefined && (typeof state.requestId !== "string" || !state.requestId)) ||
+    (state.provider !== undefined && state.provider !== "ark" && state.provider !== "higgsfield") ||
     (state.reservedUsd !== undefined && (!Number.isFinite(state.reservedUsd) || state.reservedUsd <= 0))) {
     throw new Error(`Invalid run.json entry for shot ${key.shotId}; cannot safely resume.`);
   }
@@ -281,14 +309,41 @@ export function outstandingBudget(events: RunEvent[], reservations: { key: StepK
   }, 0);
 }
 
-export function routeReservations(shotId: string, routes: readonly Route[], imageUsd: number) {
-  const reservations: { key: StepKey; usd: number }[] = routes.map((route) => ({ key: { shotId, route }, usd: reserve(route) }));
+export function routeReservations(shotId: string, routes: readonly Route[], imageUsd: number, bUsd = videoQuote("B")) {
+  const reservations: { key: StepKey; usd: number }[] = routes.map((route) => ({ key: { shotId, route }, usd: route === "A" ? reserveArkA() : bUsd }));
   if (routes.includes("A")) reservations.unshift({ key: { shotId, step: "end-image" }, usd: imageUsd });
   return reservations;
 }
 
+export function videoSource(route: Route, state: StepState, bModel: BModel): VideoSource {
+  if (state.requestId) {
+    const provider = state.provider ?? "ark";
+    return { provider, model: state.model ?? (provider === "ark" ? ARK_VIDEO_MODEL : undefined) };
+  }
+  return route === "A" ? { provider: "ark", model: ARK_VIDEO_MODEL } : { provider: "higgsfield", model: bModel };
+}
+
+export async function prepareHiggsfieldB(
+  model: BModel, prompt: string, ratio: Ratio, first: string, reference: string, override: URL | undefined,
+  upload: (file: string, mime: string) => Promise<string>,
+  quote: (model: BModel, input: Record<string, unknown>) => Promise<{ usd: number }>,
+) {
+  const [image, video] = await Promise.all([
+    upload(first, "image/jpeg"),
+    referenceVideoUrl(override, () => upload(reference, "video/mp4")),
+  ]);
+  const input = {
+    prompt, image_urls: [image], video_urls: [video], duration: VIDEO_SECONDS,
+    resolution: "480p", aspect_ratio: ratio, generate_audio: false,
+  };
+  const { usd } = await quote(model, input);
+  if (!Number.isFinite(usd) || usd <= 0) throw new Error("Higgsfield Route B did not provide a positive dollar quote; no task submitted.");
+  return { input, usd };
+}
+
 export async function runStep<T>(step: {
   key: StepKey; state: StepState; reservedUsd: number; outputReady: boolean;
+  source?: VideoSource;
   retryUnconfirmed?: boolean; describe?: (error: unknown) => string;
   checkBudget: () => void; record: (event: RunEvent) => Promise<void>;
   prepareSubmit: () => Promise<() => Promise<string>>; poll: (id: string) => Promise<T>;
@@ -296,6 +351,7 @@ export async function runStep<T>(step: {
   save: (result: T, id: string) => Promise<void>;
 }) {
   const { key, state, record, reservedUsd } = step;
+  const eventKey = { ...key, ...step.source };
   let requestId = state.requestId;
   if (state.usd !== undefined && step.outputReady) return;
   if (!requestId) {
@@ -304,20 +360,20 @@ export async function runStep<T>(step: {
     }
     step.checkBudget();
     const submit = await step.prepareSubmit();
-    await record({ ...key, status: "submitting", reservedUsd });
+    await record({ ...eventKey, status: "submitting", reservedUsd });
     try {
       requestId = await submit();
     } catch (error) {
       if (error instanceof HiggsfieldError && error.status && error.status >= 400 && error.status < 500) {
-        await record({ ...key, status: "rejected", error: (step.describe ?? errorMessage)(error) });
+        await record({ ...eventKey, status: "rejected", error: (step.describe ?? errorMessage)(error) });
       }
       throw error;
     }
     if (!requestId) throw new Error("Provider did not return a request ID. Check the dashboard and run.json.");
-    await record({ ...key, requestId });
+    await record({ ...eventKey, requestId });
   }
   const result = await step.poll(requestId);
-  if (state.usd === undefined) await record({ ...key, requestId, ...step.cost(result) });
+  if (state.usd === undefined) await record({ ...eventKey, requestId, ...step.cost(result) });
   if (!step.outputReady) await step.save(result, requestId);
 }
 
@@ -328,13 +384,15 @@ async function videoReady(file: string) {
 }
 
 async function main(secrets: string[]) {
-  const { run, output: resume, journal, projectId, videoId, shotIds, routes, retryUnconfirmed, referenceUrls } = await runArgs(process.argv.slice(2));
+  const { run, output: resume, journal, projectId, videoId, shotIds, routes, bShotIds, bModel, retryUnconfirmed, referenceUrls } = await runArgs(process.argv.slice(2));
   const needsEndImage = routes.includes("A");
-  const { shots, ark, fal, hf } = load(projectId, videoId, shotIds, run, needsEndImage);
+  const selected = shotIds.map((id, index) => ({ id, index, shotRoutes: routes.filter((route) => route === "A" || bShotIds.includes(id)) }))
+    .filter(({ shotRoutes }) => shotRoutes.length);
+  const { shots, ark, fal, hf } = load(projectId, videoId, selected.map(({ id }) => id), run, needsEndImage);
   secrets.push(ark.key ?? "", fal.key ?? "", hf.keyId ?? "", hf.secret ?? "");
   const describe = (error: unknown) => errorMessage(error, secrets);
   if (shots.filter(({ shot }) => shot.hook?.selfie).length > 1) throw new Error("Select at most one selfie shot.");
-  const plans = await Promise.all(shots.map(async (s) => {
+  const plans = await Promise.all(shots.map(async (s, i) => {
     await Promise.all([s.first, s.video, s.start, ...(needsEndImage ? [s.end] : [])].map(async (file) => {
       const info = await stat(file).catch(() => null);
       if (!info?.isFile() || !info.size) throw new Error(`镜头 ${s.shot.id} 缺少素材：${path.basename(file)}。检查首帧，或重新导出灰模。`);
@@ -346,15 +404,14 @@ async function main(secrets: string[]) {
     if ([first, start].some(({ autoOrient }) => Math.abs((autoOrient.width / autoOrient.height) / (w / h) - 1) > 0.025)) {
       throw new Error(`镜头 ${s.shot.id} 首帧和灰模须使用同一画幅（9:16 或 16:9）。`);
     }
-    return { ...s, ratio, w, h };
+    return { ...s, ratio, w, h, ...selected[i] };
   }));
-  const clipCount = shots.length * routes.length;
-  const videoUsd = routes.reduce((n, route) => n + videoQuote(route), 0);
-  const planned = shots.reduce((n, s) => n + (needsEndImage ? s.model.usd : 0) + videoUsd, 0);
-  const routeQuotes = routes.map((route) => `${route} ${money(videoQuote(route))}/shot`).join(", ");
+  const clipCount = plans.reduce((n, s) => n + s.shotRoutes.length, 0);
+  const planned = plans.reduce((n, s) => n + (needsEndImage ? s.model.usd : 0) + s.shotRoutes.reduce((sum, route) => sum + videoQuote(route, bModel), 0), 0);
+  const routeQuotes = routes.map((route) => `${route} ${money(videoQuote(route, bModel))}/shot`).join(", ");
   console.log(`${needsEndImage ? `${shots.length} end images + ` : ""}${clipCount} silent 480p clips (4s each); ${routeQuotes}; estimate ${money(planned)}, cap ${money(CAP)}.`);
-  console.log("Cap is checked before each submit using reserved costs; Ark reports final token usage only after generation.");
-  if (routes.includes("B")) console.log("Route B retimes the entire grey-box camera path to 3s.");
+  console.log("Cap is checked before each submit using reserved costs; Higgsfield reservations use the live quote.");
+  if (routes.includes("B")) console.log(`Route B: ${bModel}; retimes the entire grey-box camera path to 3s.`);
   console.log("Comparisons align the same path over 4s. Grey-box left, generated clip right.");
   if (shots.some(({ shot }) => shotHasPeople(shot))) {
     console.log("Ark may reject shots containing a human face. No provider substitution or automatic retry.");
@@ -364,13 +421,13 @@ async function main(secrets: string[]) {
     return;
   }
   const arkKey = ark.key;
-  if (!arkKey) throw new Error("在应用设置中配置方舟 Key。");
-  const needsFal = (routes.includes("B") && shotIds.some((id) => !referenceUrls.has(id))) ||
-    (needsEndImage && shots.some((s) => s.model.id !== "sunburst"));
+  const bProviders = bShotIds.map((id) => videoSource("B", recordedStep(journal?.events ?? [], { shotId: id, route: "B" }), bModel).provider);
+  if ((needsEndImage || bProviders.includes("ark")) && !arkKey) throw new Error("在应用设置中配置方舟 Key。");
+  const needsFal = needsEndImage && shots.some((s) => s.model.id !== "sunburst");
   if (needsFal && !fal.key) throw new Error("在应用设置中配置 fal Key（fal 用于首尾帧试验或临时视频上传）。");
   const hfCreds = { keyId: hf.keyId ?? "", secret: hf.secret ?? "" };
-  if (needsEndImage && shots.some((s) => s.model.id === "sunburst") && (!hfCreds.keyId || !hfCreds.secret)) {
-    throw new Error("选中的镜头使用 Sunburst，请在应用设置中配置 Higgsfield Key。");
+  if ((bProviders.includes("higgsfield") || (needsEndImage && shots.some((s) => s.model.id === "sunburst"))) && (!hfCreds.keyId || !hfCreds.secret)) {
+    throw new Error("选中的镜头需要 Higgsfield，请在应用设置中配置 Higgsfield Key。");
   }
   const falOptions = { key: fal.key, expiresIn: EXPIRY };
   const output = resume ?? path.join(DATA_DIR, "run-route-test", `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`);
@@ -385,8 +442,8 @@ async function main(secrets: string[]) {
 
   const prepared = [];
   const reservations: { key: StepKey; usd: number }[] = [];
-  for (const [i, s] of plans.entries()) {
-    const prefix = path.join(output, `shot-${i + 1}`);
+  for (const s of plans) {
+    const prefix = path.join(output, `shot-${s.index + 1}`);
     const first = `${prefix}-first.jpg`, reference = `${prefix}-reference.mp4`, greyEnd = `${prefix}-grey-end.png`;
     if (!(await stat(first).catch(() => null))?.size) {
       await writeAtomically(first, (tmp) => sharp(s.first).autoOrient().resize(s.w, s.h, { fit: "contain" }).jpeg({ quality: 92 }).toFile(tmp));
@@ -416,8 +473,15 @@ async function main(secrets: string[]) {
       if (!Number.isFinite(quote.usd) || quote.usd <= 0) throw new Error("Sunburst exact-input dollar quote unavailable.");
       imageUsd = quote.usd;
     }
-    reservations.push(...routeReservations(s.shot.id, routes, imageUsd));
-    prepared.push({ ...s, prefix, first, reference, sunburst, quotedInput, uploadInputs, imageUsd, imageKey });
+    const bState = s.shotRoutes.includes("B") ? recordedStep(log.events, { shotId: s.id, route: "B" }) : undefined;
+    const bQuote = bState && !bState.requestId && (bState.status !== "submitting" || retryUnconfirmed)
+      ? await prepareHiggsfieldB(bModel, s.videoPrompt + B_PROMPT, s.ratio, first, reference, referenceUrls.get(s.id),
+        async (file, mime) => uploadFile(await readFile(file), mime, hfCreds),
+        (model, payload) => estimate(model, payload, hfCreds))
+      : undefined;
+    const bUsd = bQuote?.usd ?? bState?.reservedUsd ?? videoQuote("B", bModel);
+    reservations.push(...routeReservations(s.id, s.shotRoutes, imageUsd, bUsd));
+    prepared.push({ ...s, prefix, first, reference, sunburst, quotedInput, uploadInputs, imageUsd, imageKey, bQuote, bUsd });
   }
   const remaining = () => outstandingBudget(log.events, reservations);
   const checkBudget = () => assertBudget(log.trackedUsd, remaining());
@@ -460,27 +524,36 @@ async function main(secrets: string[]) {
       });
     }
 
-    for (const route of routes) {
+    for (const route of s.shotRoutes) {
       const key = { shotId: id, route };
+      const state = recordedStep(log.events, key);
+      const source = videoSource(route, state, bModel);
       const clip = `${s.prefix}-${route}.mp4`, composite = `${s.prefix}-${route}-compare.mp4`;
       const clipReady = await videoReady(clip);
-      await runStep({
-        key, state: recordedStep(log.events, key), reservedUsd: reserve(route), outputReady: clipReady, record, checkBudget,
-        retryUnconfirmed, describe,
+      await runStep<HfRequest & { tokens?: number }>({
+        key, state, source, reservedUsd: route === "A" ? reserveArkA() : s.bUsd,
+        outputReady: clipReady, record, checkBudget, retryUnconfirmed, describe,
         prepareSubmit: async () => {
+          if (route === "B") {
+            const input = s.bQuote?.input;
+            if (!input) throw new Error("Higgsfield Route B requires a live quote before submitting.");
+            return async () => (await submit(bModel, input, randomUUID(), hfCreds)).request_id;
+          }
           const first = `data:image/jpeg;base64,${(await readFile(s.first)).toString("base64")}`;
-          const input = {
-            first, ratio: s.ratio,
-            prompt: s.videoPrompt + (route === "B" ? "\nUse the reference video only for camera movement and timing; follow its whole path over the output duration. Use the reference image for photorealistic appearance. Do not reproduce grey geometry." : "\nStart and finish at the two supplied images."),
-            ...(route === "A"
-              ? { end: `data:image/jpeg;base64,${(await readFile(endFile)).toString("base64")}` }
-              : { referenceVideo: await referenceVideoUrl(referenceUrls.get(id), async () =>
-                uploadToFal(await readFile(s.reference), "video/mp4", "camera-reference.mp4", falOptions)) }),
-          };
-          return () => arkSubmitComparison(input, arkKey);
+          const end = `data:image/jpeg;base64,${(await readFile(endFile)).toString("base64")}`;
+          if (!arkKey) throw new Error("在应用设置中配置方舟 Key。");
+          return () => arkSubmitComparison({
+            first, end, ratio: s.ratio, prompt: s.videoPrompt + "\nStart and finish at the two supplied images.",
+          }, arkKey);
         },
-        poll: (taskId) => poll(() => arkGetTask(taskId, arkKey), taskId, describe),
+        poll: (taskId) => poll(() => source.provider === "higgsfield"
+          ? getStatus(taskId, hfCreds) : arkGetTask(taskId, arkKey), taskId, describe),
         cost: (result) => {
+          if (source.provider === "higgsfield") {
+            const usd = state.requestId ? state.reservedUsd : s.bQuote?.usd;
+            if (usd === undefined) throw new Error(`Missing Higgsfield quote for ${result.request_id}; stopping before further spend.`);
+            return { usd, pricing: "exact-input Higgsfield quote" };
+          }
           if (!result.tokens || !Number.isSafeInteger(result.tokens) || result.tokens <= 0) {
             throw new Error(`Missing Ark billing usage for ${result.request_id}; stopping before further spend.`);
           }
@@ -494,7 +567,7 @@ async function main(secrets: string[]) {
       if (!clipReady || !await videoReady(composite)) await writeAtomically(composite, (tmp) => compare(s.reference, clip, tmp, s.w, s.h));
     }
   }
-  console.log(`Completed routes ${routes.join(",")}: ${clipCount} clips and ${clipCount} comparisons. Tracked total ${money(log.trackedUsd)} (Ark usage converted at ${CNY_PER_USD} CNY/USD; image quote/list pricing).`);
+  console.log(`Completed routes ${routes.join(",")}: ${clipCount} clips and ${clipCount} comparisons. Tracked total ${money(log.trackedUsd)} (Ark usage converted at ${CNY_PER_USD} CNY/USD; Higgsfield quotes; image quote/list pricing).`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
