@@ -312,7 +312,9 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
   const skin = mat([0.85, 0.65, 0.55], 1, 0.85);
   const sleeve = mat([0.55, 0.55, 0.6], 1, 0.85);
   const lens = 18 / tanH;
-  const z = 0.55 + ((lens - 18) / 32) * 0.15;
+  const zoom = (lens - 18) / 32;
+  const target = 0.12;
+  const z = (0.55 + zoom * 0.15) * ((0.12 + zoom * 0.06) / target);
   const P = (nx: number, ny: number, dz = 0) => new THREE.Vector3(nx * tanH * (z + dz), ny * tanV * (z + dz), -(z + dz));
   const wrist = P(side * 0.82, -0.94);
   const tip = act === "wave" ? P(side * 0.46, -0.6) : act === "reach" ? P(side * 0.37, -0.78) : P(side * 0.4, -0.7);
@@ -400,7 +402,6 @@ export function buildFreeHand(side: 1 | -1, act: "point" | "wave" | "reach", tan
     const horizontal = bounds();
     const innerEdge = side < 0 ? horizontal.x1 : horizontal.x0;
     const innerEdgeDepth = side < 0 ? horizontal.x1Depth : horizontal.x0Depth;
-    const target = 0.12 + ((lens - 18) / 32) * 0.06;
     const targetX = side < 0 ? target : 1 - target;
     g.position.x += 2 * (targetX - innerEdge) * innerEdgeDepth * tanH;
     g.updateMatrixWorld(true);

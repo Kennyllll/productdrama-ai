@@ -70,7 +70,7 @@ test("拍摄者成人手在 18–50mm 的 9:16 画面中按底角裁切", () => 
         assert.ok(Math.abs(screenAngle - expectedAngle) <= 3, `${lens}mm ${act} hand angle is ${screenAngle.toFixed(1)}°`);
         assert.ok(palmVisible.length > 0 && palmVisible.length < palmPoints.length, `${lens}mm ${act} palm should be partly cut by the frame`);
         assert.ok(box.x1 - box.x0 >= 0.05, `${lens}mm ${act} visible hand is too narrow: ${JSON.stringify(box)}`);
-        assert.ok(box.x1 - box.x0 <= 0.18, `${lens}mm ${act} visible hand is too wide: ${JSON.stringify(box)}`);
+        assert.ok(box.x1 - box.x0 <= 0.125, `${lens}mm ${act} visible hand is too wide: ${JSON.stringify(box)}`);
         assert.ok(box.y1 - box.y0 <= 0.18, `${lens}mm ${act} visible hand is too tall: ${JSON.stringify(box)}`);
         assert.ok(box.y0 >= 0.65, `${lens}mm ${act} visible hand is not in the bottom 35%: ${JSON.stringify(box)}`);
         assert.ok(side < 0 ? box.x1 <= 0.45 : box.x0 >= 0.55, `${lens}mm ${act} visible hand is not on its outer side: ${JSON.stringify(box)}`);

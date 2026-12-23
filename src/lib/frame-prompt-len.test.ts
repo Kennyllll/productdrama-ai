@@ -28,7 +28,8 @@ test("首帧里拍的人身体不入镜、只露手：只写手，不写整段�
     assert.match(prompt, /Exactly five digits \(one thumb and four fingers\); cropping or curling can hide digits/);
     assert.match(prompt, /Only fingers and part of the palm show/);
     assert.match(prompt, /cropped at the bottom-left corner, with no wrist or sleeve/);
-    assert.match(prompt, /hand covers at most one sixth of the frame width/);
+    assert.match(prompt, /10–12% of frame width, never over 15%/);
+    assert.match(prompt, /only the index finger extended, all other fingers curled, never an open palm/);
   }
   assert.match(video, /slight motion blur/);
   assert.match(video, /The index finger points with a small natural bob toward the kid, then the hand relaxes/);
@@ -63,9 +64,12 @@ test("手留在画面边缘，不遮产品：左右手、自订描述和自拍�
     const rightHand = operatorPrompt("stand+hand=point+phoneL", null, undefined, frame);
     assert.match(rightHand, /cropped at the bottom-right corner/);
     assert.match(rightHand, /Leave visible space.*outlines of the product and people/);
-    assert.match(operatorPrompt("free hand in foreground", null, undefined, frame), /outside every person and product silhouette/);
+    const customHand = operatorPrompt("free hand in foreground", null, undefined, frame);
+    assert.match(customHand, /outside every person and product silhouette/);
+    assert.match(customHand, /never over 15%/);
   }
   assert.match(SELFIE_HAND_RULE, /at body depth, away from the lens.*never crosses the product/);
+  assert.match(SELFIE_HAND_RULE, /never over 15%.*extend only the index finger/);
 });
 
 test("空着的手动作写得自然", () => {
