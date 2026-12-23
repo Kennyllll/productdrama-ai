@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hasFilmerVoice, migrateFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
-import type { ShortShot } from "@/lib/shorts";
+import { shotSound, type ShortShot } from "@/lib/shorts";
 
 test("legacy camera gestures become spoken cues; the child's own action stays", () => {
   const shot = {
@@ -13,6 +13,8 @@ test("legacy camera gestures become spoken cues; the child's own action stays", 
   assert.match(fixed.description, /镜头后开口提醒孩子.*Zoe双手握住车把/);
   assert.match(fixed.framePrompt, /Maya says .* behind the camera\. Zoe holds the grips/);
   assert.ok(hasFilmerVoice(fixed.checkNote));
+  assert.equal(shotSound({}, fixed), true);
+  assert.equal(shotSound({ sound: false }, fixed), false);
   assert.equal(migrateFilmerVoice(fixed, "Maya"), fixed);
 });
 

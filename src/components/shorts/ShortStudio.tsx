@@ -115,7 +115,7 @@ import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
 import type { Conflict, StoryIssueKind } from "@/lib/shorts";
 import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
-import { migrateFilmerVoice } from "@/lib/filmer-voice";
+import { hasFilmerVoice, migrateFilmerVoice } from "@/lib/filmer-voice";
 import { isUnscriptedPropIssue } from "@/lib/short-props";
 import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
@@ -1519,7 +1519,7 @@ export function ShortStudio({
                   return fixed === s ? null : (
                     <p className="flex flex-wrap items-center gap-2 text-xs text-rose-300">
                       剧本写了拍摄者入镜做动作；拍摄者只能在镜头后说话。
-                      <button type="button" className={btn} disabled={busy} onClick={() => edit(i, fixed)}>一键改成画外说话（免费）</button>
+                      <button type="button" className={btn} disabled={busy} onClick={() => act(() => saveShortVideoAction(v.id, { shots: shots.map((x, k) => k === i ? fixed : x) }), "已改成画外说话并保存")}>一键改成画外说话（免费）</button>
                     </p>
                   );
                 })()}
@@ -2564,7 +2564,7 @@ export function ShortStudio({
           ))}
         </select>
         <label className="flex items-center gap-1 text-xs text-neutral-300" title="开不开声音价格一样；后期不要声音，在下面「预览与导出」里关">
-          <input type="checkbox" checked={v.sound === true} disabled={busy} onChange={(e) => act(() => saveShortVideoAction(v.id, { sound: e.target.checked }))} />
+          <input type="checkbox" checked={v.sound !== false && (v.sound === true || shots.some((s) => !s.hook?.selfie && [s.motionPrompt, s.description].some(hasFilmerVoice)))} disabled={busy} onChange={(e) => act(() => saveShortVideoAction(v.id, { sound: e.target.checked }))} />
           声音（只有环境音和动作声效，价格一样）{v.shots.some((x) => x.hook?.selfie) ? "：自拍开头那一镜不管这里，总是带声音和台词" : ""}
         </label>
         <span>
