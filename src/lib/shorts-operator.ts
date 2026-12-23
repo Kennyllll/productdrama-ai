@@ -57,6 +57,7 @@ export const opString = (o: OpSpec) =>
 /** 空着的手：右手拿手机 → 左手从画面左下角进 */
 export const freeHand = (o: OpSpec) => (o.phone === "R" ? { side: "left" as const, zh: "左手", other: "right" } : { side: "right" as const, zh: "右手", other: "left" });
 export const FILMER_HAND_MAX_PERCENT = 15;
+export const isOversizedFilmerHand = (issue: string) => issue.startsWith("拍摄者的手：") && issue.includes("手太大");
 const HAND_SIZE_RULE = `Keep the full visible filming hand, from fingertip to crop, about 10–12% of frame width, never over ${FILMER_HAND_MAX_PERCENT}%, even if a reference image shows it larger.`;
 export const SELFIE_HAND_RULE = `Keep the phone-holding hand and arm outside the picture. Any scripted gesture by the free hand stays at body depth, away from the lens, and never crosses the product's silhouette. ${HAND_SIZE_RULE} For pointing, extend only the index finger; never substitute an open palm.`;
 /** 会画进 3D 构图的部分（姿态、空着的手）；变了构图要重新保存 */

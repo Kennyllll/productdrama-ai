@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FILMER_HAND_FRAME_CHECK, FILMER_HAND_VIDEO_CHECK, frameProductIssues, filmerHandIssues, shortFrameCheckPrompt, shortVideoCheckPrompt, type HandFrame } from "./vision-qa";
+import { FILMER_HAND_FRAME_CHECK, FILMER_HAND_VIDEO_CHECK, frameProductIssues, filmerHandIssues, filmerHandWidthIssue, shortFrameCheckPrompt, shortVideoCheckPrompt, type HandFrame } from "./vision-qa";
 
 test("首帧和视频质检认可分镜写明的表情和视线，不豁免遮挡或物理问题", () => {
   const description = "Zoe 坐在平衡车座椅上，微笑看向镜头。";
@@ -15,6 +15,8 @@ test("首帧和视频质检认可分镜写明的表情和视线，不豁免遮�
     assert.ok(prompt.includes(description));
     assert.match(prompt, /explicitly scripted action, gaze or expression.*intentional/);
     assert.match(prompt, /does not excuse impossible anatomy, unsupported products, or a filming hand obscuring the product/);
+    assert.match(prompt, /More than 15% is a failure even for a scripted gesture/);
+    assert.match(prompt, /"filmerHandWidthPct": number \| null/);
   }
   assert.match(shortFrameCheckPrompt(base), /only if neither the shot description nor the frame notes calls for it/);
   assert.match(shortFrameCheckPrompt({ ...base, selfie: true }), /Looking into the lens is expected in a selfie/);
@@ -43,7 +45,6 @@ test("one look counts once per part and falls back to the part name", () => {
 
 test("首帧和视频质检保留允许的拍摄者手，并报告不自然的手", () => {
   assert.match(FILMER_HAND_FRAME_CHECK, /拍摄者的手：/);
-  assert.match(FILMER_HAND_FRAME_CHECK, /one fifth/);
   assert.match(FILMER_HAND_FRAME_CHECK, /overlaps any visible part of the product \(even just a wheel or grip\)/);
   assert.match(FILMER_HAND_FRAME_CHECK, /long forearm or sleeve/);
   assert.match(FILMER_HAND_FRAME_CHECK, /sharp or CGI-clean/);
@@ -157,4 +158,12 @@ test("逐帧手部规则接受自然挥手，并检查可见手指数量", () =>
   assert.ok(filmerHandIssues([{ ...goodWave[0], digits: 4 }, { ...goodWave[1], digits: 4 }], null).some((issue) => issue.includes("手指数量不对（4 根）")));
   assert.deepEqual(filmerHandIssues([{ ...goodWave[0], digits: 4, cut: true }], null), []);
   assert.deepEqual(filmerHandIssues(goodWave.map((frame) => ({ ...frame, box: null, digits: null })), "wave"), []);
+});
+
+test("只在拍摄者的手超出 15% 时拦下首帧和视频", () => {
+  assert.equal(filmerHandWidthIssue(null), null);
+  assert.equal(filmerHandWidthIssue(15), null);
+  assert.equal(filmerHandWidthIssue(15.01), "拍摄者的手：手太大（约占画面宽度 16%，上限 15%）");
+  const frame = { t: 0.5, box: [0, 0.8, 0.16, 0.95] as HandFrame["box"], digits: 5, cut: true, arm: false, covers: false };
+  assert.deepEqual(filmerHandIssues([frame], "point"), ["拍摄者的手：第 0.5 秒手太大（约占画面宽度 16%，上限 15%）"]);
 });

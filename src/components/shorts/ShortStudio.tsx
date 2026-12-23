@@ -115,7 +115,7 @@ import { basisOf, shotChecks, type TextField } from "@/lib/shorts-sync";
 import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
 import type { Conflict, StoryIssueKind } from "@/lib/shorts";
 import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
-import { opHandIssue, opNoHand } from "@/lib/shorts-operator";
+import { isOversizedFilmerHand, opHandIssue, opNoHand } from "@/lib/shorts-operator";
 import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
 import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
@@ -2009,6 +2009,11 @@ export function ShortStudio({
                                   {vc.issues.map((x, i) => (
                                     <p key={i}>· {x}</p>
                                   ))}
+                                  {vc.issues.some(isOversizedFilmerHand) ? (
+                                    <button type="button" className={primary} disabled={busy || runBusy || dirty || !saved} onClick={() => open("video", vc.issues.filter(isOversizedFilmerHand).join("；").slice(0, 300))}>
+                                      一键解决：重出视频（先看价格）
+                                    </button>
+                                  ) : null}
                                   {vc.note ? <p className="mt-1 text-amber-200">{vc.note}</p> : null}
                                   {vc.cut?.length ? <CutIssues cut={vc.cut} /> : null}
                                 </div>
