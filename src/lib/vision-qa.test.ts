@@ -1,6 +1,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FILMER_HAND_FRAME_CHECK, FILMER_HAND_VIDEO_CHECK, frameProductIssues, filmerHandIssues, type HandFrame } from "./vision-qa";
+import { FILMER_HAND_FRAME_CHECK, FILMER_HAND_VIDEO_CHECK, frameProductIssues, filmerHandIssues, shortFrameCheckPrompt, shortVideoCheckPrompt, type HandFrame } from "./vision-qa";
+
+test("首帧和视频质检认可分镜写明的表情和视线，不豁免遮挡或物理问题", () => {
+  const description = "Zoe 坐在平衡车座椅上，微笑看向镜头。";
+  const base = { productName: "平衡车", productFacts: "", description, framePrompt: "Zoe smiles at the camera.", facts3d: "Zoe rides with both hands on the grips.", holiday: "none", noBox: true };
+  const reel = { productName: base.productName, productFacts: "", shotText: `${description} She then looks down.` };
+  for (const prompt of [
+    shortFrameCheckPrompt({ ...base, realismRef: Buffer.alloc(0) }),
+    shortFrameCheckPrompt({ ...base, car: { person: "Zoe" } }),
+    shortVideoCheckPrompt({ ...reel, productAbsent: false }),
+    shortVideoCheckPrompt({ ...reel, productAbsent: true }),
+  ]) {
+    assert.ok(prompt.includes(description));
+    assert.match(prompt, /explicitly scripted action, gaze or expression.*intentional/);
+    assert.match(prompt, /does not excuse impossible anatomy, unsupported products, or a filming hand obscuring the product/);
+  }
+  assert.match(shortFrameCheckPrompt(base), /only if neither the shot description nor the frame notes calls for it/);
+  assert.match(shortFrameCheckPrompt({ ...base, selfie: true }), /Looking into the lens is expected in a selfie/);
+});
 
 const bad = (part: string, note = "") => ({ part, visible: "clear", same: "no", note });
 

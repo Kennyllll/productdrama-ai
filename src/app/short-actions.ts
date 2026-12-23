@@ -1216,7 +1216,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
 }
 
 const FRAME_STYLE: Record<string, string> = {
-  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions, not beaming at the camera. Clothes and shoes carry no visible brand logos. Flat everyday daylight, no sunbeams or golden rim light, muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
+  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions unless the shot asks for a specific reaction. Clothes and shoes carry no visible brand logos. Flat everyday daylight, no sunbeams or golden rim light, muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
   cinematic: "Vertical 9:16 cinematic film still, shot on cinema camera, motivated lighting, shallow depth of field, fine film grain. Photorealistic.",
 };
 
@@ -1614,6 +1614,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         noBox: s0.hook ? s0.hook.entry !== "unbox" : !/\b(box|packag|unbox)/i.test(s0.framePrompt),
         // 提示词让露的拍摄者部位（拖鞋尖、手）也告诉检查，不然会当成多出来的人
         filmer: s0.hook?.selfie ? SELFIE_HAND_RULE : operatorPrompt(s0.operator, s0.layout, filmerText(v0, s0), true, !!shotScene(v0, s0)?.sc.outdoor),
+        selfie: s0.hook?.selfie,
         car: s0.hook?.scene === "car" ? { person: carPersonText(v0, s0) } : undefined,
         ...(await checkRefs(v0, s0)),
         cadRender: await cadRenderFor(v0, s0),
@@ -1779,7 +1780,7 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       if (!frames.length) throw new Error("视频截不出画面");
       const car = s0.hook?.scene === "car";
       const ref = car ? undefined : (await productRefFiles(v0.projectId, v0.colorId))[0];
-      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.motionPrompt].filter(Boolean).join(" ") });
+      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, s0.motionPrompt, ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
       const op = parseOp(s0.operator);
       if (op.hand && !op.custom && !s0.hook?.selfie && s0.hook?.scene !== "car") {
         try {
@@ -1918,7 +1919,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     specialText(v, s),
     NOTES,
     s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), true, !!shotScene(v, s)?.sc.outdoor),
-    s.hook?.selfie ? "" : "Nobody looks into the lens: each person's eyes are on the product, their hands or another person.",
+    s.hook?.selfie ? "" : "Follow any scripted gaze or expression in the shot notes. Otherwise keep eyes on the product, hands or another person, not the lens.",
     s.productNote.trim()
       ? `Product: ${p?.name || "the product"} — use the product reference photos for its parts (which way it faces comes only from the 3D blocking): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "pitfalls" && !f.needsConfirmation)?.value.trim() || p?.bible.find((f) => f.key === "structure" && !f.needsConfirmation)?.value.trim() || p?.bible.find((f) => f.key === "geometry" && !f.needsConfirmation)?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
       : "",
@@ -1962,7 +1963,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     out = build();
   }
   // 还超：一张图用不到的「整段视频」句子删掉，最后删视线这类次要句，保证新手不会卡在字数上
-  for (const cut of [/\s*They stay behind the (?:phone|camera) for the whole clip[^.]*\./, /^Nobody looks into the lens:.*$/]) {
+  for (const cut of [/\s*They stay behind the (?:phone|camera) for the whole clip[^.]*\./, /^Follow any scripted gaze or expression.*$/]) {
     if (out.length <= FRAME_PROMPT_MAX) break;
     const k = parts.findIndex((x) => cut.test(x));
     if (k >= 0) parts[k] = parts[k].replace(cut, "").trim();
@@ -2095,7 +2096,7 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
     : `The product keeps its exact shape, parts and logo in every frame.${s.hook?.scene === "car" ? "" : " It never stands upright by itself: whenever nobody rides it, a hand keeps gripping its handlebar or it leans on something it visibly touches."}${riding ? ` The rider is already seated and ${rigOf(v)?.footY !== undefined ? "pedals" : "pushes along with both feet"} forward at a normal kid's pace, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
 `;
-  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : `Same people, wardrobe, room and lighting as the first frame throughout; no new people appear.${cast}`} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally; nobody holds a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
+  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Follow any scripted gaze or expression. Otherwise nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : `Same people, wardrobe, room and lighting as the first frame throughout; no new people appear.${cast}`} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally unless the shot calls for holding a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
 }
 
 async function unitPrice(kind: JobKind, s: ShortShot, v: ShortVideo, seconds: number): Promise<number> {

@@ -383,13 +383,17 @@ export function frameProductIssues(runs: unknown[], minVotes = Math.floor(runs.l
   return [...votes.values()].filter((v) => v.n >= minVotes).map((v) => v.note).slice(0, 8);
 }
 
-/** 短视频首帧：对照提示词和 3D 摆位看图，只报明显看得出的不一致 */
-export async function reviewShortFrame(o: { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; filmer?: string; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer }): Promise<VisionReview> {
+const SCRIPTED_ACTION_RULE = "Treat an explicitly scripted action, gaze or expression (for example, a child smiling at the camera) as intentional, not a continuity, posing or realism defect. This does not excuse impossible anatomy, unsupported products, or a filming hand obscuring the product.";
+type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; filmer?: string; selfie?: boolean; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
+
+export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): string {
   const name = o.productName || "product";
-  const prompt = o.car
+  return o.car
     ? [
         "You check a generated first frame of a TikTok video against what it was supposed to show. Only report real, clearly visible problems; no style opinions.",
         `Image prompt that was used: ${o.framePrompt}`,
+        `Shot description (Chinese): ${o.description}`,
+        SCRIPTED_ACTION_RULE,
         "Checklist:",
         `1. Exactly one person: ${o.car.person}. They sit in the driver's seat of a parked car taking a front-camera selfie (arm toward the camera, looking into the lens). Nobody else, nobody duplicated.`,
         "2. Their age, gender, hair and clothes match that description.",
@@ -403,6 +407,7 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
     `Image prompt that was used: ${o.framePrompt}`,
     `Shot description (Chinese): ${o.description}`,
     `3D blocking (the truth for people, poses, product direction and camera): ${o.facts3d}`,
+    SCRIPTED_ACTION_RULE,
     o.filmer ? `The person filming (what the prompt allows of them in frame): ${o.filmer}` : "",
     `Holiday: ${o.holiday}.`,
     "Checklist:",
@@ -431,16 +436,21 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
     `6. Must not appear: the person filming (body parts that the "person filming" line above allows at the frame edge, e.g. slipper toes or a hand, are allowed and are never an extra person; ${FILMER_HAND_FRAME_CHECK}; a loose shoe or toy lying on the ground is a prop, not an extra person)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     `8. Framing like a parent's phone video: empty ground or floor below the lowest wheel or foot takes at most about ${o.groundMax ?? 20}% of the frame height; the ${name} (with its rider, if any) is not tiny; an adult next to the product is not shown full-length standing while the ${name} is a small object at their feet.`,
-    "9. Nobody looks straight into the lens.",
+    o.selfie ? "9. Looking into the lens is expected in a selfie." : "9. Report looking straight into the lens only if neither the shot description nor the frame notes calls for it.",
     o.realismRef
-      ? '10. Realism: the LAST image is a real phone photo a parent took (different place, people and product; use it only for how real footage looks). The still must look just as much like an ordinary candid phone snapshot. Report, as issues starting with "真实感：", only clear signs it looks like an ad, catalog shot or AI render: sunbeams, glowing windows or golden rim light; a showroom-clean room; perfectly centered, symmetric framing; model-like posing or everyone beaming; waxy, plastic or airbrushed skin; an over-sharp HDR look. Never report that its content differs from that reference.'
+      ? '10. Realism: the LAST image is a real phone photo a parent took (different place, people and product; use it only for how real footage looks). The still must look just as much like an ordinary candid phone snapshot. Report, as issues starting with "真实感：", only clear signs it looks like an ad, catalog shot or AI render: sunbeams, glowing windows or golden rim light; a showroom-clean room; perfectly centered, symmetric framing; unscripted model-like posing or beaming; waxy, plastic or airbrushed skin; an over-sharp HDR look. Never report that its content differs from that reference.'
       : "",
     o.productRefs?.length
       ? 'Return JSON only: {"pass": boolean, "issues": string[], "parts": [{"part": string, "expect": string, "seen": string, "visible": "clear" | "partly" | "hidden", "same": "yes" | "no" | "unsure", "note": string}]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"); product part differences go only in "parts", whose "note" is one short Simplified Chinese sentence saying what differs (empty if same is "yes").'
       : 'Return JSON only: {"pass": boolean, "issues": string[], "product": string[]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"). "product" repeats only the issues where the product itself differs from the real product (a part missing, extra, bent, reshaped, resized or moved); a part hidden by a person or the frame edge is not an issue.',
   ].filter(Boolean).join("\n");
+}
+
+/** 短视频首帧：对照提示词和 3D 摆位看图，只报明显看得出的不一致 */
+export async function reviewShortFrame(o: ShortFrameReview): Promise<VisionReview> {
+  const name = o.productName || "product";
   const refs = o.car ? [] : (o.productRefs ?? []).slice(0, 5);
-  const parts = [{ text: prompt }, await jpegPart(o.image, 1536)];
+  const parts = [{ text: shortFrameCheckPrompt(o) }, await jpegPart(o.image, 1536)];
   if (o.cadRender && !o.car) parts.push({ text: `Exact factory CAD render of the ${name} from this shot's camera angle:` }, await jpegPart(o.cadRender, 1024));
   else if (o.grayRender && !o.car) parts.push({ text: `Rough gray 3D model of the ${name} from this shot's camera angle (only for how the handlebar sits):` }, await jpegPart(o.grayRender, 1024));
   for (const [i, r] of refs.entries()) parts.push({ text: `Reference photo ${i + 1} of the real ${name}${o.refNotes?.[i] ? ` (${o.refNotes[i]})` : ""}:` }, await jpegPart(r, 1024));
@@ -456,10 +466,11 @@ export async function reviewShortFrame(o: { image: Buffer; productName: string; 
   return { pass: (perPart || data.pass === true) && issues.length === 0, issues, product };
 }
 
-/** 短视频成片：按时间截的帧 + 真实产品照，查产品有没有变形、零件消失，人有没有变脸 */
-export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; physics?: string; shotText?: string }): Promise<VisionReview & { slow?: number }> {
+type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; physics?: string; shotText?: string };
+
+export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "productRef">): string {
   const name = o.productName || "product";
-  const prompt = (o.productAbsent
+  return (o.productAbsent
     ? [
         "You check a generated TikTok selfie clip, given frames sampled every 0.5 s. Only report real, clearly visible problems; no style opinions.",
         `1. The ${name}, any tricycle, bike, stroller or ride-on toy must never appear in any frame.`,
@@ -470,7 +481,7 @@ export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]
     : [
         "You check a generated TikTok product clip, given frames sampled every 0.5 s and a reference photo of the real product. Only report real, clearly visible problems; no style opinions.",
         `Product: ${name} (${o.productFacts}).`,
-        ...(o.shotText ? [`Shot text: ${o.shotText}`, "Anything the shot text asks for (e.g. a red gift bow tied on the product) is correct, not an extra part."] : []),
+        "A prop explicitly called for in the shot text (e.g. a red gift bow tied on the product) is not an extra product part.",
         "1. In EVERY frame where the product is visible, compare it with the reference photo and with the first frame: count the wheels and how many are at the back; every part in the reference (baskets, seat and backrest, fender, pedals, handlebar) is still there and no part appears that the reference does not have (e.g. a tall parent push handle or push bar, or a backrest that grows taller); the two pedals stay at opposite ends of the crank, 180° apart, never both at the same spot (seen from straight in front or behind, level pedals left and right are normal; unless someone pedals, the crank stays where it is in the first frame); the handlebar and front wheel turn together: report a handlebar that turns while the visible front wheel, or the pedals on its hub, keep pointing the same way; nothing melts, merges, bends, duplicates, disappears or changes size relative to the rest of the product; colors and logo stay the same.",
         "2. A part that is only hidden behind a person or cut by the frame edge is fine.",
         "3. People keep the same face, hair and clothes in every frame; nobody appears or vanishes; anatomy is correct.",
@@ -482,10 +493,16 @@ export async function reviewShortVideo(o: { frames: { t: number; img: Buffer }[]
         `9. ${FILMER_HAND_VIDEO_CHECK}`,
       ]
   ).concat(
+    ...(o.shotText ? [`Scripted shot actions: ${o.shotText}`] : []),
+    SCRIPTED_ACTION_RULE,
     'Speed (never an issue, only fill "slow"): the frames are 0.5 s apart. From how far people walk, how fast hands, heads and the product move between frames, judge whether the clip plays slower than real life (a small child takes about 2 steps per second; turning the head takes about 0.3 s). "slow" = how many times slower than real life it looks: 1 = real-time speed, 1.2 = a little slow, 1.5 = clear slow motion.',
     'Return JSON only: {"pass": boolean, "issues": string[], "slow": number}. Each issue is ONE short sentence in Simplified Chinese that starts with the time, e.g. "第 2.5 秒起：右后轮不见了"; filming-hand issues start with "拍摄者的手：" and include the time, e.g. "拍摄者的手：第 2 秒起，手指数量变化".',
   ).join("\n");
-  const parts: Part[] = [{ text: prompt }];
+}
+
+/** 短视频成片：按时间截的帧 + 真实产品照，查产品有没有变形、零件消失，人有没有变脸 */
+export async function reviewShortVideo(o: ShortVideoReview): Promise<VisionReview & { slow?: number }> {
+  const parts: Part[] = [{ text: shortVideoCheckPrompt(o) }];
   if (o.productRef && !o.productAbsent) parts.push({ text: "Reference photo of the real product:" }, await jpegPart(o.productRef, 1024));
   for (const fr of o.frames) parts.push({ text: `Frame at ${fr.t.toFixed(1)} s:` }, await jpegPart(fr.img, 768));
   const data = (await generate(parts, 180_000)) as { pass?: unknown; issues?: unknown; slow?: unknown };
