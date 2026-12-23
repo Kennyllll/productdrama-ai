@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { getDb } from "@/lib/db";
 import type { KimiPart } from "@/lib/brain/kimi";
 import type { ClauseVerdict } from "@/lib/bible-photo-check";
-import { FILMER_HAND_MAX_PERCENT, isOversizedFilmerHand } from "@/lib/shorts-operator";
+import { isFilmerHandIssue } from "@/lib/shorts-operator";
 
 /** 按顺序尝试：Google 下线旧模型时返回 404，繁忙时 503，换下一个 */
 export const VISION_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash"];
@@ -65,21 +65,13 @@ export function visionReady(): boolean {
   return !!getVisionKey() || !!getBrainKey();
 }
 
-export const FILMER_HAND_FRAME_CHECK =
-  'Inspect the filming person’s hand separately from the rider’s hands. A permitted hand is not an extra person. Report if it overlaps any visible part of the product (even just a wheel or grip) or another person, even if the hand is scripted. For a non-selfie, also report if it shows a long forearm or sleeve, looks sharp or CGI-clean, has unnaturally bent fingers, floats, or does not enter from the frame edge. For a scripted point, only the index finger is extended; an open palm is wrong. Start each issue with "拍摄者的手：". Count the thumb and fingers: more than 5 digits is always an issue; fewer than 5 is an issue only when no digit is cut off by the frame edge or hidden behind the hand or an object. Report it exactly as "拍摄者的手：手指数量不对（数到 N 根）", using the counted number.';
-export const FILMER_HAND_VIDEO_CHECK =
-  'The allowed hand of the person filming is never an extra person. In every supplied frame count its thumb and fingers: more than 5 digits is always an issue; fewer than 5, or a count that changes between frames, is an issue only when it is not explained by a digit cut off by the frame edge or hidden behind the hand or an object. Report "拍摄者的手：第 X 秒手指数量不对（N 根）", replacing X with the timestamp and N with the counted number. Also report if the hand looks stiff or robotic, frozen in place, jerks or morphs, or if it grows or moves toward the lens; start each issue with "拍摄者的手：" and include the time.';
+const FILMER_HAND_CHECK = 'The camera operator stays behind the camera. Fail for even a small part of the operator’s hand or arm, including at an edge or in a reflection, even if an old script asks for it. Do NOT count the rider’s or any other visible cast member’s normal hands or arms. Return filmerHandVisible: true if the operator’s hand or arm is clearly visible, otherwise false.';
+const PRESENTER_HAND_CHECK = 'The direct-to-camera presenter is recorded by a mounted phone, is not the camera operator, and keeps hands and arms below the crop. If they are visible, start the issue with "出镜讲解者的手：".';
 
-const HAND_WIDTH_CHECK = `Measure the full visible filming hand (not the rider's hand) from its leftmost to rightmost pixel, as a percentage of the entire frame width. More than ${FILMER_HAND_MAX_PERCENT}% is a failure even for a scripted gesture. Report it as "拍摄者的手：手太大" (with the timestamp for video) and include the numeric percentage in filmerHandWidthPct. Use null if no filming hand is visible.`;
-
-export function filmerHandWidthIssue(width: unknown, t?: number): string | null {
-  if (typeof width !== "number" || !Number.isFinite(width) || width <= FILMER_HAND_MAX_PERCENT + 1e-9 || width > 100) return null;
-  return `拍摄者的手：${t === undefined ? "" : sec(t)}手太大（约占画面宽度 ${Math.ceil(width)}%，上限 ${FILMER_HAND_MAX_PERCENT}%）`;
-}
-
-function withHandWidth(issues: string[], width: unknown, t?: number): string[] {
-  const issue = filmerHandWidthIssue(width, t);
-  return issue ? [...issues.filter(x => !isOversizedFilmerHand(x)), issue] : issues;
+export function withFilmerHandIssue(issues: string[], visible: unknown, time?: unknown): string[] {
+  if (visible !== true) return issues;
+  const at = typeof time === "number" && Number.isFinite(time) && time >= 0 ? `第 ${Math.round(time * 10) / 10} 秒：` : "";
+  return [...issues.filter((x) => !/^拍摄者的手[：:]/.test(x)), `拍摄者的手：${at}画面里露出了拍摄者的手或胳膊，拍摄者应留在镜头后。`];
 }
 
 // K3 看图按 token 收费：包在 withVisionSpend 里的检查，花了多少记下来写进账本（Gemini 不回报价格，不记）
@@ -396,8 +388,8 @@ export function frameProductIssues(runs: unknown[], minVotes = Math.floor(runs.l
   return [...votes.values()].filter((v) => v.n >= minVotes).map((v) => v.note).slice(0, 8);
 }
 
-const SCRIPTED_ACTION_RULE = "Treat an explicitly scripted action, gaze or expression (for example, a child smiling at the camera) as intentional, not a continuity, posing or realism defect. This does not excuse impossible anatomy, unsupported products, or a filming hand obscuring the product.";
-type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; filmer?: string; selfie?: boolean; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
+const SCRIPTED_ACTION_RULE = "Treat an explicitly scripted action, gaze or expression (for example, a child smiling at the camera) as intentional, not a continuity, posing or realism defect. This does not excuse impossible anatomy, unsupported products, or any filming hand or arm in frame.";
+type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; selfie?: boolean; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
 
 export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): string {
   const name = o.productName || "product";
@@ -408,11 +400,11 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
         `Shot description (Chinese): ${o.description}`,
         SCRIPTED_ACTION_RULE,
         "Checklist:",
-        `1. Exactly one person: ${o.car.person}. They sit in the driver's seat of a parked car taking a front-camera selfie (arm toward the camera, looking into the lens). Nobody else, nobody duplicated.`,
+        `1. Exactly one person: ${o.car.person}. They sit in the driver's seat of a parked car, looking into a mounted phone. Nobody else, nobody duplicated.`,
         "2. Their age, gender, hair and clothes match that description.",
         `3. Must not appear anywhere: the ${name}, any tricycle, bike, stroller or ride-on toy, any box or packaging, the phone itself, garbled text, watermarks.`,
-        `4. Human anatomy is correct (hands, fingers, limbs, faces). ${FILMER_HAND_FRAME_CHECK} ${HAND_WIDTH_CHECK}`,
-        'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandWidthPct": number | null}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "画面里出现了三轮车").',
+        `4. Human anatomy is correct (hands, fingers, limbs, faces). ${FILMER_HAND_CHECK} ${PRESENTER_HAND_CHECK}`,
+        'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandVisible": boolean}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "画面里出现了三轮车").',
       ].join("\n")
     : [
     `You check a generated first frame of a TikTok product video against what it was supposed to show. Only report real, clearly visible problems; no style opinions${o.realismRef ? " except item 10" : ""}.`,
@@ -421,7 +413,6 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
     `Shot description (Chinese): ${o.description}`,
     `3D blocking (the truth for people, poses, product direction and camera): ${o.facts3d}`,
     SCRIPTED_ACTION_RULE,
-    o.filmer ? `The person filming (what the prompt allows of them in frame): ${o.filmer}` : "",
     `Holiday: ${o.holiday}.`,
     "Checklist:",
     "1. People: the number of people and who they are (adult/child, boy/girl) match the 3D blocking; nobody extra, nobody missing, nobody duplicated.",
@@ -446,7 +437,7 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
         ]
       : []),
     o.holiday === "none" ? "5. No holiday decorations, Christmas trees or holiday outfits. Gifts, gift bows or wrapping only where the shot text above asks for them (e.g. a red bow tied on the product for a gift is correct)." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
-    `6. Must not appear: the person filming (body parts that the "person filming" line above allows at the frame edge, e.g. slipper toes or a hand, are allowed and are never an extra person; ${FILMER_HAND_FRAME_CHECK} ${HAND_WIDTH_CHECK}; a loose shoe or toy lying on the ground is a prop, not an extra person)${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
+    `6. Must not appear: the person filming (a loose shoe or toy lying on the ground is a prop, not an extra person). ${FILMER_HAND_CHECK} ${o.selfie ? PRESENTER_HAND_CHECK : ""}${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     `8. Framing like a parent's phone video: empty ground or floor below the lowest wheel or foot takes at most about ${o.groundMax ?? 20}% of the frame height; the ${name} (with its rider, if any) is not tiny; an adult next to the product is not shown full-length standing while the ${name} is a small object at their feet.`,
     o.selfie ? "9. Looking into the lens is expected in a selfie." : "9. Report looking straight into the lens only if neither the shot description nor the frame notes calls for it.",
@@ -454,8 +445,8 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
       ? '10. Realism: the LAST image is a real phone photo a parent took (different place, people and product; use it only for how real footage looks). The still must look just as much like an ordinary candid phone snapshot. Report, as issues starting with "真实感：", only clear signs it looks like an ad, catalog shot or AI render: sunbeams, glowing windows or golden rim light; a showroom-clean room; perfectly centered, symmetric framing; unscripted model-like posing or beaming; waxy, plastic or airbrushed skin; an over-sharp HDR look. Never report that its content differs from that reference.'
       : "",
     o.productRefs?.length
-      ? 'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandWidthPct": number | null, "parts": [{"part": string, "expect": string, "seen": string, "visible": "clear" | "partly" | "hidden", "same": "yes" | "no" | "unsure", "note": string}]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"); product part differences go only in "parts", whose "note" is one short Simplified Chinese sentence saying what differs (empty if same is "yes").'
-      : 'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandWidthPct": number | null, "product": string[]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"). "product" repeats only the issues where the product itself differs from the real product (a part missing, extra, bent, reshaped, resized or moved); a part hidden by a person or the frame edge is not an issue.',
+      ? 'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandVisible": boolean, "parts": [{"part": string, "expect": string, "seen": string, "visible": "clear" | "partly" | "hidden", "same": "yes" | "no" | "unsure", "note": string}]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"); product part differences go only in "parts", whose "note" is one short Simplified Chinese sentence saying what differs (empty if same is "yes").'
+      : 'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandVisible": boolean, "product": string[]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"). "product" repeats only the issues where the product itself differs from the real product (a part missing, extra, bent, reshaped, resized or moved); a part hidden by a person or the frame edge is not an issue.',
   ].filter(Boolean).join("\n");
 }
 
@@ -468,18 +459,20 @@ export async function reviewShortFrame(o: ShortFrameReview): Promise<VisionRevie
   else if (o.grayRender && !o.car) parts.push({ text: `Rough gray 3D model of the ${name} from this shot's camera angle (only for how the handlebar sits):` }, await jpegPart(o.grayRender, 1024));
   for (const [i, r] of refs.entries()) parts.push({ text: `Reference photo ${i + 1} of the real ${name}${o.refNotes?.[i] ? ` (${o.refNotes[i]})` : ""}:` }, await jpegPart(r, 1024));
   if (o.realismRef && !o.car) parts.push({ text: "Real phone photo by a parent, for realism only (item 10):" }, await jpegPart(o.realismRef, 768));
-  type Raw = { pass?: unknown; issues?: unknown; product?: unknown; parts?: unknown; filmerHandWidthPct?: unknown };
+  type Raw = { pass?: unknown; issues?: unknown; product?: unknown; parts?: unknown; filmerHandVisible?: unknown };
   const perPart = !!o.productRefs?.length && !o.cadRender && !o.car;
   const [data, ...more] = (await Promise.all(Array.from({ length: perPart ? PRODUCT_VOTES : 1 }, () => generate(parts, 120_000)))) as Raw[];
   const strs = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()).slice(0, 8) : []);
   // 逐零件：只有看得清、而且明显不一样的零件才算违反规则 #1；看不清、被挡、拿不准的不算
   const product = perPart ? frameProductIssues([data, ...more].map((d) => d.parts)) : strs(data.product);
-  const issues = [...new Set([...withHandWidth(strs(data.issues), data.filmerHandWidthPct), ...product])];
+  const reviews = [data, ...more];
+  const handIssues = reviews.flatMap((d) => strs(d.issues).filter(isFilmerHandIssue));
+  const issues = [...new Set([...withFilmerHandIssue([...strs(data.issues), ...handIssues], reviews.some((d) => d.filmerHandVisible === true)), ...product])];
   // 逐零件投票时，第一遍的 pass 可能只是因为被投掉的零件问题，以投票后的问题清单为准
   return { pass: (perPart || data.pass === true) && issues.length === 0, issues, product };
 }
 
-type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; physics?: string; shotText?: string };
+type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; directAddress?: boolean; physics?: string; shotText?: string };
 
 export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "productRef">): string {
   const name = o.productName || "product";
@@ -489,7 +482,6 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
         `1. The ${name}, any tricycle, bike, stroller or ride-on toy must never appear in any frame.`,
         "2. It is the same person in every frame: face, hair and clothes do not change; nobody else appears.",
         "3. Human anatomy is correct (hands, fingers, limbs, faces); no garbled text or watermarks.",
-        `4. ${FILMER_HAND_VIDEO_CHECK}`,
       ]
     : [
         "You check a generated TikTok product clip, given frames sampled every 0.5 s and a reference photo of the real product. Only report real, clearly visible problems; no style opinions.",
@@ -503,15 +495,16 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
         "6. The product stays in view: report it if a hand, arm or person covers most of the product for 1 second or longer (for example the filming person's hand moving in front of it), or if the product leaves the frame.",
         "7. The person filming stands in one place: report it if the camera clearly moves closer or zooms in (the product or the people become clearly bigger, about 1.3 times or more, and the room around them leaves the frame) or moves far away.",
         `8. The product obeys its physics (${o.physics || "no kickstand, cannot stand by itself"}): in every frame it is ridden, held by a hand that visibly grips it, pushed, leaning on a support it visibly touches, or lying on the ground. Report the time if it stands upright with nobody touching it.`,
-        `9. ${FILMER_HAND_VIDEO_CHECK}`,
       ]
   ).concat(
     ...(o.shotText ? [`Scripted shot actions: ${o.shotText}`] : []),
     SCRIPTED_ACTION_RULE,
-    `${HAND_WIDTH_CHECK} For video, give the widest visible hand in all supplied frames and its time in filmerHandTime. Report a scripted point made with an open palm as the wrong hand gesture.`,
+    FILMER_HAND_CHECK,
+    o.productAbsent || o.directAddress ? PRESENTER_HAND_CHECK : "",
+    "For video, give the time of the first visible camera-person hand or arm in filmerHandTime (null when absent).",
     'Speed (never an issue, only fill "slow"): the frames are 0.5 s apart. From how far people walk, how fast hands, heads and the product move between frames, judge whether the clip plays slower than real life (a small child takes about 2 steps per second; turning the head takes about 0.3 s). "slow" = how many times slower than real life it looks: 1 = real-time speed, 1.2 = a little slow, 1.5 = clear slow motion.',
-    'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandWidthPct": number | null, "filmerHandTime": number | null, "slow": number}. Each issue is ONE short sentence in Simplified Chinese that starts with the time, e.g. "第 2.5 秒起：右后轮不见了"; filming-hand issues start with "拍摄者的手：" and include the time, e.g. "拍摄者的手：第 2 秒起，手指数量变化".',
-  ).join("\n");
+    'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandVisible": boolean, "filmerHandTime": number | null, "slow": number}. Each issue is ONE short sentence in Simplified Chinese that starts with the time, e.g. "第 2.5 秒起：右后轮不见了"; filming-hand issues start with "拍摄者的手：" and include the time, e.g. "拍摄者的手：第 2 秒，画面里露出拍摄者的胳膊".',
+  ).filter(Boolean).join("\n");
 }
 
 /** 短视频成片：按时间截的帧 + 真实产品照，查产品有没有变形、零件消失，人有没有变脸 */
@@ -519,95 +512,10 @@ export async function reviewShortVideo(o: ShortVideoReview): Promise<VisionRevie
   const parts: Part[] = [{ text: shortVideoCheckPrompt(o) }];
   if (o.productRef && !o.productAbsent) parts.push({ text: "Reference photo of the real product:" }, await jpegPart(o.productRef, 1024));
   for (const fr of o.frames) parts.push({ text: `Frame at ${fr.t.toFixed(1)} s:` }, await jpegPart(fr.img, 768));
-  const data = (await generate(parts, 180_000)) as { pass?: unknown; issues?: unknown; slow?: unknown; filmerHandWidthPct?: unknown; filmerHandTime?: unknown };
-  const t = typeof data.filmerHandTime === "number" && Number.isFinite(data.filmerHandTime) && data.filmerHandTime >= 0 ? data.filmerHandTime : undefined;
-  const issues = withHandWidth(Array.isArray(data.issues) ? data.issues.filter((x): x is string => typeof x === "string" && !!x.trim()) : [], data.filmerHandWidthPct, t);
+  const data = (await generate(parts, 180_000)) as { pass?: unknown; issues?: unknown; slow?: unknown; filmerHandVisible?: unknown; filmerHandTime?: unknown };
+  const issues = withFilmerHandIssue(Array.isArray(data.issues) ? data.issues.filter((x): x is string => typeof x === "string" && !!x.trim()) : [], data.filmerHandVisible, data.filmerHandTime);
   const slow = typeof data.slow === "number" && Number.isFinite(data.slow) ? Math.round(Math.min(1.5, Math.max(1, data.slow)) * 10) / 10 : undefined;
   return { pass: data.pass === true && !issues.length, issues, ...(slow ? { slow } : {}) };
-}
-
-export type HandFrame = { t: number; box: [number, number, number, number] | null; digits: number | null; cut: boolean; arm: boolean; covers: boolean };
-
-/** 拍摄者的手单独量：每帧只问这只手的框、手指数、露没露胳膊、挡没挡人，由程序判断（一次问一堆规则时模型常漏报） */
-export async function measureFilmerHand(frames: { t: number; img: Buffer }[], side: "left" | "right"): Promise<HandFrame[]> {
-  const gap = frames.length > 1 ? frames[1].t - frames[0].t : 0.25;
-  const prompt = [
-    `These are ${frames.length} frames of one phone clip in time order, ${gap} s apart. The person filming may have their free ${side} hand in view, entering from the bottom-${side} corner of the frame. Look ONLY at that filming hand, never at the hands of people in the scene.`,
-    "For EACH frame return one object:",
-    "- t: the frame time in seconds;",
-    "- box: [x0, y0, x1, y1], the tight box around the filming hand from the wrist crease to the fingertips (do not include the forearm or sleeve), as fractions 0–1 of the frame width and height (x from the left edge, y from the top edge); null if the hand is not visible;",
-    "- digits: how many digits (thumb plus fingers) you can see on that hand; null if the hand is not visible;",
-    "- cut: true if any digit may be cut off by the frame edge, hidden behind the hand itself or an object, or blurred too much to count;",
-    "- arm: true if more than a short piece of wrist shows, i.e. a forearm or sleeve longer than the hand itself;",
-    "- covers: true if the filming hand or arm covers part of a person (face or body) or of the product.",
-    'Return JSON only: {"frames": [{"t": number, "box": [number, number, number, number] | null, "digits": number | null, "cut": boolean, "arm": boolean, "covers": boolean}]}, exactly one object per frame, in order.',
-  ].join("\n");
-  const parts: Part[] = [{ text: prompt }];
-  for (const fr of frames) parts.push({ text: `Frame at ${fr.t.toFixed(2)} s:` }, await jpegPart(fr.img, 512));
-  const data = (await generate(parts, 180_000)) as { frames?: unknown };
-  const rows = Array.isArray(data.frames) ? data.frames : [];
-  if (rows.length < frames.length * 0.8) throw new Error(`拍摄者的手只量回 ${rows.length}/${frames.length} 帧`);
-  return frames.map((fr, i) => {
-    const r = (rows[i] ?? {}) as Record<string, unknown>;
-    const b = Array.isArray(r.box) && r.box.length === 4 && r.box.every((x) => typeof x === "number" && Number.isFinite(x)) ? (r.box as number[]).map((x) => Math.min(1, Math.max(0, x > 1.5 ? x / 1000 : x))) : null;
-    const box = b && b[2] > b[0] && b[3] > b[1] ? ([b[0], b[1], b[2], b[3]] as [number, number, number, number]) : null;
-    return { t: fr.t, box, digits: box && typeof r.digits === "number" ? Math.round(r.digits) : null, cut: r.cut === true, arm: !!box && r.arm === true, covers: !!box && r.covers === true };
-  });
-}
-
-const sec = (t: number) => `第 ${Math.round(t * 10) / 10} 秒`;
-
-/** 按量出来的每帧数据判断拍摄者的手：太大、变大、抬太高、露胳膊、挡人、手指数、定住不动、挥手没挥起来 */
-export function filmerHandIssues(frames: HandFrame[], act: "point" | "wave" | "reach" | null): string[] {
-  const vis = frames.filter((f): f is HandFrame & { box: [number, number, number, number] } => !!f.box);
-  if (!vis.length) return [];
-  const out: string[] = [];
-  const P = "拍摄者的手：";
-  const badDigits = (f: HandFrame | undefined) =>
-    !!f?.box && f.digits != null && (f.digits > 5 || (f.digits < 5 && !f.cut));
-  for (let i = 0; i < frames.length - 1; i++) {
-    const frame = frames[i];
-    if (!badDigits(frame) || !badDigits(frames[i + 1]) || frame.digits == null) continue;
-    out.push(`${P}${sec(frame.t)}手指数量不对（${frame.digits} 根）`);
-    break;
-  }
-  const w = (f: (typeof vis)[number]) => f.box[2] - f.box[0];
-  const size = (f: (typeof vis)[number]) => Math.max(f.box[2] - f.box[0], f.box[3] - f.box[1]);
-  const wide = vis.find((f) => filmerHandWidthIssue(w(f) * 100, f.t) !== null);
-  const wideIssue = wide && filmerHandWidthIssue(w(wide) * 100, wide.t);
-  if (wideIssue) out.push(wideIssue);
-  const base = [...vis.slice(0, 3).map(size)].sort((a, b) => a - b)[Math.min(1, vis.slice(0, 3).length - 1)];
-  const grown = vis.find((f) => size(f) > base * 1.4);
-  if (grown) out.push(`${P}${sec(grown.t)}手变大到 ${(size(grown) / base).toFixed(1)} 倍，像在伸向镜头`);
-  const high = vis.find((f) => f.box[1] < 0.5);
-  if (high) out.push(`${P}${sec(high.t)}手抬到了画面中间以上`);
-  const run = (key: "arm" | "covers") => frames.find((f, i) => f[key] && frames[i + 1]?.[key]);
-  const arm = run("arm");
-  if (arm) out.push(`${P}${sec(arm.t)}起露出了一大截胳膊`);
-  const cov = run("covers");
-  if (cov) out.push(`${P}${sec(cov.t)}起手挡住了人或产品`);
-  const c = (f: (typeof vis)[number]) => [(f.box[0] + f.box[2]) / 2, (f.box[1] + f.box[3]) / 2];
-  for (let i = 0; i < vis.length; i++) {
-    let j = i;
-    while (j + 1 < vis.length && vis[j + 1].t - vis[j].t < 0.6 && Math.max(...vis.slice(i, j + 2).map((f) => Math.hypot(c(f)[0] - c(vis[i])[0], c(f)[1] - c(vis[i])[1]))) < 0.03) j++;
-    if (vis[j].t - vis[i].t >= 2) {
-      out.push(`${P}${sec(vis[i].t)}到 ${Math.round(vis[j].t * 10) / 10} 秒手定住不动`);
-      break;
-    }
-  }
-  if (act === "wave") {
-    let turns = 0, dir = 0, anchor = c(vis[0])[0];
-    for (const f of vis.slice(1)) {
-      const d = c(f)[0] - anchor;
-      if (Math.abs(d) < 0.02) continue;
-      const s = Math.sign(d);
-      if (dir && s !== dir) turns++;
-      dir = s;
-      anchor = c(f)[0];
-    }
-    if (turns < 2) out.push(`${P}整段没有左右挥起来（只来回了 ${turns} 次）`);
-  }
-  return out;
 }
 
 type Dir = "left" | "right" | "toward" | "away";

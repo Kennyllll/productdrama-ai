@@ -3,6 +3,7 @@ import "server-only";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
+import { migrateOperator } from "@/lib/shorts-operator";
 import { localPath, putFile, removePrefix, storageKey } from "@/lib/storage";
 import { emptyShortData, type CheckSpend, type GenJob, type JobKind, type JobStatus, type ShortVideo, type ShortVideoData } from "@/lib/shorts";
 
@@ -30,6 +31,7 @@ function toVideo(r: VideoRow): ShortVideo {
     if (v.shots.length && !v.shots.some((s) => s.hook)) v.shots = v.shots.map((s, i) => (i === 0 ? { ...s, hook: { name: "原版" } } : s));
     v.hooksReady = true;
   }
+  v.shots = v.shots.map(migrateOperator);
   return v;
 }
 
@@ -64,7 +66,7 @@ export function createShortVideo(projectId: string, title: string, templateId: s
 export function saveShortVideo(v: ShortVideo) {
   const { id, projectId, title, updatedAt: _u, ...data } = v;
   void _u;
-  getDb().prepare("UPDATE short_videos SET title = ?, data = ?, updated_at = ? WHERE id = ? AND project_id = ?").run(title, JSON.stringify(data), now(), id, projectId);
+  getDb().prepare("UPDATE short_videos SET title = ?, data = ?, updated_at = ? WHERE id = ? AND project_id = ?").run(title, JSON.stringify({ ...data, shots: data.shots.map(migrateOperator) }), now(), id, projectId);
 }
 
 /** 删除 = 放进回收站（数据、生成记录、文件都留着，能恢复） */

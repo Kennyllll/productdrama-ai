@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { approvedPriceMatches, STORY_CHECK_USD, visualCheckUsd } from "@/lib/short-check-cost";
 import { revalidatePath } from "next/cache";
 import { AiError, chatJson } from "@/lib/ai/client";
-import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend, realismRefJob, measureFilmerHand, filmerHandIssues } from "@/lib/vision-qa";
+import { reviewShortFrame, reviewShortVideo, checkMoveDirection, locateHandlebar, visionReady, withVisionSpend, realismRefJob } from "@/lib/vision-qa";
 import { dropBarClaims, gripsHeld, handIssue, handlebarIssue, jointAlong } from "@/lib/handlebar-measure";
 import { barMaskPng, barPatchPlan, barPatchPrompt, pasteBarPatch, type MaskRect, type PatchBox } from "@/lib/bar-patch";
 import ffmpegPath from "ffmpeg-static";
@@ -78,7 +78,7 @@ import { gripCount, gripsBoth, unsupportedBalanceBike, wantsGrip } from "@/lib/s
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
 import { cleanCarDraft, cleanShotNotes, dropGlare, dropSlow, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
-import { opCompKey, operatorShows, opMissing, parseOp, opString, OP_POSES, poseOf, defaultOperator, freeHand, SELFIE_HAND_RULE } from "@/lib/shorts-operator";
+import { defaultOperator, DIRECT_ADDRESS_RULE, isFilmerHandIssue, normalizeOperator, OFF_CAMERA_RULE, OP_POSES, parseOp, poseOf, withoutFilmerGestures } from "@/lib/shorts-operator";
 import { blockingText, handContacts, handlebarOnScreen, itemSight, PEDAL_RULE } from "@/lib/shorts-blocking";
 import path from "node:path";
 import sharp from "sharp";
@@ -273,7 +273,7 @@ function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
     caption: str(s.caption, 160),
     productNote: str(s.productNote, 300),
     compositeNote: str(s.compositeNote, 300),
-    operator: str(s.operator, 200),
+    operator: normalizeOperator(s.operator),
     filmer: s.filmer ? str(s.filmer, 80) : undefined,
     framePrompt: str(s.framePrompt, 2000),
     motionPrompt: str(s.motionPrompt, 1000),
@@ -344,7 +344,7 @@ export async function saveShortVideoAction(
       // 文字改过（或第一次保存）：记下这份文字对应的 3D
       for (const s of v.shots) {
         const p = old.find((x) => x.id === s.id);
-        if (p && s.stage === "draft" && opCompKey(parseOp(p.operator)) !== opCompKey(parseOp(s.operator))) s.compFile = null;
+        if (p && s.stage === "draft" && parseOp(p.operator).pose !== parseOp(s.operator).pose) s.compFile = null;
         if (!p?.textBasis || TEXT_FIELDS.some((k) => p[k] !== s[k])) s.textBasis = basisOf(s, placeOf(v, s));
       }
     }
@@ -388,7 +388,7 @@ export async function draftHookAction(videoId: string, libId: string, values: Re
     const th = videoTheme(v);
     const { data } = await chatJson({
       system:
-        'You write the opening hook shot (the first 2-4 seconds) of a North American TikTok product video. Follow the hook recipe and the filled values exactly. The hook must flow straight into the first body shot (nextShot): same location, same people and family, same product color. The holiday is given in holiday and overrides anything written in nextShot; if it is none, there are no holiday decorations, trees, gifts, bows or holiday outfits at all; otherwise the place clearly shows the typical decorations of that holiday, never write that there are no holiday decorations. Unless selfie is true, the person filming holds the phone and is never visible: never describe them in framePrompt or motionPrompt. If selfie is true, the first shot is a front-camera selfie: selfiePerson holds the phone at arm\'s length and IS in frame (write exactly that person, by name), face and shoulders in the foreground reacting to the lens, with the product visible behind or beside them; describe the filmer in description and framePrompt as in frame (never write that they are not in frame or unseen), with their face on the right side of the frame and the product behind them on the left, but never list the filmer in people. If carScene is true, the first shot happens inside a parked car instead of the usual place: selfiePerson sits in the driver\'s seat with the seat belt on and talks to the front camera; the product is NOT in the first shot at all (never mention or show it in description, productNote, framePrompt or motionPrompt, and people is an empty list); carScene overrides where the product goes in a selfie. The product appears only in the second shot. For carScene never write which side of the frame the face is on and never describe clothes (wardrobe comes from the family data). If productEntry says no box, there is no box, packaging or wrapping anywhere in the frame. First decide who is in frame (people), following the story (story, brief, nextShotPeople) and the hook recipe: pick only from family by memberId, never the filmer; at most 3 people; if only one adult is in frame it is the mom (role mom), unless she is the filmer or the family has no mom; only a child can ride the product and at most one rider; return an empty list only when the story and recipe are clearly better with the product alone. presetPeople is the recipe default and only a suggestion. The program places exactly these people in 3D around the product (side = left, right or behind the product) with exactly these poses, and the camera comes from camera3d. Nobody except the rider touches the product: in 3D the people beside it cannot reach the handlebar, seat or frame, so never write them holding, steadying or touching any part of it (looking at it, pointing at it or cheering is fine). Anyone riding follows rideRule exactly in action, actionEn, description and framePrompt: describe exactly these people doing exactly these poses and actions, and nobody else. Frame it like a parent\'s real phone video: the parent stands and holds the phone at chest height, looking slightly down, with the phone\'s normal main camera (no ultra-wide look); the product and child are clearly visible and fill a good part of the frame, with little empty ground below the wheels; an adult beside the product may be cut off by the frame edge; never a wide shot with an adult standing full-length and the product small at their feet. People behave like an unposed home video: they talk to the filmer, look at the child or the product, or adjust something; they never pose, present the product, make sales gestures or (unless selfie) look into the lens. Refer to each person by their family name and role (for example: Maya, the mom). Never describe the age, ethnicity, hair or clothes (they come from the family data). Never write glints, sparkles, glow, shine or lens flare. Name the product and its color only; never describe its logo, lettering, materials or parts (they come from the product photos). Use only product facts from productFacts; never invent features, prices, parts or packaging. The on-screen caption is fixed and added in editing (caption): write the picture so it supports that caption, and never put text into the image. Values marked showsInPicture must be visible in the picture; the others only live in the caption. Return JSON {"people":[{"memberId":"family 里的 memberId","pose":"stand|crouch|ride|point|reach|hold","onProduct":false,"side":"left|right|behind","action":"中文：这个人在做什么，一句话","actionEn":"the same action in English"}],"description":"中文：画面里有谁、在哪、在做什么、产品怎么出场","camera":"中文：机位和景别","productNote":"中文：产品在画面里的状态","framePrompt":"English first-frame image prompt, concrete and visual, max 900 characters","motionPrompt":"English motion prompt for the clip, max 500 characters","line":"only if selfie is true: the one English sentence selfiePerson says to the camera, like talking to a friend (a reaction, a confession or a question that fits THIS hook recipe: for a price hook react to the deal itself), written fresh for this video, never a stock phrase, max 20 words, never just repeat the caption, only facts from productFacts and the filled values, no holiday unless holiday is set; empty string otherwise","lineZh":"台词的中文意思","notes":["中文提醒，最多 3 条"]}. If secondShot is not null, the hook is two shots joined by a hard cut at hook.seconds: everything above describes the first shot; also return "second" with the same fields (people, description, camera, productNote, framePrompt, motionPrompt) for the shot after the cut, following secondShot.recipe, secondShot.camera3d and secondShot.presetPeople, with the same place, family, product color and holiday, never a selfie; the people rules above apply to it too.',
+        'You write the opening hook shot (the first 2-4 seconds) of a North American TikTok product video. Follow the hook recipe and the filled values exactly. The hook must flow straight into the first body shot (nextShot): same location, same people and family, same product color. The holiday is given in holiday and overrides anything written in nextShot; if it is none, there are no holiday decorations, trees, gifts, bows or holiday outfits at all; otherwise the place clearly shows the typical decorations of that holiday, never write that there are no holiday decorations. The camera operator always stays behind the camera and may speak off-screen; never put their hands, arms or other parts in frame. If selfie is true, selfiePerson is an on-screen presenter, not the camera operator. Name the presenter in description and framePrompt but not in people. The presenter faces a mounted phone with hands and arms below the crop, face and shoulders on the right and product behind them on the left. If carScene is true, the first shot happens inside a parked car instead of the usual place: selfiePerson sits in the driver\'s seat with the seat belt on and talks to the mounted phone; the product is NOT in the first shot at all (never mention or show it in description, productNote, framePrompt or motionPrompt, and people is an empty list); carScene overrides where the product goes in a selfie. The product appears only in the second shot. For carScene never write which side of the frame the face is on and never describe clothes (wardrobe comes from the family data). If productEntry says no box, there is no box, packaging or wrapping anywhere in the frame. First decide who is in frame (people), following the story (story, brief, nextShotPeople) and the hook recipe: pick only from family by memberId, never the filmer; at most 3 people; if only one adult is in frame it is the mom (role mom), unless she is the filmer or the family has no mom; only a child can ride the product and at most one rider; return an empty list only when the story and recipe are clearly better with the product alone. presetPeople is the recipe default and only a suggestion. The program places exactly these people in 3D around the product (side = left, right or behind the product) with exactly these poses, and the camera comes from camera3d. Nobody except the rider touches the product: in 3D the people beside it cannot reach the handlebar, seat or frame, so never write them holding, steadying or touching any part of it (looking at it, pointing at it or cheering is fine). Anyone riding follows rideRule exactly in action, actionEn, description and framePrompt: describe exactly these people doing exactly these poses and actions, and nobody else. Frame it like a parent\'s real phone video: the parent stands and holds the phone at chest height, looking slightly down, with the phone\'s normal main camera (no ultra-wide look); the product and child are clearly visible and fill a good part of the frame, with little empty ground below the wheels; an adult beside the product may be cut off by the frame edge; never a wide shot with an adult standing full-length and the product small at their feet. People behave like an unposed home video: they talk to the filmer, look at the child or the product, or adjust something; they never pose, present the product, make sales gestures or (unless selfie) look into the lens. Refer to each person by their family name and role (for example: Maya, the mom). Never describe the age, ethnicity, hair or clothes (they come from the family data). Never write glints, sparkles, glow, shine or lens flare. Name the product and its color only; never describe its logo, lettering, materials or parts (they come from the product photos). Use only product facts from productFacts; never invent features, prices, parts or packaging. The on-screen caption is fixed and added in editing (caption): write the picture so it supports that caption, and never put text into the image. Values marked showsInPicture must be visible in the picture; the others only live in the caption. Return JSON {"people":[{"memberId":"family 里的 memberId","pose":"stand|crouch|ride|point|reach|hold","onProduct":false,"side":"left|right|behind","action":"中文：这个人在做什么，一句话","actionEn":"the same action in English"}],"description":"中文：画面里有谁、在哪、在做什么、产品怎么出场","camera":"中文：机位和景别","productNote":"中文：产品在画面里的状态","framePrompt":"English first-frame image prompt, concrete and visual, max 900 characters","motionPrompt":"English motion prompt for the clip, max 500 characters","line":"only if selfie is true: the one English sentence selfiePerson says to the camera, like talking to a friend (a reaction, a confession or a question that fits THIS hook recipe: for a price hook react to the deal itself), written fresh for this video, never a stock phrase, max 20 words, never just repeat the caption, only facts from productFacts and the filled values, no holiday unless holiday is set; empty string otherwise","lineZh":"台词的中文意思","notes":["中文提醒，最多 3 条"]}. If secondShot is not null, the hook is two shots joined by a hard cut at hook.seconds: everything above describes the first shot; also return "second" with the same fields (people, description, camera, productNote, framePrompt, motionPrompt) for the shot after the cut, following secondShot.recipe, secondShot.camera3d and secondShot.presetPeople, with the same place, family, product color and holiday, never a selfie; the people rules above apply to it too.',
       user: JSON.stringify({
         hook: { name: lib.name, recipe: lib.about, productEntry: en.en, seconds: lib.seconds },
         selfie: selfie || car,
@@ -580,8 +580,8 @@ export async function setShotMoveAction(videoId: string, shotId: string, kind: s
     const s = v.shots.find((x) => x.id === shotId);
     if (!s) throw new Error("镜头不存在");
     if (!s.layout) throw new Error("这一镜还没有 3D 机位：先在 3D 里摆好");
-    const ok: SetMove["kind"][] = s.hook?.selfie ? ["static", "handheld"] : ["static", "handheld", "push", "pull", "orbitL", "orbitR", "rise", "lower"];
-    if (!ok.includes(kind as SetMove["kind"])) throw new Error(s.hook?.selfie ? "自拍镜头只能固定或手持微晃" : "运镜不存在");
+    const ok: SetMove["kind"][] = s.hook?.selfie ? ["static"] : ["static", "handheld", "push", "pull", "orbitL", "orbitR", "rise", "lower"];
+    if (!ok.includes(kind as SetMove["kind"])) throw new Error(s.hook?.selfie ? "对镜讲解用架好的手机，机位固定" : "运镜不存在");
     if (listJobs(videoId).some((j) => j.shotId === s.id && (j.status === "submitting" || j.status === "submitted"))) throw new Error("这一镜正在生成，等生成完再改");
     s.layout = { ...s.layout, move: { kind: kind as SetMove["kind"], amount: Math.min(1, Math.max(0.1, Number(amount) || 0.5)) } };
     saveShortVideo(v);
@@ -1052,7 +1052,7 @@ export async function aiShotsAction(videoId: string): Promise<Result<StudioState
       if (fam) s.description = nameRoles(s.description, fam.members);
     });
     v.shots.forEach((s, i) => {
-      if (i > 0 && !s.operator) s.operator = defaultOperator(s, i);
+      if (i > 0 && !s.operator) s.operator = defaultOperator(s);
     });
     v.hooksReady = true;
     v.exportHooks = [];
@@ -1137,7 +1137,6 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
         need(!waitingFor(v, s.id), `按顺序做：先把 #${waitingFor(v, s.id)} 做到“采用”`);
         need(s.description.trim().length > 0, "「画面」还没写：用一句中文写这一镜拍什么");
         if (s.framePrompt.trim().length <= 20) Object.assign(s, zhPrompts(s));
-        need(!opMissing(s.operator), "拍摄者：勾了“空着的手入镜”，要先选动作");
         need(!!s.hook?.selfie || !filmerId(v, s, castOf(v.families, s.family ?? 1)?.members) || !(s.layout?.figures ?? []).some((f) => f.memberId === filmerId(v, s, castOf(v.families, s.family ?? 1)?.members)), "拿手机的人不能同时出现在画面里：换一个人拍，或者把这个人偶换成别人");
         need(s.hook?.scene === "car" || (!!s.layout && !!s.compFile && fs.existsSync(path.join(videoDir(v.projectId, v.id), s.compFile))), "先在 3D 布景里摆好机位，并保存 3D 构图");
         const physicsBlock = balanceBikeBlock(v, s);
@@ -1153,6 +1152,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
       case "frame_ok_force": {
         need(s.stage === "frame_ready" && !!s.frameJobId, "还没有待检查的首帧");
         const fc = s.frameCheck?.jobId === s.frameJobId ? s.frameCheck : undefined;
+        need(!fc?.issues.some(isFilmerHandIssue), "手或胳膊入镜了：请点「重出首帧」，不要用这张做视频。");
         need(action === "frame_ok_force" || !fc || fc.pass || !!fc.failed, `看图检查没过：${fc?.issues.join("；")}。确认没问题请点“我看过了，仍然通过”`);
         if (action === "frame_ok_force" && fc?.issues.some((x) => x.startsWith("别家商标："))) {
           const a = await currentActor();
@@ -1188,6 +1188,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
         need(!(s.issues ?? []).some((x) => x.status === "open"), "还有返工问题没对照：对照新旧版本逐条点“已解决”或“仍存在”后才能采用");
         need(action === "accept_force" || !(s.issues ?? []).some((x) => x.status === "still"), "有返工问题还在：确认要用这一版请点“问题还在，仍然采用”");
         const vc = s.videoCheck?.jobId === s.videoJobId ? s.videoCheck : undefined;
+        need(!vc?.issues.some(isFilmerHandIssue), "手或胳膊入镜了：请点「重出视频」，不要采用这一版。");
         need(action === "accept_force" || !vc || vc.pass || !!vc.failed, `视频检查没过：${vc?.issues.join("；")}。确认没问题请点“我看过了，仍然采用”`);
         s.stage = "accepted";
         break;
@@ -1220,8 +1221,7 @@ const FRAME_STYLE: Record<string, string> = {
   cinematic: "Vertical 9:16 cinematic film still, shot on cinema camera, motivated lighting, shallow depth of field, fine film grain. Photorealistic.",
 };
 
-/** 自拍镜头不管视频画风（电影感也一样）：一律是手机前置摄像头拍的样子 */
-const SELFIE_STYLE = "Vertical 9:16 smartphone front-camera selfie photo: slight wide-angle look, everything in focus (no shallow depth of field), natural daylight, true-to-life skin and fabrics, casual and unposed. Photorealistic, not cinematic, no film grain.";
+const SELFIE_STYLE = "Vertical 9:16 smartphone mounted camera photo with phone-video framing: slight wide-angle look, everything in focus (no shallow depth of field), natural daylight, true-to-life skin and fabrics, casual and unposed. Photorealistic, not cinematic, no film grain.";
 
 /** 本镜场地（旧数据没有就按 video.room 迁移到场地库 v1） */
 function shotScene(v: ShortVideo, s: ShortShot) {
@@ -1612,8 +1612,6 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0), true)].join("\n") : "没有 3D 摆位",
         holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
         noBox: s0.hook ? s0.hook.entry !== "unbox" : !/\b(box|packag|unbox)/i.test(s0.framePrompt),
-        // 提示词让露的拍摄者部位（拖鞋尖、手）也告诉检查，不然会当成多出来的人
-        filmer: s0.hook?.selfie ? SELFIE_HAND_RULE : operatorPrompt(s0.operator, s0.layout, filmerText(v0, s0), true, !!shotScene(v0, s0)?.sc.outdoor),
         selfie: s0.hook?.selfie,
         car: s0.hook?.scene === "car" ? { person: carPersonText(v0, s0) } : undefined,
         ...(await checkRefs(v0, s0)),
@@ -1780,22 +1778,7 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       if (!frames.length) throw new Error("视频截不出画面");
       const car = s0.hook?.scene === "car";
       const ref = car ? undefined : (await productRefFiles(v0.projectId, v0.colorId))[0];
-      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, s0.motionPrompt, ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
-      const op = parseOp(s0.operator);
-      if (op.hand && !op.custom && !s0.hook?.selfie && s0.hook?.scene !== "car") {
-        try {
-          const handDir = path.join(dir, "hand");
-          fs.mkdirSync(handDir);
-          await execFileP(ffmpegPath, ["-v", "error", "-i", src, "-vf", "fps=4,scale=512:-2", "-q:v", "4", path.join(handDir, "h%02d.jpg")]);
-          const handFrames = fs.readdirSync(handDir).filter((f) => f.endsWith(".jpg")).sort((a, b) => Number.parseInt(a.slice(1), 10) - Number.parseInt(b.slice(1), 10)).slice(0, 40).map((f, i) => ({ t: i * 0.25, img: fs.readFileSync(path.join(handDir, f)) }));
-          if (!handFrames.length) throw new Error("没有可检查的手部画面");
-          const measured = await measureFilmerHand(handFrames, freeHand(op).side);
-          const issues = filmerHandIssues(measured, op.act);
-          if (issues.length) Object.assign(r, { pass: false, issues: [...r.issues, ...issues] });
-        } catch (e) {
-          console.warn("[filmer-hand-video-check]", shotId, e instanceof Error ? e.message : "未知错误");
-        }
-      }
+      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, directAddress: s0.hook?.selfie, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at, ...(r.slow ? { slow: r.slow } : {}) };
@@ -1821,9 +1804,8 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
 }
 
 
-/** 自拍开头：拿手机的人自己入镜（前置摄像头，手臂伸直），其余人和产品在他身后 / 旁边 */
-function selfieFrameText(filmer: string): string {
-  return `Selfie shot from the phone's front camera: ${filmer || "the parent filming"} holds the phone at arm's length; face and upper body on the right as in the 3D blocking, looking into the lens, about to speak. Keep the product and everyone else visible. No phone in frame. ${SELFIE_HAND_RULE}`;
+function selfieFrameText(presenter: string): string {
+  return `${DIRECT_ADDRESS_RULE} ${presenter || "The presenter"} looks into the lens, about to speak. Keep the product and everyone else visible. ${OFF_CAMERA_RULE}`;
 }
 
 /** 自拍的人：镜头指定的拿手机的人 → AI 放进画面的大人 → 家里第一个大人 */
@@ -1858,7 +1840,7 @@ function carPersonText(v: ShortVideo, s: ShortShot): string {
 function carFramePrompt(v: ShortVideo, s: ShortShot): string {
   const name = getProduct(v.projectId)?.name ?? "";
   const bad = new RegExp(`\\b(tricycles?|trikes?|bikes?|strollers?|ride-on|products?|toys?)\\b${name ? `|${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` : ""}`, "i");
-  const notes = cleanShotNotes(s.framePrompt.trim().replace(/^English:\s*/i, ""), { wardrobe: true, selfie: true })
+  const notes = cleanShotNotes(withoutFilmerGestures(s.framePrompt.trim().replace(/^English:\s*/i, "")), { wardrobe: true, selfie: true })
     .text.split(/(?<=[.!?;,])\s+/)
     // 脸在左边还是右边由程序定（画面中间），AI 写的左右删掉
     .filter((x) => x && !bad.test(x) && !/\b(left|right)\b/i.test(x))
@@ -1867,8 +1849,8 @@ function carFramePrompt(v: ShortVideo, s: ShortShot): string {
   return [
     SELFIE_STYLE,
     ...refPlan(v, s).map((r, k) => `Image ${k + 1} ${r.text}`),
-    `Selfie inside a parked car: ${selfieWho(v, s)} sits in the driver's seat of a parked car with the seat belt on and holds the phone at arm's length with the front camera. Face and shoulders fill the middle of the frame, looking into the lens, mouth slightly open as if about to speak. Behind them: the headrest, the side window and part of the roof, soft daylight through the windows. The phone itself is not visible.`,
-    `This person is ${carPersonText(v, s)}. ${SELFIE_HAND_RULE}`,
+    `${selfieWho(v, s)} sits belted in the driver's seat of a parked car. Face and shoulders fill the middle of the frame, looking into the lens, about to speak. Behind them: the headrest, side window and roof, soft daylight. The phone is not visible.`,
+    `This person is ${carPersonText(v, s)}. ${DIRECT_ADDRESS_RULE} ${OFF_CAMERA_RULE}`,
     notes ? `Shot notes (expression, light and mood only): ${notes}` : "",
     `Nobody else in the car. No ${name || "product"}, no tricycle, bike, stroller or ride-on toy anywhere in the image: the product only appears after the cut.`,
     "No text, captions, watermarks or UI overlays in the image.",
@@ -1886,8 +1868,8 @@ function selfieMe(v: ShortVideo, s: ShortShot, crew: HookPerson[]): HookPerson {
     kind: m ? memberKind(m) : "adult",
     pose: "stand",
     ...(m ? { memberId: m.id, h: m.heightCm / 100 } : {}),
-    action: "伸手举着手机自拍，看着镜头做反应",
-    actionEn: "holding the phone out at arm's length for a selfie, looking into the lens and reacting",
+    action: "对着架好的手机说话，手和胳膊不入镜",
+    actionEn: "speaking to a mounted phone, hands and arms out of shot",
   };
 }
 
@@ -1918,7 +1900,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     otherFamily ? "This shot shows a different family from the earlier shots: different people and a different home; only the product is the same model." : "",
     specialText(v, s),
     NOTES,
-    s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), true, !!shotScene(v, s)?.sc.outdoor),
+    s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(filmerText(v, s)),
     s.hook?.selfie ? "" : "Follow any scripted gaze or expression in the shot notes. Otherwise keep eyes on the product, hands or another person, not the lens.",
     s.productNote.trim()
       ? `Product: ${p?.name || "the product"} — use the product reference photos for its parts (which way it faces comes only from the 3D blocking): keep exact geometry, proportions, colors, materials and logo placement; do not redesign, recolor or add parts.${(() => { const st = (p?.bible.find((f) => f.key === "pitfalls" && !f.needsConfirmation)?.value.trim() || p?.bible.find((f) => f.key === "structure" && !f.needsConfirmation)?.value.trim() || p?.bible.find((f) => f.key === "geometry" && !f.needsConfirmation)?.value.trim())?.replace(/[（(]待确认[)）]/g, "").trim(); return st ? ` Exact structure: ${st}.` : ""; })()} Matte, even light on the product: no glare, sparkle or bright highlight spots.`
@@ -1936,7 +1918,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   if (FRAME_PROMPT_MAX < Infinity) parts.forEach((x, k) => { if (x !== NOTES) parts[k] = SUNBURST_SQUEEZE.reduce((t, [r, w]) => t.replace(r, w), x).replace(/ {2,}/g, " ").trim(); });
   const lead = "Shot notes (wardrobe, expression, light and mood only; positions, actions and background come from above): ";
   // 衣服以家庭库为准、自拍画风以手机前置为准：补充文字里打架的句子直接删掉
-  const notes0 = cleanShotNotes(s.framePrompt.trim().replace(/^English:\s*/i, ""), {
+  const notes0 = cleanShotNotes(withoutFilmerGestures(s.framePrompt.trim().replace(/^English:\s*/i, "")), {
     wardrobe: (s.layout?.figures ?? []).some((f) => f.memberId),
     // 手机随手拍的模板也不要电影画风（胶片颗粒、浅景深）
     selfie: Boolean(s.hook?.selfie) || findTemplate(v.templateId).look !== "cinematic",
@@ -2063,25 +2045,24 @@ function scenePromptOf(me: NonNullable<ReturnType<typeof shotScene>>, withLayout
 function soundPrompt(v: Pick<ShortVideo, "sound">, s: Pick<ShortShot, "hook" | "caption">, filmer: string): string {
   if (s.hook?.selfie) {
     const line = (s.hook.line ?? "").trim().replace(/"/g, "'");
-    return `Selfie video: ${filmer || "the person filming"} holds the phone at arm's length with the front camera, looks into the lens and says: "${line}". Any hand over the mouth comes down before speaking. ${SELFIE_HAND_RULE} Audio: only that spoken line plus ambient sound and the sounds of the actions on screen; no music, nobody else speaks.`;
+    return `${DIRECT_ADDRESS_RULE} ${filmer || "The presenter"} looks into the lens and says: "${line}". Audio: only that spoken line plus ambient sound and the sounds of the actions on screen; no music, nobody else speaks.`;
   }
-  return shotSound(v, s) ? "Audio: only ambient sound and the sound effects of the actions on screen; nobody speaks, no music." : "";
+  return shotSound(v, s) ? "Audio: ambient sound and the sound effects of the actions on screen. If scripted, the operator may speak from behind the camera only; no music." : "";
 }
 
 function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   if (s.hook?.scene === "car")
-    return `${dropCameraMoves(s.motionPrompt)}\nCamera: the phone is held at arm's length by the person in the driver's seat; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift.\nThe product does not appear in this clip: no tricycle, bike, stroller or ride-on toy. Same person, wardrobe, car interior and light as the first frame throughout; nobody else appears. Looks like real phone footage for TikTok: natural speed, casual and unposed. No text overlays.\n${soundPrompt(v, s, selfieWho(v, s))}`;
-  // 画面里没人：产品不能自己动（没人推它）
-  // 拍摄者露出（手、影子）不算有人推车：画面里没人，车就不能自己动
+    return `${dropCameraMoves(withoutFilmerGestures(s.motionPrompt))}\nCamera: the phone is mounted at this angle for the whole clip; the camera does not zoom, push in, pan or drift.\nThe product does not appear in this clip: no tricycle, bike, stroller or ride-on toy. Same person, wardrobe, car interior and light as the first frame throughout; nobody else appears. Looks like real phone footage for TikTok: natural speed, casual and unposed. No text overlays.\n${OFF_CAMERA_RULE}\n${soundPrompt(v, s, selfieWho(v, s))}`;
+  // 画面里没人，产品不能自己动。
   const still = !shotHasPeople(s);
-  const op = s.hook?.selfie ? "" : operatorPrompt(s.operator, s.layout, filmerText(v, s), false, !!shotScene(v, s)?.sc.outdoor);
+  const op = operatorPrompt(s.hook?.selfie ? undefined : filmerText(v, s));
   const au = soundPrompt(v, s, s.hook?.selfie ? selfieWho(v, s) : filmerText(v, s));
   const sp = specialText(v, s);
   const riding = (s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct);
   const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `The two pedals stay 180° apart${riding ? " and go round in opposite directions" : ""}.\n` : "";
   const steer = `${s.layout?.bike && rigOf(v) && !still ? "The handlebar and front wheel turn together; the rear wheels never steer.\n" : ""}${s.layout?.bike && noPushBar(v.projectId) ? `${NO_PUSH_BAR} Nothing grows out of it.\n` : ""}`;
   // 骑向镜头时车越来越大、角度一直变，模型最容易画错结构：改成横着骑过画面
-  const motion0 = dropSlow(dropGlare(s.motionPrompt.replace(/^English:\s*/i, "")));
+  const motion0 = dropSlow(dropGlare(withoutFilmerGestures(s.motionPrompt.replace(/^English:\s*/i, ""))));
   const motion = riding ? dropCameraMoves(motion0).replace(/\b(?:straight |directly )?(?:toward|towards|at|into) (?:the )?(?:camera|lens|viewer|parents|mom|dad|mommy|daddy|them)\b/gi, "forward across the frame, front wheel first") : dropCameraMoves(motion0);
   const moving = !!s.layout?.move && s.layout.move.kind !== "static";
   // 视频模型常在后半段凭空加一个小孩：写死画面里一共几个人、叫什么
@@ -2096,7 +2077,7 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
     : `The product keeps its exact shape, parts and logo in every frame.${s.hook?.scene === "car" ? "" : " It never stands upright by itself: whenever nobody rides it, a hand keeps gripping its handlebar or it leans on something it visibly touches."}${riding ? ` The rider is already seated and ${rigOf(v)?.footY !== undefined ? "pedals" : "pushes along with both feet"} forward at a normal kid's pace, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
 `;
-  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Follow any scripted gaze or expression. Otherwise nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : `Same people, wardrobe, room and lighting as the first frame throughout; no new people appear.${cast}`} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally unless the shot calls for holding a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
+  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie ? "Camera: the phone is mounted and stays at this angle throughout; no zoom, push, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Follow any scripted gaze or expression. Otherwise nobody looks into the lens."}\n${op}\n${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : `Same people, wardrobe, room and lighting as the first frame throughout; no new people appear.${cast}`} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally unless the shot calls for holding a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
 }
 
 async function unitPrice(kind: JobKind, s: ShortShot, v: ShortVideo, seconds: number): Promise<number> {
@@ -2141,7 +2122,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
         throw new Error("有人写了扶车把，但手还够不到握把：打开 3D，把人移近或调整姿势，再保存构图。");
     }
   }
-  if (kind === "video" && s.hook?.selfie && !s.hook.line?.trim()) throw new Error("自拍台词必填：在「生成视频」旁边填");
+  if (kind === "video" && s.hook?.selfie && !s.hook.line?.trim()) throw new Error("对镜台词必填：在「生成视频」旁边填");
   const checks = {
     checkSpend: shortCheckSpend(v),
     storyCheckUsd: kind !== "scene" && brainKey() && storyStale(v) ? STORY_CHECK_USD : 0,
@@ -2155,6 +2136,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const base = s.frameJobId ? getJob(s.frameJobId) : null;
     const file = base ? jobFilePath(base) : null;
     const fc = s.frameCheck?.jobId === s.frameJobId ? s.frameCheck : undefined;
+    if (fc?.issues.some(isFilmerHandIssue) || (base && (typeof base.input.prompt !== "string" || !base.input.prompt.includes(OFF_CAMERA_RULE)))) throw new Error("请用新规则重出整张首帧；只修车把不能保证手和胳膊不入镜。");
     if (!base || !file || !fs.existsSync(file)) throw new Error("这一镜还没有首帧");
     if (!fc?.bar) throw new Error("还没量过车把：先点「用最新规则重新检查」");
     await ensureHandlebar(v.projectId);
@@ -2163,7 +2145,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const { width = 0, height = 0 } = await sharp(file).metadata();
     const plan = barPatchPlan(width, height, fc.bar.points, fc.bar.expected, fc.bar.seen);
     if (!plan) throw new Error("车把标的点不清楚，裁不出车把这一块：只能整张重出");
-    const prompt = barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "");
+    const prompt = `${barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "")} ${OFF_CAMERA_RULE}`;
     const hash = paramsKey("frame", { prompt, resolution: BAR_PATCH_MODEL, frameJobId: base.id });
     const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: BAR_PATCH_USD, seconds: 0, reason, overLimit, ...checks });
     quote.model = BAR_PATCH_MODEL;
@@ -2184,6 +2166,13 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const unit = await unitPrice(kind, s, v, secs);
   const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: unit, seconds: secs, reason, overLimit, ...checks });
   if (blockedStory) quote.blocked.push(blockedStory);
+  if (kind === "frame" && !s.endCard && s.hook?.scene !== "car" && !s.compFile) quote.blocked.push("这张 3D 构图要更新：先点「退回构图」，再点「自动摆好（免费）」或进入 3D 保存构图。");
+  if (kind === "video" && s.frameJobId) {
+    const sourcePrompt = getJob(s.frameJobId)?.input.prompt;
+    const fc = s.frameCheck?.jobId === s.frameJobId ? s.frameCheck : undefined;
+    if (fc?.issues.some(isFilmerHandIssue) || typeof sourcePrompt !== "string" || !sourcePrompt.includes(OFF_CAMERA_RULE))
+      quote.blocked.push("请先退回构图并重出首帧，确保拍摄者的手和胳膊不入镜，再生成视频。");
+  }
   if (kind !== "scene") {
     const own = promptConflicts(s, rigOf(v));
     const extra = kind === "frame" ? [...new Set([...shotChecks(s, basisOf(s, placeOf(v, s))), ...castConflicts(v, s)])].filter((m) => !own.some((c) => c.msg === m)) : [];
@@ -2473,7 +2462,6 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
       const body = v.shots.filter((x) => !x.hook && !x.endCard && x.layout);
       if (body.length >= 2 && body.includes(s)) {
         out.push({ name: "拍法有变化（站着拍 / 蹲低拍 / 特写混着用）", ok: new Set(body.map((x) => camKind(x.layout!))).size >= 2, warn: true });
-        out.push({ name: "至少一镜露出拍的人（手、影子或脚尖）", ok: body.some((x) => operatorShows(x.operator, x.layout)), warn: true });
       }
     }
     return out;
@@ -2618,11 +2606,11 @@ function draftShot(videoId: string, shotId: string) {
 function fitOp(x: ShortShot, camH: number, l?: SetLayout, outdoor = false) {
   const op = parseOp(x.operator);
   // 室外没人坐在地上拍
-  if (outdoor && !op.custom && op.pose === "sit") x.operator = opString((op.pose = "crouch", op));
+  if (outdoor && op.pose === "sit") x.operator = (op.pose = "crouch");
   const ok = (id: typeof op.pose) => camH >= poseOf(id).lo && camH <= poseOf(id).hi;
   const fit = OP_POSES.find((y) => ok(y.id) && !(outdoor && y.id === "sit"));
-  if (op.custom || ok(op.pose)) return;
-  if (fit) x.operator = opString({ ...op, pose: fit.id });
+  if (ok(op.pose)) return;
+  if (fit) x.operator = fit.id;
   // 哪种姿势都拿不到这个高度（比如贴地 0.35 米）：机位挪到这个姿势够得着的高度
   else if (l) l.camPos = [l.camPos[0], l.camPos[1], Math.min(poseOf(op.pose).hi, Math.max(poseOf(op.pose).lo, camH))];
 }
@@ -2689,7 +2677,7 @@ export async function rewriteShotAction(
       `People in the 3D blocking (exactly these, nobody else in frame): ${figs.length ? figs.join("; ") : "none"}.`,
       layoutText(s.layout),
       blockingText(s.layout, rig),
-      (s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(s.operator, s.layout, filmerText(v, s), false, !!shotScene(v, s)?.sc.outdoor)) || "The person filming is not visible.",
+      s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(filmerText(v, s)),
     ]
       .filter(Boolean)
       .join("\n");
@@ -2769,18 +2757,14 @@ export async function setMotionPromptAction(videoId: string, shotId: string, tex
   }
 }
 
-/** 拍摄者入镜（只影响提示词，不动 3D 构图） */
-export async function setShotOperatorAction(videoId: string, shotId: string, operator: string): Promise<{ error?: string; recapture?: boolean }> {
+/** 拍摄者机位姿势 */
+export async function setShotOperatorAction(videoId: string, shotId: string, operator: string): Promise<{ error?: string }> {
   try {
     const { v, s } = draftShot(videoId, shotId);
-    const before = parseOp(s.operator);
-    s.operator = operator.trim().slice(0, 300);
-    // 拍摄者人偶和空着的手画在 3D 构图里：变了构图要重新保存
-    const recapture = Boolean(s.compFile) && opCompKey(before) !== opCompKey(parseOp(s.operator));
-    if (recapture) s.compFile = null;
+    s.operator = normalizeOperator(operator);
     saveShortVideo(v);
     refresh(v);
-    return { recapture };
+    return {};
   } catch (e) {
     return fail(e);
   }
@@ -2795,7 +2779,7 @@ export async function saveShortCompAction(videoId: string, shotId: string, dataU
     const bytes = m ? Buffer.from(m[1], "base64") : null;
     if (!bytes || bytes.length < 1000 || bytes.length > 12 * 1024 * 1024) throw new Error("构图图片无效");
     if (await blankPng(bytes)) throw new Error("构图图是空白的（浏览器的 3D 没画出来），刷新页面再保存");
-    const name = `comp-${s.id}-${Date.now()}.png`;
+    const name = `comp-offcamera-${s.id}-${Date.now()}.png`;
     putFile(storageKey(v.projectId, "shorts", v.id, name), bytes);
     s.compFile = name;
     saveShortVideo(v);

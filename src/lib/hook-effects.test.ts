@@ -106,10 +106,9 @@ test("拿手机的人没选姿势：按机位高度定；kid tricycle 是产品�
 });
 
 import { operatorPrompt as opPrompt2, parseOpAt as parseOpAt2 } from "@/lib/shorts-operator";
-test("室外拍摄者不坐地上：低机位自动蹲着拍、选了坐地上也改成蹲着；提示词写运动鞋不写拖鞋", () => {
+test("室外拍摄者不坐地上：低机位自动蹲着拍、选了坐地上也改成蹲着；拍摄者从不入镜", () => {
   assert.equal(parseOpAt2("", 0.35, true).pose, "crouch");
   assert.equal(parseOpAt2("sit+hand=point", 0.35, true).pose, "crouch");
-  assert.equal(parseOpAt2("sit+hand=point", 0.35, true).act, "point");
   assert.equal(parseOpAt2("", 0.35).pose, "sit");
-  assert.doesNotMatch(opPrompt2("sit", null, undefined, false, true), /sitting on the ground|slippers/);
+  assert.doesNotMatch(opPrompt2(), /sitting on the ground|slippers/);
 });

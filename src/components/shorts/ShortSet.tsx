@@ -76,7 +76,7 @@ export function ShortSet({
   modelId: string | null;
   rig: ProductRig | null;
   initialCode: string;
-  /** 每镜拍摄者入镜设置（空 = 不入镜） */
+  /** 每镜拍摄者机位姿势 */
   operators: Record<string, string>;
   /** 每镜谁拿手机：value = 镜头自己设的；h = 现在拿手机的人身高（厘米）；dflt = 视频设定里的人 */
   filmers?: Record<string, { value: string; video?: string; h?: number; dflt: string; options: { id: string; label: string }[] }>;
@@ -177,18 +177,11 @@ export function ShortSet({
   const router = useRouter();
   // 连续改几项时按顺序存，免得后发的请求先到、被旧值覆盖
   const opChain = useRef<Promise<unknown>>(Promise.resolve());
-  // 拍摄者变了：服务器已清掉旧构图，先在本地放开“保存机位”，不用等页面刷新
-  const [recap, setRecap] = useState<Record<string, boolean>>({});
-  const shotsView = useMemo(() => shots.map((s) => (recap[s.code] ? { ...s, needsCapture: true } : s)), [shots, recap]);
   const saveOp = (c: string, op: string) => {
     setOps((o) => ({ ...o, [c]: op }));
     setOpMsg("");
     opChain.current = opChain.current.then(() => setShotOperatorAction(videoId, c, op)).then((r) => {
-      setOpMsg(r.error ? `⚠ ${r.error}` : r.recapture ? "已保存。3D 构图里的拍摄者变了，点“保存机位”重新保存构图" : "已保存（写进首帧和视频提示词）");
-      if (r.recapture) {
-        setRecap((x) => ({ ...x, [c]: true }));
-        router.refresh();
-      }
+      setOpMsg(r.error ? `⚠ ${r.error}` : "已保存拍摄姿势");
     });
   };
   const [fv, setFv] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(filmers).map(([k, x]) => [k, x.value])));
@@ -224,7 +217,7 @@ export function ShortSet({
     </div>
   );
   const stageKey = st ? `${code}:${st.scene.id}:${st.scene.v}:${JSON.stringify([st.layout.figures ?? null, st.layout.bike ?? null, st.layout.bikeYaw ?? 0, st.layout.bikeLift ?? 0, st.layout.bikePitch ?? 0, st.layout.bikeRoll ?? 0])}` : code;
-  const cur = shotsView.find((s) => s.code === code);
+  const cur = shots.find((s) => s.code === code);
   const lockedMsg = st?.locked ?? cur?.locked;
   const canSave = !lockedMsg && (dirty || !!saveError || Boolean(cur && (!cur.edited || cur.needsCapture)));
   const goShot = async (c: string) => {
@@ -232,7 +225,7 @@ export function ShortSet({
     if (dirty && !await askConfirm("这个镜头的修改还没保存，切换会丢掉。确定切换？")) return;
     setCode(c);
   };
-  const nextTodo = shotsView.find((s) => s.code !== code && !s.locked && (!s.edited || s.needsCapture));
+  const nextTodo = shots.find((s) => s.code !== code && !s.locked && (!s.edited || s.needsCapture));
   const saveAll = () => {
     setSaveError("");
     if (stageDirty) setStageSave((n) => n + 1);
@@ -250,7 +243,7 @@ export function ShortSet({
           ← 回到镜头
         </a>
         <div className="flex flex-wrap gap-1">
-          {shotsView.map((s) => (
+          {shots.map((s) => (
             <button
               key={s.code}
               type="button"
@@ -396,7 +389,7 @@ export function ShortSet({
             activeCode={code}
             projectId={projectId}
             episode={0}
-            shots={shotsView}
+            shots={shots}
             mapProps={[]}
             sceneItems={items}
             glbUrl={glbUrl}

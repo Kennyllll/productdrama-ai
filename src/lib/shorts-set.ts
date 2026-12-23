@@ -498,7 +498,7 @@ export function autoLayout(shot: { camera: string; description: string; operator
   const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 50] : has(t, /全景|远景|wide|establish/) ? [2.7, 35] : [2.4, 44];
   // 高低机位也只认机位栏（画面里「Emily 蹲在旁边」是人的动作，不是机位）
   const c = shot.camera;
-  const camH = has(c, /低机位|低角度|地面|low angle|floor|蹲拍|蹲着拍/) ? 0.5 : has(c, /俯|top|high angle|overhead/) ? 2 : !op.custom ? poseOf(op.pose).camH : has(t, /pov|主观/) ? 1.4 : 1.1;
+  const camH = has(c, /低机位|低角度|地面|low angle|floor|蹲拍|蹲着拍/) ? 0.5 : has(c, /俯|top|high angle|overhead/) ? 2 : poseOf(op.pose).camH;
   // 相邻镜头换角度，避免直接切像跳帧（≥ 30°）
   const az0 = [-35, 25, -65, 50, -10, 75, -45, 15][index % 8];
   // 机位栏写了从后面拍、画面又要看脸（笑、回头）：放到车的侧面稍偏后，不从正后方拍背影

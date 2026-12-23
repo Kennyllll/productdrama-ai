@@ -6,7 +6,7 @@ import { castLayout, clearOfProduct } from "@/lib/auto-cast";
 import { guessFilmer } from "@/lib/families";
 import { KB002_RIG } from "@/lib/figures";
 import { autoLayout } from "@/lib/shorts-set";
-import { defaultOperator, opHandIssue } from "@/lib/shorts-operator";
+import { defaultOperator, migrateOperator } from "@/lib/shorts-operator";
 import { needsHolder, normalizeStage, type StagePose } from "@/lib/stage-rules";
 
 const FAMILY = [
@@ -48,11 +48,16 @@ SHOTS.forEach((text, i) => {
   });
 });
 
-test("回放 POV 送礼 · 2：正文默认露拍摄者的手（像随手拍），特写不露；特写里手入镜要报出来", () => {
-  const op = (i: number) => defaultOperator({ camera: SHOTS[i].split(" ")[0], description: SHOTS[i] }, i);
-  assert.equal(op(1), "stand+hand=wave", "#2 有孩子的中景：默认挥手");
-  assert.equal(defaultOperator({ camera: "中远景", description: "小孩在画面里" }, 3), "stand+hand=reach", "默认动作轮到伸手时不指向");
-  assert.ok(!op(2).includes("hand"), "#3 特写：不伸手");
-  assert.equal(opHandIssue({ camera: "特写", description: SHOTS[2], operator: "stand+hand=wave" }), "特写里拍摄者的手入镜，会盖住画面");
-  assert.equal(opHandIssue({ camera: "中景", description: SHOTS[1], operator: "stand+hand=point" }), "");
+test("回放 POV 送礼：新镜头不加手，旧左右手和自订配置迁移后不会复用旧 3D 图", () => {
+  assert.equal(defaultOperator({ camera: "中景" }), "stand");
+  assert.equal(defaultOperator({ camera: "低机位" }), "crouch");
+  for (const [operator, pose] of [["stand+hand=point", "stand"], ["crouch+hand=wave+phoneL", "crouch"], ["free hand in foreground", "stand"], ["hand", "stand"]]) {
+    const old = { operator, compFile: "old.png", frameJobId: "previous-frame" };
+    const migrated = migrateOperator(old);
+    assert.deepEqual(migrated, { operator: pose, compFile: null, frameJobId: "previous-frame" });
+    assert.equal(migrateOperator(migrated), migrated);
+  }
+  assert.equal(migrateOperator({ operator: "sit", compFile: "comp-old-123.png" }).compFile, null);
+  const clean = { operator: "stand", compFile: "comp-offcamera-new-123.png" };
+  assert.equal(migrateOperator(clean), clean);
 });

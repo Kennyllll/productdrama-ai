@@ -20,7 +20,7 @@ import type { ShotBinding } from "@/components/shorts/SceneEditor";
 import { JobPill } from "@/components/shorts/JobPill";
 import { castOf } from "@/lib/families-repo";
 import { memberKind, roleOf, filmerId, nameRoles } from "@/lib/families";
-import { opString, outdoorOk, parseOp } from "@/lib/shorts-operator";
+import { parseOp } from "@/lib/shorts-operator";
 
 export const dynamic = "force-dynamic";
 
@@ -172,7 +172,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
           videoId={videoId}
           shots={shots.filter((x) => !carIds.has(x.code))}
           bindings={bindings.filter((x) => !carIds.has(x.code))}
-          operators={Object.fromEntries(v.shots.map((s) => [s.id, outdoorOf[s.id] && parseOp(s.operator).pose === "sit" && !parseOp(s.operator).custom ? opString(outdoorOk(parseOp(s.operator), true)) : (s.operator ?? "")]))}
+          operators={Object.fromEntries(v.shots.map((s) => [s.id, outdoorOf[s.id] && parseOp(s.operator).pose === "sit" ? "crouch" : (s.operator ?? "")]))}
           filmers={filmers}
           scenes={scenes}
           sceneItems={sceneItems}

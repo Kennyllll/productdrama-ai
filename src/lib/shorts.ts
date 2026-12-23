@@ -167,7 +167,7 @@ export interface ShortShot {
   productNote: string;
   /** 产品上的屏幕 / 投影 / 灯光内容：必须用真实素材合成，不让 AI 画 */
   compositeNote: string;
-  /** 拍摄者：姿态 + 可选手 / 影子（shorts-operator.ts 的 opString），或自己写的描述；空 = 站着 */
+  /** 拍摄者姿势，只用于机位高度 */
   operator?: string;
   framePrompt: string;
   motionPrompt: string;
@@ -228,7 +228,7 @@ export interface ShotHook {
   zoomB?: number;
   /** 开头字幕效果；空 = 不烧字幕（旧数据） */
   effect?: HookEffectId;
-  /** 自拍镜头：拿手机的人入镜对着前置摄像头说台词；强制开声音 */
+  /** 对镜讲解：出镜者对着架好的手机说话，手和胳膊不入镜；强制开声音 */
   selfie?: boolean;
   /** 自拍时说的台词（英文）；空 = 用字幕 */
   line?: string;

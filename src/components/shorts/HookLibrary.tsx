@@ -102,7 +102,7 @@ function HookCard({ h, onDone }: { h: HookDef | null; onDone?: () => void }) {
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1">
               <input type="checkbox" checked={Boolean(d.selfie)} onChange={(e) => set({ selfie: e.target.checked })} />
-              默认自拍（第一段拿手机的人入镜对着前置摄像头，强制开声音）
+              默认对镜讲解（对着架好的手机说话，手和胳膊不入镜，强制开声音）
             </label>
             <label className="flex items-center gap-1">
               <input type="checkbox" checked={Boolean(d.second)} onChange={(e) => set({ second: e.target.checked ? { seconds: 2, about: "", stage: d.stage ?? DEFAULT_STAGE } : null })} />

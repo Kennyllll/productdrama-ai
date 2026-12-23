@@ -11,9 +11,9 @@ import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
 import { frameShot, lerpLayout, moveEnd, MOVES, shakeLayout } from "@/lib/shorts-set";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { itemAt, itemLabel, roomBox, wallBetween } from "@/lib/stage-rules";
-import { buildFigure, buildFreeHand, buildScene } from "@/components/shorts/scene-mesh";
+import { buildFigure, buildScene } from "@/components/shorts/scene-mesh";
 import { estimateRig, figuresOf, KB002_RIG, rideOf, type FigureSpec, type ProductRig } from "@/lib/figures";
-import { freeHand, OP_HANDS, OP_POSES, operatorOrigin, parseOp } from "@/lib/shorts-operator";
+import { OP_POSES, parseOp } from "@/lib/shorts-operator";
 import { short3dSave } from "@/lib/short-3d-save";
 
 export interface SetShot {
@@ -266,10 +266,6 @@ export function Set3D({
     const figGroup = new THREE.Group();
     scene.add(figGroup);
     let figKey = "";
-    const opGroup = new THREE.Group();
-    scene.add(opGroup);
-    let opKey = "-";
-
     const marker = (color: string, r: number) => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color, depthTest: false }));
       m.rotation.x = -Math.PI / 2;
@@ -288,10 +284,7 @@ export function Set3D({
     scene.add(fovLine);
 
     const shotCam = new THREE.PerspectiveCamera(40, 2.33, 0.03, 2000);
-    const handGroup = new THREE.Group();
-    shotCam.add(handGroup);
     scene.add(shotCam);
-    let handKey = "-";
     const mapCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
     mapCam.layers.enable(MARKER_LAYER);
     mapCam.up.set(0, 0, -1);
@@ -328,7 +321,7 @@ export function Set3D({
       const W = 768;
       const rt = new THREE.WebGLRenderTarget(W, W);
       rt.texture.colorSpace = THREE.SRGBColorSpace;
-      const hide = [ground, propsGroup, figGroup, opGroup, handGroup];
+      const hide = [ground, propsGroup, figGroup];
       const was = hide.map((o) => o.visible);
       const bg = scene.background;
       const prev = camR.getRenderTarget();
@@ -425,31 +418,6 @@ export function Set3D({
         }
       }
 
-      // 拍摄者人偶：跟着镜头走，手机在身体前方
-      const os = opRef.current !== null ? parseOp(opRef.current) : null;
-      const oKey = os && !os.custom ? os.pose : "";
-      if (oKey !== opKey) {
-        opKey = oKey;
-        for (const c of [...opGroup.children]) {
-          opGroup.remove(c);
-          c.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-        }
-        if (os && !os.custom) opGroup.add(buildFigure("adult", os.pose, { custom: OP_HANDS[os.pose] ?? undefined }));
-      }
-      if (os && !os.custom) {
-        const oo = operatorOrigin(os.pose, l);
-        opGroup.position.set(oo.x, 0, -oo.y);
-        opGroup.rotation.y = Math.PI - (oo.heading * Math.PI) / 180;
-      }
-      const hKey = os && !os.custom && os.hand ? [freeHand(os).side, os.act, l.lens, l.aspect].join() : "";
-      if (hKey !== handKey) {
-        handKey = hKey;
-        for (const c of [...handGroup.children]) {
-          handGroup.remove(c);
-          c.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-        }
-        if (os && hKey) handGroup.add(buildFreeHand(freeHand(os).side === "left" ? -1 : 1, os.act ?? "reach", 18 / l.lens, 18 / l.lens / l.aspect));
-      }
       camMark.position.set(cam.x, 0.03, cam.z);
       targetMark.position.set(target.x, 0.03, target.z);
       const dir = new THREE.Vector3(target.x - cam.x, 0, target.z - cam.z).normalize();

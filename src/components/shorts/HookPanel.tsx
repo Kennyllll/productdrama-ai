@@ -99,8 +99,8 @@ export function HookPanel({ videoId, lib, shot, targetId, setHref, onDone, onClo
         return onDone(r);
       }
       if (r.result && onBgCapture) onBgCapture(setHref(shot.id));
-      onDone(r, on ? "已改成自拍：3D 已把拿手机的人摆到镜头前。文字还是旧的，点「重写剧本」（约 $0.01）" : "已取消自拍：3D 已去掉自拍的人。文字还是旧的，点「重写剧本」（约 $0.01）");
-      setMsg("改了自拍：文字还是按旧设置写的，点「重写剧本」");
+      onDone(r, on ? "已改成对镜讲解：3D 已把讲解的人摆到镜头前。文字还是旧的，点「重写剧本」（约 $0.01）" : "已取消对镜讲解：3D 已去掉对镜讲解的人。文字还是旧的，点「重写剧本」（约 $0.01）");
+      setMsg("改了对镜讲解：文字还是按旧设置写的，点「重写剧本」");
     });
   };
   const pickWho = (id: string) => {
@@ -179,13 +179,13 @@ export function HookPanel({ videoId, lib, shot, targetId, setHref, onDone, onClo
       ) : null}
       <label className="flex flex-wrap items-center gap-2">
         <input type="checkbox" checked={selfie || car} disabled={pending || car} onChange={(e) => toggleSelfie(e.target.checked)} />
-        自拍镜头 <span className="text-amber-300">强制开声音；台词 AI 写剧本时一起写，采用后在「生成视频」旁边能改</span>
+        对镜讲解 <span className="text-amber-300">对着架好的手机说话，手和胳膊不入镜；采用后可在「生成视频」旁改台词</span>
       </label>
       {(selfie || car) && cast.length ? (
         <label className="flex flex-wrap items-center gap-2">
           出镜的人
           <select className={sel} value={who} disabled={pending} onChange={(e) => pickWho(e.target.value)}>
-            <option value="">默认：妈妈（没有妈妈就是拿手机的人）</option>
+            <option value="">默认：妈妈（没有妈妈则选家里另一位成人）</option>
             {cast.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
@@ -197,7 +197,7 @@ export function HookPanel({ videoId, lib, shot, targetId, setHref, onDone, onClo
       {themePicker ? <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">这条视频的节日（开头和正文都跟着它，换了会先提示哪些镜头要重做）：{themePicker}</div> : null}
       {def?.stage ? (
         <p className="text-sky-200">
-          {car ? "第一段在车里自拍，不用 3D，三轮车不入镜；第二段的 3D 自动摆好。" : selfie ? "3D 自动摆成自拍：人在右边，车完整在左边。" : `3D 会自动摆成：产品${VIEW_LABEL[def.stage.view]}；摄影机约 ${def.stage.dist} 米、高 ${def.stage.camH} 米。`}画面里放谁、做什么，生成剧本时 AI 按这条视频的剧情定。采用后 3D 构图在后台自动保存，你只要微调。
+          {car ? "第一段在车里对着架好的手机讲解，不用 3D，三轮车不入镜；第二段的 3D 自动摆好。" : selfie ? "3D 自动摆好对镜讲解：人在右边，车完整在左边。" : `3D 会自动摆成：产品${VIEW_LABEL[def.stage.view]}；摄影机约 ${def.stage.dist} 米、高 ${def.stage.camH} 米。`}画面里放谁、做什么，生成剧本时 AI 按这条视频的剧情定。采用后 3D 构图在后台自动保存，你只要微调。
         </p>
       ) : null}
       {def?.stage && !car ? (
@@ -245,7 +245,7 @@ export function HookPanel({ videoId, lib, shot, targetId, setHref, onDone, onClo
         <div className="space-y-1 rounded border border-white/10 p-2">
           <p className="font-medium text-white">剧本草稿（还没改视频）</p>
           <p>
-            出镜：{selfie ? `${draft.selfieName ?? "拿手机的人"}自拍入镜` : ""}
+            出镜：{selfie ? `${draft.selfieName ?? "讲解的人"}对镜讲解` : ""}
             {selfie && draft.who.length ? "；" : ""}
             {draft.who.length ? draft.who.join("；") : selfie ? "" : "不放人，只拍产品"}{car ? "（车里，不用 3D）" : `（采用后 3D 按这个摆${selfie ? "，自拍的人也摆进 3D" : ""}）`}
           </p>

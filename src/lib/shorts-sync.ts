@@ -6,7 +6,7 @@ import { findTheme, type ShotScene } from "@/lib/shorts-scenes";
 import { productView } from "@/lib/shorts-set";
 import type { ShortShot } from "@/lib/shorts";
 import { blockingKey } from "@/lib/shorts-blocking";
-import { describeOp, operatorView, opMissing, opString, parseOp, parseOpAt, poseOf } from "@/lib/shorts-operator";
+import { describeOp, normalizeOperator, parseOpAt, poseOf } from "@/lib/shorts-operator";
 
 export interface ShotBasis {
   /** 场地 id@版本 */
@@ -57,7 +57,7 @@ export function basisOf(s: ShortShot, place: Place | null): ShotBasis {
     camH: l ? Math.round(l.camPos[2] * 20) / 20 : 0,
     view: pv ? VIEW_LABEL[pv.kind] : "",
     // 空着 = 自动：检查时按机位高度定姿势，这里不能先变成「站着」
-    operator: (s.operator ?? "").trim() ? opString(parseOp(s.operator)) : "",
+    operator: normalizeOperator(s.operator),
     block: l ? blockingKey(l) : "",
   };
 }
@@ -84,7 +84,7 @@ export function diffBasis(a: ShotBasis, b: ShotBasis): string[] {
   if (Math.abs(a.lens - b.lens) >= 5) out.push(`焦段：${a.lens}mm → ${b.lens}mm`);
   if (Math.abs(a.camH - b.camH) >= 0.25) out.push(`机位高度：${a.camH} 米 → ${b.camH} 米`);
   if (a.view !== b.view) out.push(`产品朝向：${a.view || "未摆"} → ${b.view || "未摆"}`);
-  if (opString(parseOp(a.operator)) !== opString(parseOp(b.operator))) out.push(`拍摄者入镜：${opLabel(a.operator)} → ${opLabel(b.operator)}`);
+  if (normalizeOperator(a.operator) !== normalizeOperator(b.operator)) out.push(`拍摄者姿势：${opLabel(a.operator)} → ${opLabel(b.operator)}`);
   if (a.block && b.block && a.block !== b.block && !out.length) out.push("3D 摆位改过（产品 / 人偶的位置、姿态或机位），文字里写的位置和动作可能对不上");
   return out;
 }
@@ -160,13 +160,8 @@ export function shotChecks(s: ShortShot, b: ShotBasis): string[] {
     if (pv.kind !== "head" && /head-on|正对镜头/i.test(headText) && !(pv.kind === "front34" && /three-quarter|3\/4|斜前方|侧前方/i.test(text))) out.push(`文字写车头正对镜头，3D 是${VIEW_LABEL[pv.kind]}`);
     if ((pv.kind === "head" || pv.kind === "rear") && /(KRIDDO|字标|logo)[^。.;；]{0,16}(可见|看得到|看得见|visible)/i.test(text)) out.push(`文字写能看到车架侧面的 KRIDDO 字标，3D 是${VIEW_LABEL[pv.kind]}，看不到侧面`);
   }
-  const op = parseOpAt(b.operator, b.camH, b.outdoor);
-  if (opMissing(b.operator)) out.push(opMissing(b.operator));
-  if (!op.custom) {
-    const p = poseOf(op.pose);
-    if (b.camH < p.lo || b.camH > p.hi) out.push(`拍摄者是「${p.label}拍」，3D 机位离地 ${b.camH} 米（${p.label}拍一般 ${p.lo}–${p.hi} 米）`);
-    if (!operatorView(op.pose, l).parts.includes("toe") && /slipper|拖鞋|their own feet|自己的脚/i.test(stripNeg(text))) out.push(`文字写了拍摄者的脚 / 拖鞋，按「${p.label}拍」和这个机位拍不到`);
-  }
+  const p = poseOf(parseOpAt(b.operator, b.camH, b.outdoor).pose);
+  if (b.camH < p.lo || b.camH > p.hi) out.push(`拍摄者是「${p.label}拍」，3D 机位离地 ${b.camH} 米（${p.label}拍一般 ${p.lo}–${p.hi} 米）`);
   out.push(...themeIssues(all + cap, text + cap, b.theme));
   return out;
 }

@@ -60,7 +60,6 @@ import {
   setMotionPromptAction,
   shotStageAction,
   saveShortLayoutAction,
-  setShotOperatorAction,
   angleGapsAction,
   frameCheckAction,
   type StageAction,
@@ -115,7 +114,7 @@ import { basisOf, shotChecks, type TextField } from "@/lib/shorts-sync";
 import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
 import type { Conflict, StoryIssueKind } from "@/lib/shorts";
 import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
-import { isOversizedFilmerHand, opHandIssue, opNoHand } from "@/lib/shorts-operator";
+import { isFilmerHandIssue } from "@/lib/shorts-operator";
 import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
 import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
@@ -561,10 +560,8 @@ export function ShortStudio({
   }, [compKey]);
   const noAngle = shots.map((x, i) => ({ x, i })).filter(({ x }) => x.stage === "draft" && angleGap.includes(x.id));
   const gaps = shots.map((x, i) => ({ x, i, names: castGap(x) })).filter((g) => g.names.length);
-  // 拍摄者空着的手入镜，可这一镜是特写 / 分镜没写：一键摆好时自动去掉手再重存
-  const hands = shots.map((x, i) => ({ x, i, why: x.stage === "draft" && !x.endCard ? opHandIssue(x) : "" })).filter((h) => h.why);
   // 要自动摆的镜头：还没存构图，或者 3D 和分镜里的人对不上
-  const needsComp = (x: ShortShot) => x.stage === "draft" && x.hook?.scene !== "car" && !x.endCard && (!x.compFile || castGap(x).length > 0 || !!opHandIssue(x) || angleGap.includes(x.id));
+  const needsComp = (x: ShortShot) => x.stage === "draft" && x.hook?.scene !== "car" && !x.endCard && (!x.compFile || castGap(x).length > 0 || angleGap.includes(x.id));
   const recapture = (s?: StudioState) => {
     const all = s?.video.shots ?? [];
     startAuto(all.filter((x) => needsComp(x) && x.layout && !x.compFile).map((x) => x.id), all, false);
@@ -641,9 +638,6 @@ export function ShortStudio({
       if (!redo) list = list.filter((x) => !gaps.some((g) => g.x.id === x.id));
       else for (const g of gaps) await saveShortLayoutAction(v.id, g.x.id, null);
     }
-    for (const h of hands) await setShotOperatorAction(v.id, h.x.id, opNoHand(h.x.operator));
-    // 拿回最新分镜：不然页面里旧的拍摄者设置再被保存一次，会把刚存好的构图清掉
-    if (hands.length) merge(await studioStateAction(v.id));
     if (!list.length) {
       if (forAutopilot) setAutoRes({ ok: false, text: "还有 3D 构图没摆好，先处理后再开始整条制作。" });
       return;
@@ -1359,17 +1353,17 @@ export function ShortStudio({
 <div className="contents">
                         <select
                           className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm text-neutral-100"
-                          value={s.layout.move?.kind ?? "static"}
+                          value={s.hook?.selfie ? "static" : s.layout.move?.kind ?? "static"}
                           disabled={busy}
                           onChange={(e) => act(() => setShotMoveAction(v.id, s.id, e.target.value, s.layout?.move?.amount || 0.5), "运镜已保存")}
                         >
-                          {MOVES.filter((m) => !s.hook?.selfie || m.id === "static" || m.id === "handheld").map((m) => (
+                          {MOVES.filter((m) => !s.hook?.selfie || m.id === "static").map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.label}
                             </option>
                           ))}
                         </select>
-                        {s.layout.move && s.layout.move.kind !== "static" ? (
+                        {!s.hook?.selfie && s.layout.move && s.layout.move.kind !== "static" ? (
                           <select
                             className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm text-neutral-100"
                             value={s.layout.move.amount > 0.66 ? "0.85" : s.layout.move.amount > 0.33 ? "0.5" : "0.25"}
@@ -1461,7 +1455,7 @@ export function ShortStudio({
                   <div className="text-xs text-neutral-400 md:col-span-2">
                     {s.hook?.selfie ? (
                       <p className="text-amber-200">
-                        拍摄者：{cast.find((m) => m.id === (s.layout?.figures?.find((f) => f.id === "self")?.memberId ?? s.hook?.who))?.name ?? "出镜的人"}自己拿手机自拍入镜，对着镜头说台词（强制开声音）
+                        出镜：{cast.find((m) => m.id === (s.layout?.figures?.find((f) => f.id === "self")?.memberId ?? s.hook?.who))?.name ?? "出镜的人"}对着架好的手机说台词，手和胳膊不入镜（强制开声音）
                       </p>
                     ) : (
                       <>
@@ -1771,6 +1765,7 @@ export function ShortStudio({
                       {(() => {
                         const fc = s.frameCheck?.jobId === s.frameJobId ? s.frameCheck : undefined;
                         const bad = !!fc && !fc.pass && !fc.failed;
+                        const handIssues = fc?.issues.filter(isFilmerHandIssue) ?? [];
                         const brandIssues = fc?.issues.filter((x) => x.startsWith("别家商标：")) ?? [];
                         // 没做自动检查（没填 Gemini Key / 检查出错）：要用户自己对照产品照看过再通过
                         const unchecked = !fc || !!fc.failed;
@@ -1782,9 +1777,9 @@ export function ShortStudio({
                         };
                         return (
                           <>
-                            {bad && !fc?.product?.length && !brandIssues.length ? null : gate(bad ? "frame_ok_force" : "frame_ok", bad ? (brandIssues.length ? "管理员：确认商标误报，再放行" : fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "首帧通过", s.stage === "frame_ready")}
+                            {handIssues.length || (bad && !fc?.product?.length && !brandIssues.length) ? null : gate(bad ? "frame_ok_force" : "frame_ok", bad ? (brandIssues.length ? "管理员：确认商标误报，再放行" : fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "首帧通过", s.stage === "frame_ready")}
                             {fc && (s.stage === "frame_ready" || s.stage === "frame_ok") ? (
-                              fc.pass || (s.stage === "frame_ok" && !fc.failed) ? (
+                              !handIssues.length && (fc.pass || (s.stage === "frame_ok" && !fc.failed)) ? (
                                 <>
                                   <span className="self-center text-xs text-emerald-300">{fc.pass ? "看图检查通过：图和提示词、3D 对得上" : "首帧已通过：检查报的问题看过了，不影响视频"}</span>
                                   <button type="button" className="rounded border border-white/20 px-2 py-0.5 text-[11px] text-white/70 hover:bg-white/10 disabled:opacity-40" disabled={busy || runBusy || rechecking === s.id} onClick={recheck}>
@@ -1847,7 +1842,12 @@ export function ShortStudio({
                                       ) : null}
                                     </div>
                                   ) : null}
-                                  {!fc.failed && !fc.product?.length && !brandIssues.length && s.stage === "frame_ready" ? (() => {
+                                  {handIssues.length ? (
+                                    <button type="button" className={primary} disabled={busy || runBusy || dirty || !saved} onClick={() => open("frame", handIssues.join("；").slice(0, 300))}>
+                                      一键解决：重出首帧（先看价格）
+                                    </button>
+                                  ) : null}
+                                  {!handIssues.length && !fc.failed && !fc.product?.length && !brandIssues.length && s.stage === "frame_ready" ? (() => {
                                     const plan = frameFixPlan(fc);
                                     return (
                                       <div className="mt-1 space-y-1">
@@ -1980,7 +1980,7 @@ export function ShortStudio({
                         };
                         return (
                           <>
-                            {gate(bad || still ? "accept_force" : "accept", still ? "问题还在，仍然采用" : bad ? "我看过了，仍然采用" : vc && !vc.failed ? "采用" : "没自动检查：我逐秒看过了，采用", s.stage === "video_ready", unchecked && "先在下面「返工问题」里对照新旧两版，标「已解决」或「仍存在」，才能采用")}
+                            {!vc?.issues.some(isFilmerHandIssue) && gate(bad || still ? "accept_force" : "accept", still ? "问题还在，仍然采用" : bad ? "我看过了，仍然采用" : vc && !vc.failed ? "采用" : "没自动检查：我逐秒看过了，采用", s.stage === "video_ready", unchecked && "先在下面「返工问题」里对照新旧两版，标「已解决」或「仍存在」，才能采用")}
                             {!vc && s.stage === "video_ready" ? (
                               <button type="button" className={btn} disabled={busy || runBusy || rechecking === s.id} title="只看视频，不重新出视频" onClick={recheckVideo}>
                                 {rechecking === s.id ? "正在检查…" : "自动检查视频（约 $0.01–$0.05）"}
@@ -2009,8 +2009,8 @@ export function ShortStudio({
                                   {vc.issues.map((x, i) => (
                                     <p key={i}>· {x}</p>
                                   ))}
-                                  {vc.issues.some(isOversizedFilmerHand) ? (
-                                    <button type="button" className={primary} disabled={busy || runBusy || dirty || !saved} onClick={() => open("video", vc.issues.filter(isOversizedFilmerHand).join("；").slice(0, 300))}>
+                                  {vc.issues.some(isFilmerHandIssue) ? (
+                                    <button type="button" className={primary} disabled={busy || runBusy || dirty || !saved} onClick={() => open("video", vc.issues.filter(isFilmerHandIssue).join("；").slice(0, 300))}>
                                       一键解决：重出视频（先看价格）
                                     </button>
                                   ) : null}
@@ -2827,9 +2827,9 @@ export function ShortStudio({
                 {autoFrame ? "摆好 3D 再点" : "去做这一镜 →"}
               </button>
             ) : null}
-            {gaps.length || hands.length || noAngle.length ? (
+            {gaps.length || noAngle.length ? (
               <p className="basis-full text-xs text-amber-200">
-                平台查到：{[...gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`), ...hands.map((h) => `#${h.i + 1} ${h.why}`), ...noAngle.map((h) => `#${h.i + 1} 同角度产品图没存上`)].join("；")}。点「开始做：自动做完整条」会先尝试自动改好。
+                平台查到：{[...gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`), ...noAngle.map((h) => `#${h.i + 1} 同角度产品图没存上`)].join("；")}。点「开始做：自动做完整条」会先尝试自动改好。
               </p>
             ) : null}
             {autoRes ? (

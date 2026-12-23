@@ -40,7 +40,7 @@ export function castConflicts(v: ShortVideo, s: ShortShot): string[] {
   if (s.hook?.selfie) {
     const me = figs.find((f) => f.id === "self");
     if (!me) out.push("勾了自拍，3D 里没有自拍的人：在 Hook 面板里取消再勾一次自拍，3D 会自动摆好");
-    if (/未入镜|不入镜|not visible|off-camera|unseen/i.test(`${s.description}\n${s.framePrompt}`)) out.push("这是自拍，拿手机的人在画面里，文字却写了「未入镜」");
+    if (/(?:讲解者|讲解的人|出镜的人|presenter)\s*(?:未入镜|不入镜|is (?:not visible|off-camera|unseen))/i.test(`${s.description}\n${s.framePrompt}`)) out.push("这是对镜讲解，讲解的人要露脸，但手和胳膊不入镜");
     if (me && l.camPos && l.lookAt) {
       const fx = l.lookAt[0] - l.camPos[0];
       const fy = l.lookAt[1] - l.camPos[1];

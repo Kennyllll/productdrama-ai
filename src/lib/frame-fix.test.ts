@@ -17,7 +17,7 @@ test("一键解决：姿势、产品错误要重出（TC003 #5）", () => {
   assert.equal(p.ignore.length, 1);
 });
 
-test("拍摄者的手超过上限，要重出首帧而不是把它当成视频动作", () => {
-  const issue = "拍摄者的手：手太大（约占画面宽度 25%，上限 15%），没有挥手";
-  assert.deepEqual(frameFixPlan({ issues: [issue] }), { ignore: [], redo: [issue] });
+test("拍摄者的手或胳膊入镜要重出首帧，哪怕只露出一小截，旧检查也能重出", () => {
+  const issues = ["拍摄者的手：画面边缘露出一小截胳膊", "拍摄者的手：手太大（约占画面宽度 25%，上限 15%），没有挥手"];
+  assert.deepEqual(frameFixPlan({ issues }), { ignore: [], redo: issues });
 });
