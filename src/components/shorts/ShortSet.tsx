@@ -228,6 +228,7 @@ export function ShortSet({
   const stageKey = st ? `${code}:${st.scene.id}:${st.scene.v}:${JSON.stringify([st.layout.figures ?? null, st.layout.bike ?? null, st.layout.bikeYaw ?? 0, st.layout.bikeLift ?? 0, st.layout.bikePitch ?? 0, st.layout.bikeRoll ?? 0])}` : code;
   const cur = shotsView.find((s) => s.code === code);
   const lockedMsg = st?.locked ?? cur?.locked;
+  const canTrial = Boolean(lockedMsg && cur?.cameraExport && !cur.needsCapture && !backgroundCapture);
   const canSave = !lockedMsg && (dirty || !!saveError || Boolean(cur && (!cur.edited || cur.needsCapture)));
   const goShot = async (c: string) => {
     if (c === code) return;
@@ -265,6 +266,11 @@ export function ShortSet({
           ))}
         </div>
         <span className="ml-auto text-xs text-neutral-400">{lockedMsg || saveError ? "" : leaving ? "正在保存 3D 构图…" : dirty ? "有改动未保存" : canSave ? "这一镜的构图还没保存" : "已保存"}</span>
+        {canTrial ? (
+          <button type="button" onClick={() => setCamSel(true)} className="rounded-lg border border-amber-400/50 px-3 py-1.5 text-sm text-amber-200">
+            打开试拍运镜时间轴
+          </button>
+        ) : null}
         <button type="button" disabled={!canSave || leaving} onClick={saveAll} className="rounded-lg bg-amber-400 px-5 py-1.5 text-sm font-medium text-black disabled:opacity-40">
           保存
         </button>
@@ -272,7 +278,7 @@ export function ShortSet({
       {saveError ? <p role="alert" className="rounded-lg bg-rose-400/10 px-3 py-2 text-sm text-rose-200">保存 3D 失败：{saveError}</p> : null}
       {lockedMsg && st?.accepted ? (
         <p className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-          这一镜的视频已采用，这里只能看。要改：回镜头点「退回返工」，写一句哪里不对。
+          {canTrial ? "这一镜的视频已采用。可以试拍运镜和导出灰模，正式布景和视频不变。" : "这一镜的视频已采用，这里只能看。要改：回镜头点「退回返工」，写一句哪里不对。"}
           <Link href={`/projects/${projectId}/shorts/${videoId}?shot=${code}`} className="rounded border border-amber-400/50 px-2 py-0.5 text-amber-100 hover:bg-amber-400/10">
             回镜头
           </Link>

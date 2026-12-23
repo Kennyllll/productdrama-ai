@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 
 import path from "node:path";
 import sharp from "sharp";
 import { assembleCameraFrames, cameraExportRevision, currentCameraExport } from "@/lib/camera-greybox";
-import { cameraFrameCount, cameraFrameSize, MAX_CAMERA_BATCH, MAX_CAMERA_UPLOAD } from "@/lib/camera-path";
+import { cameraFrameCount, cameraFrameSize, cleanCameraPath, MAX_CAMERA_BATCH, MAX_CAMERA_UPLOAD, type CameraPath } from "@/lib/camera-path";
 import { fileResponse } from "@/lib/file-response";
 import { getShortVideo, saveShortVideo, videoDir } from "@/lib/shorts-repo";
 
@@ -13,6 +13,7 @@ const inProgress = new Set<string>();
 const error = (message: string, status: number) => Response.json({ error: message }, { status });
 const batchPattern = /^\.camera-[a-f0-9-]{36}-[a-f0-9]{64}$/;
 const filePattern = /^camera-[a-f0-9-]+-(?:video\.mp4|start\.png|end\.png)$/;
+type BatchProgress = { next: number; bytes: number; cameraPath: CameraPath };
 
 async function lookup(req: Request, { params }: Context) {
   const { jobId } = await params;
@@ -66,8 +67,17 @@ export async function POST(req: Request, context: Context) {
     const frames = data?.getAll("frame");
     const { width, height } = cameraFrameSize(layout.aspect);
     if (!frames?.length || offset + frames.length > count) return error("灰模帧数不对，请重试", 400);
-    let previous = { next: 0, bytes: 0 };
+    let previous: BatchProgress;
     if (offset === 0) {
+      const rawPath = data?.get("cameraPath");
+      let cameraPath: CameraPath | undefined;
+      try {
+        if (typeof rawPath === "string") cameraPath = cleanCameraPath(JSON.parse(rawPath));
+      } catch {
+        return error("无效的灰模运镜路径", 400);
+      }
+      if (!cameraPath) return error("无效的灰模运镜路径", 400);
+      previous = { next: 0, bytes: 0, cameraPath };
       await mkdir(directory, { recursive: true });
       await Promise.allSettled((await readdir(directory)).filter((name) => batchPattern.test(name)).map(async (name) => {
         const old = path.join(directory, name);
@@ -78,7 +88,7 @@ export async function POST(req: Request, context: Context) {
       const stored = await readFile(manifest, "utf8").catch(() => null);
       if (!stored) return error("灰模上传批次未开始，请重试", 409);
       previous = JSON.parse(stored);
-      if (previous.next !== offset) return error("灰模上传顺序不正确，请重试", 409);
+      if (previous.next !== offset || !previous.cameraPath) return error("灰模上传批次不匹配，请重新导出", 409);
     }
     ownsBatch = true;
     for (const [i, file] of frames.entries()) {
@@ -92,7 +102,7 @@ export async function POST(req: Request, context: Context) {
     }
     const next = offset + frames.length;
     if (next < count) {
-      await writeFile(manifest, JSON.stringify({ next, bytes: previous.bytes }));
+      await writeFile(manifest, JSON.stringify({ ...previous, next }));
       keepBatch = true;
       return Response.json({ next });
     }
@@ -103,7 +113,7 @@ export async function POST(req: Request, context: Context) {
     const latest = await lookup(req, context);
     if (!latest || cameraExportRevision(latest.v, latest.s) !== revision) return error("导出期间镜头已更新，请刷新后重试", 409);
     const old = latest.s.cameraGreybox;
-    latest.s.cameraGreybox = { revision, ...names };
+    latest.s.cameraGreybox = { revision, ...names, cameraPath: previous.cameraPath };
     saveShortVideo(latest.v);
     committed = true;
     if (old) await Promise.allSettled([old.video, old.start, old.end].filter((filename) => filePattern.test(filename)).map((filename) => rm(path.join(directory, filename), { force: true })));

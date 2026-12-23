@@ -41,6 +41,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
     return {
       needsCapture: !s.compFile,
       locked: s.stage !== "draft" ? "构图已确认：要改机位先在工作台点“退回构图”" : undefined,
+      accepted: s.stage === "accepted",
       code: s.id,
       seconds: s.useSeconds,
       selfie: s.hook?.selfie,

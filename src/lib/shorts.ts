@@ -1,5 +1,6 @@
 // 产品短视频：模板、数据结构、花钱关卡（纯函数，客户端和服务端共用）。
 import type { SetLayout } from "@/lib/production-repo";
+import type { CameraPath } from "@/lib/camera-path";
 import type { ShotScene } from "@/lib/shorts-scenes";
 import type { ShotBasis } from "@/lib/shorts-sync";
 import type { CanvasState } from "@/lib/shorts-canvas";
@@ -178,7 +179,7 @@ export interface ShortShot {
   layout: SetLayout | null;
   /** 按机位截下来的 3D 构图图（视频目录里的文件名），确认构图前必须有 */
   compFile: string | null;
-  cameraGreybox?: { revision: string; video: string; start: string; end: string };
+  cameraGreybox?: { revision: string; video: string; start: string; end: string; cameraPath?: CameraPath };
   frameJobId: string | null;
   videoJobId: string | null;
   checkNote: string;

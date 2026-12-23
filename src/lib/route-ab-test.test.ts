@@ -6,8 +6,29 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import ffmpeg from "ffmpeg-static";
-import { assertBudget, compare, prepareRef, videoActual, videoQuote } from "../../scripts/route-ab-test";
+import { assertBudget, compare, comparisonCameraExport, prepareRef, videoActual, videoQuote } from "../../scripts/route-ab-test";
 import { arkComparisonBody } from "./ark";
+import { cameraExportRevision } from "./camera-greybox";
+import { cameraPreset } from "./camera-path";
+import type { SetLayout } from "./production-repo";
+import { emptyShortData, type ShortShot, type ShortVideo } from "./shorts";
+
+test("A/B motion uses the locked shot's exported trial path, not its saved static path", () => {
+  const v: ShortVideo = { ...emptyShortData(), id: "video", projectId: "project", title: "test", updatedAt: "" };
+  const layout: SetLayout = { camPos: [0, -3, 1.3], lookAt: [0, 0, 1.1], lens: 26, aspect: 9 / 16, source: "test", move: { kind: "static", amount: 0 } };
+  layout.cameraPath = cameraPreset(layout);
+  const shot = { id: "shot", stage: "accepted", layout, useSeconds: 4, compFile: "comp.png" } as ShortShot;
+  const files = { revision: cameraExportRevision(v, shot), video: "grey.mp4", start: "first.png", end: "last.png" };
+  const cameraPath = { ...cameraPreset(layout, { kind: "push", amount: 1 }), feel: 0.7 };
+  const trial = { ...shot, cameraGreybox: { ...files, cameraPath } };
+  const exported = comparisonCameraExport(v, trial);
+  assert.deepEqual(exported.cameraPath, cameraPath);
+  assert.match(exported.motion, /push in moderately/);
+  assert.match(exported.motion, /noticeable walking handheld/);
+  assert.equal(shot.layout?.cameraPath?.keys.length, 1);
+  assert.throws(() => comparisonCameraExport(v, { ...shot, cameraGreybox: files }), /缺少带运镜路径的当前灰模/);
+  assert.throws(() => comparisonCameraExport(v, { ...trial, useSeconds: 5 }), /缺少带运镜路径的当前灰模/);
+});
 
 test("route comparison inputs use exclusive Seedance modes", () => {
   const common = { prompt: "move", first: "first.jpg", ratio: "9:16" } as const;

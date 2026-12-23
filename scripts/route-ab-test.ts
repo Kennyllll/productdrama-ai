@@ -13,7 +13,6 @@ import ffmpegPath from "ffmpeg-static";
 import sharp from "sharp";
 import { arkGetTask, arkSubmitComparison, arkUsd, CNY_PER_USD } from "@/lib/ark";
 import { currentCameraExport } from "@/lib/camera-greybox";
-import { cameraPreset } from "@/lib/camera-path";
 import { uploadToFal } from "@/lib/fal";
 import { falGetImage, falSubmitImage } from "@/lib/fal-image";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
@@ -68,6 +67,14 @@ function setting(db: Database.Database, provider: string): Setting {
   return r ? JSON.parse(r.value) as Setting : {};
 }
 
+export function comparisonCameraExport(v: ShortVideo, shot: ShortShot) {
+  const refs = currentCameraExport(v, shot);
+  if (!refs?.cameraPath || !shot.layout) {
+    throw new Error(`镜头 ${shot.id} 缺少带运镜路径的当前灰模：打开运镜时间轴 → 导出灰模（MP4 + 首尾帧）。`);
+  }
+  return { ...refs, motion: moveText({ ...shot.layout, cameraPath: refs.cameraPath }) };
+}
+
 function load(projectId: string, videoId: string, shotIds: string[], run: boolean) {
   const db = new Database(path.join(DATA_DIR, "productdrama.db"), { readonly: true, fileMustExist: true });
   try {
@@ -83,8 +90,7 @@ function load(projectId: string, videoId: string, shotIds: string[], run: boolea
       if (!shot?.layout) throw new Error(`镜头 ${id} 不存在或还没有 3D 布景。`);
       const active = job.get(shot.frameJobId, projectId, videoId, id) as JobRow | undefined;
       if (!active?.output_file) throw new Error(`镜头 ${id} 没有已完成的首帧。`);
-      const refs = currentCameraExport(v, shot);
-      if (!refs) throw new Error(`镜头 ${id} 缺少当前灰模：分镜 → 打开 3D 运镜时间轴 → 导出灰模（MP4 + 首尾帧）。`);
+      const refs = comparisonCameraExport(v, shot);
       const model = frameModelOf(shot);
       const source = active.model === model.model ? active : original.get(projectId, videoId, id, model.model) as JobRow | undefined;
       const oldPrompt = source ? (JSON.parse(source.params) as { prompt?: string }).prompt : undefined;
@@ -92,10 +98,9 @@ function load(projectId: string, videoId: string, shotIds: string[], run: boolea
       if (!storedPrompt?.trim()) throw new Error(`镜头 ${id} 没有可复用的首帧提示词。`);
       const endInstruction = "Generate the final frame, NOT the opening frame. Image 1 is the approved opening photo: match its subject, product geometry, logo, room, wardrobe and lighting. Image 2 is the authoritative final composition: match its camera angle, framing and pose. Its grey blocks are guides only; render a natural phone photograph, not a grey-box. Disregard earlier instructions about the opening camera position.";
       const framePrompt = `${endInstruction}\n${storedPrompt.split("\n").filter((line) => !/^Image \d/.test(line)).join("\n")}`.slice(0, model.id === "sunburst" ? 5000 : undefined);
-      const layout = { ...shot.layout, cameraPath: shot.layout.cameraPath ?? cameraPreset(shot.layout, shot.layout.move, !!shot.hook?.selfie) };
       const videoPrompt = [
         dropCameraMoves(shot.motionPrompt || shot.description || ""),
-        moveText(layout),
+        refs.motion,
         shotHasPeople(shot) ? "No new people enter. Preserve the same people and wardrobe." : "No people appear. The product stays stationary.",
         "Keep the exact product shape, parts, color and logo, room and lighting. Natural handheld phone footage at real-time speed. No text or overlays.",
       ].filter(Boolean).join("\n");
