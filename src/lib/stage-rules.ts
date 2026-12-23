@@ -1,6 +1,6 @@
 // 3D 摆位的防呆规则（纯函数，客户端 3D 编辑器和测试共用）：谁骑车、谁拿车、车不立着时下车、新人偶放哪、场地物件叫什么、文字里 3D 摆不出来的动作。
 import { clearOfProduct } from "@/lib/auto-cast";
-import { isCarry, presetPose, rideOf, type FigureKind, type FigureSpec, type P3, type PoseTargets, type ProductRig } from "@/lib/figures";
+import { isCarry, presetPose, rideOf, rigLocal, type FigureKind, type FigureSpec, type P3, type PoseTargets, type ProductRig } from "@/lib/figures";
 import { findItemType, type SceneItem } from "@/lib/shorts-scenes";
 import type { CastOption } from "@/lib/families";
 
@@ -212,6 +212,44 @@ export const holdsGrip = (f: FigureSpec, d: StagePose, rig: ProductRig) =>
 /** 平衡车（没有脚踏）立着、没人骑、没人拿、也没人扶：真实里会倒 */
 export const needsHolder = (d: StagePose, rig: ProductRig) =>
   !!d.bike && rig.footY === undefined && isUpright(d) && !ridersOf(d).length && !carrierOf(d) && !d.figures.some((f) => holdsGrip(f, d, rig));
+
+function productPoint(d: StagePose, [x, y, z]: P3): P3 {
+  const pitch = -rad(d.bikePitch || 0);
+  const roll = rad(d.bikeRoll || 0);
+  const yaw = rad((d.bikeYaw || 0) - 90);
+  const xp = x * Math.cos(pitch) - y * Math.sin(pitch);
+  const yp = x * Math.sin(pitch) + y * Math.cos(pitch);
+  const yr = yp * Math.cos(roll) - z * Math.sin(roll);
+  const zr = yp * Math.sin(roll) + z * Math.cos(roll);
+  return [
+    (d.bike?.[0] ?? 0) + xp * Math.cos(yaw) + zr * Math.sin(yaw),
+    yr + (d.bikeLift || 0),
+    -(d.bike?.[1] ?? 0) - xp * Math.sin(yaw) + zr * Math.cos(yaw),
+  ];
+}
+
+export function unsupportedBalanceBike(d: StagePose, rig: ProductRig, items: SceneItem[]): string {
+  if (!d.bike || carrierOf(d) || (isUpright(d) && ridersOf(d).length)) return "";
+  if (d.figures.some((f) => holdsGrip(f, d, rig) || touchesSeat(f, d, rig))) return "";
+  if (liftOf(d) <= 0.03) {
+    if (Math.abs(d.bikeRoll) >= 65 && Math.abs(d.bikePitch) <= 30) return "";
+    if (Math.abs(d.bikeRoll) >= 5 && Math.abs(d.bikeRoll) <= 40) {
+      const grip = productPoint(d, rigLocal(rig, d.bikeRoll > 0 ? "gripL" : "gripR"));
+      const [x, y, z] = grip;
+      if (items.some((i) => {
+        if (i.h < 0.15 || y < i.z || y > i.z + i.h || ["floor", "path", "lawn"].includes(i.type)) return false;
+        const a = -rad(i.yaw);
+        const dx = x - i.x;
+        const dy = -z - i.y;
+        const u = Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) - i.w / 2;
+        const v = Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) - i.d / 2;
+        const edge = Math.max(u, v);
+        return edge >= -0.04 && edge <= 0.05;
+      })) return "";
+    }
+  }
+  return "平衡车没有支撑：打开 3D，让人骑上或扶住车，或者让车靠着实际碰到的墙或家具，再保存构图。";
+}
 
 /** 让一个人扶住车：站在车把一侧、蹲低，一只手握近侧握把、一只手扶车把中间 */
 export function holdUpright(d: StagePose, rig: ProductRig, members: Pick<CastOption, "id" | "name">[] = []): { doc: StagePose; note: string } {

@@ -4,11 +4,37 @@ import assert from "node:assert/strict";
 import { estimateRig, KB002_RIG, type FigureSpec } from "@/lib/figures";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { handContacts } from "@/lib/shorts-blocking";
+import { unsupportedBalanceBike, gripHandlebar, touchSeat } from "@/lib/stage-rules";
 import { attachCarried, carryBlock, carryHand, castTextIssues, freeSpot, isStructure, isUpright, itemAt, holdsGrip, itemLabel, needsHolder, needsPusher, normalizeStage, relSpot, rideBlock, roomBox, stageRuleIssues, stageTextNotes, viewScore, wallBetween, type StagePose } from "@/lib/stage-rules";
 
 const fig = (o: Partial<FigureSpec> = {}): FigureSpec => ({ id: "f1", kind: "child", pose: "stand", onProduct: false, dx: 1, dy: 0, yaw: 0, ...o });
 const doc = (figures: FigureSpec[], o: Partial<StagePose> = {}): StagePose => ({ figures, bike: [0, 0], bikeYaw: 0, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, ...o });
 const item = (o: Partial<SceneItem>): SceneItem => ({ id: "i", type: "box", x: 0, y: 0, z: 0, yaw: 0, w: 1, d: 1, h: 1, rgb: [0.5, 0.5, 0.5], ...o });
+
+test("平衡车生成前拒绝无支撑、悬空和只写了扶车的构图", () => {
+  const rig = KB002_RIG;
+  assert.match(unsupportedBalanceBike(doc([]), rig, []), /没有支撑/);
+  assert.match(unsupportedBalanceBike(doc([fig({ action: "扶住车把" })]), rig, []), /没有支撑/);
+  assert.match(unsupportedBalanceBike(doc([], { bikeLift: 0.4 }), rig, []), /没有支撑/);
+  const tipped = doc([], { bikeRoll: 18 });
+  const wall = item({ type: "wall", x: -0.3, w: 0.1 });
+  assert.match(unsupportedBalanceBike(tipped, rig, [item({ ...wall, x: 2 })]), /没有支撑/);
+  assert.equal(unsupportedBalanceBike(tipped, rig, [wall]), "");
+});
+
+test("平衡车可骑、握车把、扶车座、手提或放倒", () => {
+  const rig = KB002_RIG;
+  const holder = fig();
+  const standing = doc([holder]);
+  for (const supported of [
+    doc([fig({ onProduct: true, pose: "ride" })]),
+    doc([gripHandlebar(standing, holder, rig, false)]),
+    doc([touchSeat(standing, holder, rig)]),
+    doc([fig({ pose: "carry" })], { bikeLift: 0.4 }),
+    doc([], { bikeRoll: 90 }),
+    doc([], { bike: undefined }),
+  ]) assert.equal(unsupportedBalanceBike(supported, rig, []), "");
+});
 
 test("车上已有人：别人的「骑」点不了，并说出是谁", () => {
   const d = doc([fig({ id: "a", onProduct: true, pose: "ride" }), fig({ id: "b" })]);

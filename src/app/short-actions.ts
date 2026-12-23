@@ -66,7 +66,7 @@ import { MUSIC_MODEL, musicPrompt, musicSeconds, musicUsd } from "@/lib/short-mu
 import { composeMusic, speak } from "@/lib/elevenlabs";
 import { ctaKeyword, maxWords, VOICE_MODEL, voiceLabel, VOICES, voiceSlots, voiceUsd } from "@/lib/short-voice";
 import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, rideDirText, T_BAR_RE, handlebarSource, handlebarRefText, camKind } from "@/lib/shorts-set";
-import { findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
+import { activeItems, findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
 import { cleanCanvas, orderFromChain, seqChains } from "@/lib/shorts-canvas";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -74,7 +74,7 @@ import type { Scene } from "@/lib/shorts-scenes";
 import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision } from "@/lib/model-repo";
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
-import { needsHolder } from "@/lib/stage-rules";
+import { unsupportedBalanceBike } from "@/lib/stage-rules";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
 import { cleanCarDraft, cleanShotNotes, dropGlare, dropSlow, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
@@ -1105,6 +1105,19 @@ export async function issueScopeAction(videoId: string, shotId: string, issueId:
 
 export type StageAction = "confirm_comp" | "reopen_comp" | "frame_ok" | "frame_ok_force" | "frame_reject" | "frame_restore" | "accept" | "accept_force" | "rework";
 
+function balanceBikeBlock(v: ShortVideo, s: ShortShot): string {
+  if (s.endCard || s.hook?.scene === "car") return "";
+  const product = getProduct(v.projectId);
+  if (rideKindOf(product?.rideKind, product?.category) !== "balance") return "";
+  const l = s.layout;
+  if (!l) return "先在 3D 里摆好平衡车并保存构图。";
+  const place = shotScene(v, s);
+  return unsupportedBalanceBike({
+    figures: figuresOf(l), bike: l.bike, bikeYaw: l.bikeYaw ?? 0,
+    bikeLift: l.bikeLift ?? 0, bikePitch: l.bikePitch ?? 0, bikeRoll: l.bikeRoll ?? 0, bikeGround: l.bikeGround ?? 0,
+  }, rigOf(v), place ? activeItems(place.ver.items, place.sh.theme) : []);
+}
+
 /** 关口动作：只有这里能改变镜头的关口状态 */
 export async function shotStageAction(videoId: string, shotId: string, action: StageAction, note = "", issueScope: "shot" | "video" = "shot"): Promise<Result<StudioState>> {
   try {
@@ -1125,23 +1138,8 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
         need(!opMissing(s.operator), "拍摄者：勾了“空着的手入镜”，要先选动作");
         need(!!s.hook?.selfie || !filmerId(v, s, castOf(v.families, s.family ?? 1)?.members) || !(s.layout?.figures ?? []).some((f) => f.memberId === filmerId(v, s, castOf(v.families, s.family ?? 1)?.members)), "拿手机的人不能同时出现在画面里：换一个人拍，或者把这个人偶换成别人");
         need(s.hook?.scene === "car" || (!!s.layout && !!s.compFile && fs.existsSync(path.join(videoDir(v.projectId, v.id), s.compFile))), "先在 3D 布景里摆好机位，并保存 3D 构图");
-        const physicsBlock =
-          s.hook?.scene !== "car" &&
-          !/^\s*(无产品|没有产品|不出现产品)/.test(s.productNote ?? "") &&
-          !!s.layout?.bike &&
-          needsHolder(
-            {
-              figures: s.layout.figures ?? [],
-              bike: s.layout.bike,
-              bikeYaw: s.layout.bikeYaw ?? 0,
-              bikeLift: s.layout.bikeLift ?? 0,
-              bikePitch: s.layout.bikePitch ?? 0,
-              bikeRoll: s.layout.bikeRoll ?? 0,
-              bikeGround: s.layout.bikeGround ?? 0,
-            },
-            rigOf(v),
-          );
-        need(!physicsBlock, "车立着没人扶会倒：打开 3D 会自动让一个人扶住车把，保存后再确认构图");
+        const physicsBlock = balanceBikeBlock(v, s);
+        need(!physicsBlock, physicsBlock);
         s.stage = "comp_ok";
         break;
       }
@@ -2129,6 +2127,10 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const v = load(videoId);
   const s = v.shots.find((x) => x.id === shotId);
   if (!s) throw new Error("镜头不存在");
+  if (kind !== "scene") {
+    const physicsBlock = balanceBikeBlock(v, s);
+    if (physicsBlock) throw new Error(physicsBlock);
+  }
   if (kind === "video" && s.hook?.selfie && !s.hook.line?.trim()) throw new Error("自拍台词必填：在「生成视频」旁边填");
   const checks = {
     storyCheckUsd: kind !== "scene" && brainKey() && storyStale(v) ? STORY_CHECK_USD : 0,
