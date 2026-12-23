@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import ffmpeg from "ffmpeg-static";
-import { assertBudget, compare, comparisonCameraExport, errorMessage, outstandingBudget, poll, prepareRef, recordedStep, runArgs, runStep, videoActual, videoQuote } from "../../scripts/route-ab-test";
+import { assertBudget, compare, comparisonCameraExport, errorMessage, outstandingBudget, poll, prepareRef, recordedStep, referenceVideoUrl, routeReservations, runArgs, runStep, videoActual, videoQuote } from "../../scripts/route-ab-test";
 import { ArkError, arkComparisonBody } from "./ark";
 import { cameraExportRevision } from "./camera-greybox";
 import { cameraPreset } from "./camera-path";
@@ -94,13 +94,22 @@ test("resume reuses a legacy journal, skips downloaded outputs and bills an exis
     await writeFile(path.join(dir, "run.json"), JSON.stringify({
       projectId: "project", videoId: "video", shotIds: [shotId, "shot2", "shot3"], trackedUsd: 0.04,
       events: [{ ...end, status: "submitting", reservedUsd: 0.04 }, { ...end, requestId: "image", usd: 0.04 },
-        { ...a, status: "submitting", reservedUsd: 0.39 }, { ...a, requestId: "task" }],
+        { ...a, status: "submitting", reservedUsd: 0.39 }, { ...a, requestId: "task" },
+        { ...b, status: "submitting", reservedUsd: 0.41 }],
     }));
     assert.equal((await runArgs(["--resume", dir])).run, false);
-    const { run, output, journal } = await runArgs(["--resume", dir, "--yes"]);
+    const { run, output, journal, referenceUrls } = await runArgs(["--resume", dir, "--yes",
+      "--reference-url", `${shotId}=https://tos.example.test/one.mp4`]);
     assert.ok(run && journal);
     assert.equal(output, dir);
     assert.deepEqual(journal.shotIds, [shotId, "shot2", "shot3"]);
+    assert.equal(referenceUrls.get(shotId)?.host, "tos.example.test");
+    const selected = await runArgs(["--resume", dir, "--routes", "A", "--yes"]);
+    assert.deepEqual(selected.routes, ["A"]);
+    assert.equal(selected.retryUnconfirmed, false);
+    const aOnly = routeReservations(shotId, selected.routes, 0.04);
+    assert.equal(outstandingBudget(journal.events, aOnly), 0.39);
+    assert.deepEqual(routeReservations(shotId, ["B"], 0.04).map(({ key }) => key), [b]);
     const reservations = [{ key: end, usd: 0.04 }, { key: a, usd: 0.40 }, { key: b, usd: 0.41 }];
     assert.equal(outstandingBudget(journal.events, reservations), 0.39 + 0.41);
     const spent = videoActual("A", 38_830);
@@ -122,6 +131,7 @@ test("resume reuses a legacy journal, skips downloaded outputs and bills an exis
     assert.deepEqual(steps, ["poll task", "record", "download"]);
     assert.equal(journal.trackedUsd, 0.04 + spent);
     assert.equal(outstandingBudget(journal.events, reservations), 0.41);
+    assert.equal(outstandingBudget(journal.events, aOnly), 0);
     await runStep({ ...callbacks, key: a, state: recordedStep(journal.events, a), outputReady: false });
     assert.deepEqual(steps.slice(3), ["poll task", "download"]);
     assert.equal(journal.trackedUsd, 0.04 + spent);
@@ -130,6 +140,68 @@ test("resume reuses a legacy journal, skips downloaded outputs and bills an exis
       checkBudget: () => assertBudget(journal.trackedUsd, 2.25) }), /Budget stop/);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("route selection defaults to A,B and rejects unsupported or ambiguous values", async () => {
+  const ids = ["project", "video", "one", "two", "three"];
+  assert.deepEqual((await runArgs(ids)).routes, ["A", "B"]);
+  assert.deepEqual((await runArgs([...ids, "--routes", "B"])).routes, ["B"]);
+  assert.deepEqual((await runArgs([...ids, "--routes", "A,B"])).routes, ["A", "B"]);
+  assert.equal((await runArgs([...ids, "--retry-unconfirmed"])).retryUnconfirmed, true);
+  for (const invalid of [["--routes"], ["--routes", "C"], ["--routes", "B,A"], ["--routes", "A", "--routes", "B"]]) {
+    await assert.rejects(runArgs([...ids, ...invalid]), /--routes requires/);
+  }
+});
+
+test("per-shot HTTPS references bypass upload and log only the host", async () => {
+  const args = ["project", "video", "one", "two", "three", "--routes", "B"];
+  const one = "https://tos.example.test/private/one.mp4?signature=value%3D";
+  const two = "https://tos.example.test/private/two.mp4";
+  const { referenceUrls } = await runArgs([...args, "--reference-url", `one=${one}`, "--reference-url", `two=${two}`]);
+  const logs: string[] = [];
+  const noUpload = () => assert.fail("A configured reference must not use fal");
+  assert.equal(await referenceVideoUrl(referenceUrls.get("one"), noUpload, (s) => logs.push(s)), one);
+  assert.equal(referenceUrls.get("two")?.href, two);
+  assert.equal(await referenceVideoUrl(referenceUrls.get("three"), async () => "fal-url", (s) => logs.push(s)), "fal-url");
+  assert.deepEqual(logs, ["Route B reference host: tos.example.test"]);
+  for (const invalid of ["one=http://tos.example.test/a.mp4", "one=https://user:password@tos.example.test/a.mp4", "one=https://", one]) {
+    await assert.rejects(runArgs([...args, "--reference-url", invalid]), /requires SHOT_ID=https/);
+  }
+  await assert.rejects(runArgs([...args, "--reference-url", `other=${one}`]), /must name a shot/);
+  await assert.rejects(runArgs([...args, "--reference-url", `one=${one}`, "--reference-url", `one=${two}`]), /Duplicate/);
+});
+
+test("submit 4xx is journaled redacted and retryable; a 5xx still needs explicit confirmation", async () => {
+  const key = { shotId: "shot", route: "B" } as const;
+  type Step = Parameters<typeof runStep<string>>[0];
+  for (const status of [400, 503]) {
+    const events: Parameters<Step["record"]>[0][] = [];
+    const polled: string[] = [];
+    const step = {
+      key, outputReady: false, reservedUsd: 0.41, checkBudget: () => {},
+      record: async (event: typeof events[number]) => { events.push(event); },
+      describe: (e: unknown) => errorMessage(e, ["private-key"]),
+      poll: async (id: string) => { polled.push(id); return id; },
+      cost: () => ({ usd: 0.4 }), save: async () => {},
+    };
+    const failure = new ArkError("resource inaccessible: https://example.test/?sig=private; key=private-key", status);
+    await assert.rejects(runStep({ ...step, state: {}, prepareSubmit: async () => async () => { throw failure; } }), (e) => e === failure);
+    assert.deepEqual(polled, []);
+    const state = recordedStep(events, key);
+    const retry = { ...step, state, prepareSubmit: async () => async () => "recovered" };
+    if (status === 400) {
+      assert.deepEqual(events.at(-1), { ...key, status: "rejected", error: "HTTP 400: resource inaccessible: [redacted URL] key=[redacted]" });
+      assert.equal(state.status, "rejected");
+      await runStep(retry);
+    } else {
+      assert.equal(events.length, 1);
+      assert.equal(state.status, "submitting");
+      await assert.rejects(runStep(retry), /--retry-unconfirmed/);
+      await runStep({ ...retry, retryUnconfirmed: true });
+    }
+    assert.deepEqual(polled, ["recovered"]);
+    assert.deepEqual(events.at(-1), { ...key, requestId: "recovered", usd: 0.4 });
   }
 });
 
