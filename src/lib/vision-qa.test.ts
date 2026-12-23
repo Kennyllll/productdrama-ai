@@ -44,8 +44,27 @@ test("首帧和视频质检认可分镜写明的表情和视线，不豁免遮�
     assert.match(prompt, /Fail for even a small part of the operator’s hand or arm/);
     assert.match(prompt, /"filmerHandVisible": boolean/);
   }
-  assert.match(shortFrameCheckPrompt(base), /only if neither the shot description nor the frame notes calls for it/);
+  const realism = { ...base, realismRef: Buffer.alloc(0) };
+  for (const description of ["Zoe 坐着微笑。", "Zoe 转头看向镜头。", "Zoe looks directly into the camera."]) {
+    const prompt = shortFrameCheckPrompt({ ...realism, description, framePrompt: "" });
+    assert.match(prompt, /Do not flag smiling or looking into the lens as posing/);
+    assert.doesNotMatch(prompt, /model-like posing or beaming/);
+    assert.match(prompt, /waxy, plastic or airbrushed skin/);
+  }
+  for (const description of ["Zoe 双手握住把手，拍摄者在镜头后提醒孩子：看这边。", "Zoe 不要微笑或看向镜头。", "Zoe does not smile or look at the camera."]) {
+    const prompt = shortFrameCheckPrompt({ ...realism, description, framePrompt: "" });
+    assert.match(prompt, /only if neither the shot description nor the frame notes calls for it/);
+    assert.match(prompt, /unscripted model-like posing or beaming/);
+  }
   assert.match(shortFrameCheckPrompt({ ...base, selfie: true }), /Looking into the lens is expected in a selfie/);
+});
+
+test("video QA checks the saved camera move rather than requiring a fixed camera", () => {
+  const base = { productName: "平衡车", productFacts: "", productAbsent: false };
+  assert.match(shortVideoCheckPrompt(base), /The person filming stands in one place/);
+  const prompt = shortVideoCheckPrompt({ ...base, cameraMove: "Camera: push closer." });
+  assert.match(prompt, /saved camera move is intentional: Camera: push closer/);
+  assert.doesNotMatch(prompt, /The person filming stands in one place/);
 });
 
 const bad = (part: string, note = "") => ({ part, visible: "clear", same: "no", note });

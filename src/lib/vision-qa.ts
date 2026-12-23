@@ -391,10 +391,15 @@ export function frameProductIssues(runs: unknown[], minVotes = Math.floor(runs.l
 }
 
 const SCRIPTED_ACTION_RULE = "Treat an explicitly scripted action, gaze or expression (for example, a child smiling at the camera) as intentional, not a continuity, posing or realism defect. This does not excuse impossible anatomy, unsupported products, or any filming hand or arm in frame.";
+const SCRIPTED_LOOK = /微笑|露出笑容|咧嘴笑|笑看|大笑|笑着|(?:看向|看着|望向|直视|面向|看一眼|看|望着)(?:手机)?镜头|\b(?:smil\w*|grin\w*|beaming|laugh\w*)\b|\b(?:looks?|looking|gazes?|gazing|faces?|facing|glances?|glancing)\s+(?:(?:right |straight |directly )?(?:at|into|toward(?:s)?)\s+)?(?:the\s+)?(?:camera|lens)\b/i;
+const scriptedLook = (text: string) =>
+  SCRIPTED_LOOK.test(text.replace(/(?:不要|别|不许|不可|不得|不能|没有|不再|不)[^，。；,.;\n]*|\b(?:no|not|never|without|avoid)\b[^,.;!?\n]*/gi, ""));
+
 type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; closeUp?: boolean; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
 
 export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): string {
   const name = o.productName || "product";
+  const intentionalLook = o.selfie || scriptedLook([o.description, o.framePrompt, o.facts3d].join("\n"));
   return o.car
     ? [
         "You check a generated first frame of a TikTok video against what it was supposed to show. Only report real, clearly visible problems; no style opinions.",
@@ -446,9 +451,9 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
     `6. Must not appear: the person filming. ${FILMER_HAND_CHECK} ${o.selfie ? PRESENTER_HAND_CHECK : ""}${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     o.closeUp ? "" : `8. Framing like a parent's phone video: empty ground or floor below the lowest visible wheel or foot takes at most ${MAX_GROUND_PCT}% of the frame height; the ${name} (with its rider, if any) is not tiny.`,
-    o.selfie ? "9. Looking into the lens is expected in a selfie." : "9. Report looking straight into the lens only if neither the shot description nor the frame notes calls for it.",
+    o.selfie ? "9. Looking into the lens is expected in a selfie." : intentionalLook ? "9. Do not flag smiling or looking into the lens as posing or unrealistic: the shot explicitly calls for a smile or directed gaze." : "9. Report looking straight into the lens only if neither the shot description nor the frame notes calls for it.",
     o.realismRef
-      ? '10. Realism: the LAST image is a real phone photo a parent took (different place, people and product; use it only for how real footage looks). The still must look just as much like an ordinary candid phone snapshot. Report, as issues starting with "真实感：", only clear signs it looks like an ad, catalog shot or AI render: sunbeams, glowing windows or golden rim light; a showroom-clean room; perfectly centered, symmetric framing; unscripted model-like posing or beaming; waxy, plastic or airbrushed skin; an over-sharp HDR look. Never report that its content differs from that reference.'
+      ? `10. Realism: the LAST image is a real phone photo a parent took (different place, people and product; use it only for how real footage looks). The still must look just as much like an ordinary candid phone snapshot. Report, as issues starting with "真实感：", only clear signs it looks like an ad, catalog shot or AI render: sunbeams, glowing windows or golden rim light; a showroom-clean room; perfectly centered, symmetric framing; ${intentionalLook ? "" : "unscripted model-like posing or beaming; "}waxy, plastic or airbrushed skin; an over-sharp HDR look. Never report that its content differs from that reference.`
       : "",
     o.productRefs?.length
       ? 'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandVisible": boolean, "parts": [{"part": string, "expect": string, "seen": string, "visible": "clear" | "partly" | "hidden", "same": "yes" | "no" | "unsure", "note": string}]}. Each issue is ONE short sentence in Simplified Chinese naming who or what and the problem (e.g. "小孩的脚没有踩在脚踏上", "产品下面空地太多，约占画面 40%"); product part differences go only in "parts", whose "note" is one short Simplified Chinese sentence saying what differs (empty if same is "yes").'
@@ -478,7 +483,7 @@ export async function reviewShortFrame(o: ShortFrameReview): Promise<VisionRevie
   return { pass: (perPart || data.pass === true) && issues.length === 0, issues, product };
 }
 
-type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; directAddress?: boolean; physics?: string; shotText?: string; setDressing?: string };
+type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; directAddress?: boolean; physics?: string; shotText?: string; setDressing?: string; cameraMove?: string };
 
 export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "productRef">): string {
   const name = o.productName || "product";
@@ -499,7 +504,7 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
         "4. No glowing spots, flashes, garbled text or watermarks. Logo text: if the logo on the product is large enough to read in the first frame, it must read the same letters in every later frame; report it if the letters change or turn into gibberish (e.g. KRIDDO becoming PNDDS). If it is too small to read, do not judge it.",
         "5. If the product moves, it only moves forward: front wheel first, in the direction its front end points. Judge it against the ground and background (when the camera follows it, the background slides the opposite way). Report it if it rolls backward (rear wheels leading) or slides sideways.",
         "6. The product stays in view: report it if a hand, arm or person covers most of the product for 1 second or longer (for example the filming person's hand moving in front of it), or if the product leaves the frame.",
-        "7. The person filming stands in one place: report it if the camera clearly moves closer or zooms in (the product or the people become clearly bigger, about 1.3 times or more, and the room around them leaves the frame) or moves far away.",
+        o.cameraMove ? `7. The saved camera move is intentional: ${o.cameraMove} Report only clear movement that contradicts it.` : "7. The person filming stands in one place: report it if the camera clearly moves closer or zooms in (the product or the people become clearly bigger, about 1.3 times or more, and the room around them leaves the frame) or moves far away.",
         `8. The product obeys its physics (${o.physics || "no kickstand, cannot stand by itself"}): in every frame it is ridden, held by a hand that visibly grips it, pushed, leaning on a support it visibly touches, or lying on the ground. Report the time if it stands upright with nobody touching it.`,
       ]
   ).concat(
