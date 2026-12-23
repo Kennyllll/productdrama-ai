@@ -78,14 +78,16 @@ const STATUS_MESSAGES: Record<number, string> = {
   500: "fal 服务器错误",
 };
 
-async function fal(url: string, opts: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<unknown> {
-  const key = getFalKey();
+type FalOptions = { key?: string; expiresIn?: number };
+
+async function fal(url: string, opts: FalOptions & { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<unknown> {
+  const key = opts.key ?? getFalKey();
   if (!key) throw new FalError("尚未配置 fal Key，请到左边「设置」填写");
   let res: Response;
   try {
     res = await fetch(url, {
       method: opts.method ?? "GET",
-      headers: { Authorization: `Key ${key}`, ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      headers: { Authorization: `Key ${key}`, ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}), ...(opts.expiresIn ? { "X-Fal-Object-Lifecycle-Preference": JSON.stringify({ expiration_duration_seconds: opts.expiresIn }) } : {}) },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000),
     });
@@ -113,23 +115,23 @@ export interface QueueRef {
   response_url: string;
 }
 
-export async function submit(endpoint: string, input: Record<string, unknown>): Promise<QueueRef> {
-  const r = (await fal(`https://queue.fal.run/${endpoint}`, { method: "POST", body: input, timeoutMs: 120_000 })) as Partial<QueueRef> | null;
+export async function submit(endpoint: string, input: Record<string, unknown>, options?: FalOptions): Promise<QueueRef> {
+  const r = (await fal(`https://queue.fal.run/${endpoint}`, { ...options, method: "POST", body: input, timeoutMs: 120_000 })) as Partial<QueueRef> | null;
   if (!r?.request_id || !r.status_url || !r.response_url) throw new FalError("fal 没有返回任务编号");
   return r as QueueRef;
 }
 
-export async function queueStatus(statusUrl: string): Promise<"IN_QUEUE" | "IN_PROGRESS" | "COMPLETED"> {
-  const r = (await fal(statusUrl)) as { status?: string } | null;
+export async function queueStatus(statusUrl: string, key?: string): Promise<"IN_QUEUE" | "IN_PROGRESS" | "COMPLETED"> {
+  const r = (await fal(statusUrl, { key })) as { status?: string } | null;
   const s = r?.status;
   return s === "COMPLETED" || s === "IN_PROGRESS" ? s : "IN_QUEUE";
 }
 
-export const queueResult = (responseUrl: string) => fal(responseUrl, { timeoutMs: 120_000 });
+export const queueResult = (responseUrl: string, key?: string) => fal(responseUrl, { timeoutMs: 120_000, key });
 
 /** 把本机文件传到 fal 存储（免费），返回给模型用的地址；和官方 @fal-ai/client 单次上传同一个接口 */
-export async function uploadToFal(bytes: Buffer, contentType: string, fileName: string): Promise<string> {
-  const r = (await fal("https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3", { method: "POST", body: { content_type: contentType, file_name: fileName } })) as {
+export async function uploadToFal(bytes: Buffer, contentType: string, fileName: string, options?: FalOptions): Promise<string> {
+  const r = (await fal("https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3", { ...options, method: "POST", body: { content_type: contentType, file_name: fileName } })) as {
     upload_url?: string;
     file_url?: string;
   } | null;
