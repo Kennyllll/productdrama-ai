@@ -382,6 +382,40 @@ export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|嘴角|撅嘴
 
 /** 按分镜文字自动摆一个起始机位（之后用户在 3D 布景里拖） */
 const rd = (x: number) => Math.round(x * 100) / 100;
+export const MAX_GROUND_PCT = 15;
+export const PRODUCT_FRAMING_RULE = `For a full-product shot, fill the frame with the product and people without cropping the product; keep empty ground below the lowest visible wheel or foot to at most ${MAX_GROUND_PCT}% of frame height.`;
+
+export function lowerProductFrame(l: SetLayout, len = 0.8, height = 0.6): SetLayout {
+  if (!l.bike) return l;
+  const [x, y] = l.bike;
+  const a = (l.bikeYaw ?? 0) * Math.PI / 180;
+  const bottom = l.bikeGround ?? 0;
+  const wheels: V3[] = [-0.4, 0, 0.4].map((t) => [x - Math.sin(a) * len * t, y + Math.cos(a) * len * t, bottom]);
+  const floor = (c: SetLayout) => Math.min(...wheels.map((p) => project(c, p)?.[1] ?? -1));
+  const target = -(1 - 2 * (MAX_GROUND_PCT - 1) / 100);
+  if (floor(l) <= target) return l;
+  const visible = (c: SetLayout, p: V3, limit: number) => {
+    const q = project(c, p);
+    return q !== null && Math.abs(q[0]) <= limit && Math.abs(q[1]) <= limit;
+  };
+  const faces: V3[] = (l.figures ?? []).map((f) => {
+    const h = f.h ?? (f.kind === "adult" ? 1.7 : 1);
+    const z = f.onProduct ? 0.75 * h + bottom : h * (f.pose === "sit" ? 0.55 : f.pose === "crouch" ? 0.6 : 0.92);
+    return f.onProduct ? [x, y, z] : [x + f.dx, y + f.dy, z];
+  });
+  const bounds = productPts({ bike: l.bike, bikeYaw: l.bikeYaw ?? 0, len, h: height + bottom, items: [], people: [] });
+  const protectedPoints = [...bounds, ...faces].filter((p) => visible(l, p, 0.98));
+  const n = Math.hypot(l.lookAt[0] - l.camPos[0], l.lookAt[1] - l.camPos[1]);
+  let best = l;
+  for (let i = 1; i <= 60; i++) {
+    const next = { ...l, lookAt: [l.lookAt[0], l.lookAt[1], l.lookAt[2] + n * i / 100] as V3 };
+    if (!wheels.every((p) => visible(next, p, 0.96)) || !protectedPoints.every((p) => visible(next, p, 0.99))) break;
+    best = next;
+    if (floor(best) <= target) break;
+  }
+  return best;
+}
+
 /** 正文镜头按真实手机广告构图对准主体：摄影机方向不变，拉到产品和旁边的人占画面一半左右、车轮着地点在画面约 85% 高度；机位不高于 1.4 米（家长站着，手机在胸口） */
 export function frameShot(l: SetLayout, minH = 0): Pick<SetLayout, "camPos" | "lookAt"> {
   const [bx, by] = l.bike ?? [0, 0];
@@ -410,7 +444,8 @@ export function frameShot(l: SetLayout, minH = 0): Pick<SetLayout, "camPos" | "l
   while (d < 4 && tall.some((f) => Math.hypot(ux * d - f.dx, uy * d - f.dy) < 1.7)) d += 0.05;
   const off = Math.atan((0.85 - 0.5) * 2 * tan);
   const z = Math.min(camH, Math.max(0.2, camH - d * Math.tan(Math.atan(camH / d) - off)));
-  return { camPos: [rd(bx + ux * d), rd(by + uy * d), rd(camH)], lookAt: [bx, by, rd(z)] };
+  const framed = lowerProductFrame({ ...l, camPos: [rd(bx + ux * d), rd(by + uy * d), rd(camH)], lookAt: [bx, by, rd(z)] });
+  return { camPos: framed.camPos, lookAt: framed.lookAt };
 }
 
 /** 按分镜摆好人以后（还没保存过的镜头）：家长站着拍时，车和人都进画面，车离镜头至少 1.4 米、站着的大人至少 2 米；

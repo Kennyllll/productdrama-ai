@@ -4,7 +4,7 @@ import type { SetLayout } from "@/lib/production-repo";
 import type { ProductRig } from "@/lib/figures";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { normalizeStage } from "@/lib/stage-rules";
-import { FACE_RE, faceFix, fitPeople, productView, sideCam } from "@/lib/shorts-set";
+import { FACE_RE, faceFix, fitPeople, lowerProductFrame, productView, sideCam } from "@/lib/shorts-set";
 import { camProblems, fitHeads, fitProduct, moveProps, type CamScene } from "@/lib/brain-camera";
 
 export interface AutoStageOpts {
@@ -79,6 +79,7 @@ export function autoStage(l0: SetLayout, o: AutoStageOpts): AutoStage {
   }
   // 机位定了以后再过一遍人（推车的人按机位站到不挡镜头的一侧），和 3D 页打开时算的一样
   l = norm(l);
+  if (!o.noProduct && !o.close) l = lowerProductFrame(l, o.len, o.rig.gripY);
   const m = moveProps(cam(), scene(o.items));
   if (m) notes.push(m.note);
   return { layout: l, moves: m?.moves ?? [], notes };

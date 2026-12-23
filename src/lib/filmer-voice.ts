@@ -12,7 +12,7 @@ const factual = /^\s*拍摄者的手[：:]|手太大|宽度超过|占画面宽�
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export function rewriteFilmerVoice(text: string, name?: string, note = false): string {
-  const named = name && new RegExp(`(?<![a-z])${escape(name)}(?![a-z])`, "i");
+  const named = name ? new RegExp(`(?<![a-z])${escape(name)}(?![a-z])`, "i") : undefined;
   return text.split(/([。！？；;，,!?]|\.(?!\d)|\n)/).map((part, i) => {
     if (i % 2 || !gesture.test(part) || excluded.test(part) || voice.test(part)) return part;
     if (!role.test(part) && !named?.test(part) && !anonymous.test(part)) return part;

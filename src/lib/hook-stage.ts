@@ -187,7 +187,7 @@ function camDist(st: HookStage, k: number): number {
 }
 /** 让产品着地点落在画面 groundY 高度：反算摄影机看向哪个高度 */
 function aimZ(st: HookStage, d: number, k: number): number {
-  const off = Math.atan(((st.groundY ?? 0.85) - 0.5) * 2 * vHalfTan(st.lens));
+  const off = Math.atan((Math.max(st.groundY ?? 0.85, 0.85) - 0.5) * 2 * vHalfTan(st.lens));
   const pitch = Math.atan(st.camH / d) - off;
   return r2(Math.max(0.2 * k, st.camH - d * Math.tan(pitch)));
 }

@@ -6,6 +6,7 @@ import type { KimiPart } from "@/lib/brain/kimi";
 import type { ClauseVerdict } from "@/lib/bible-photo-check";
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
 import { SHORT_PROP_CHECK } from "@/lib/short-props";
+import { MAX_GROUND_PCT } from "@/lib/shorts-set";
 
 /** 按顺序尝试：Google 下线旧模型时返回 404，繁忙时 503，换下一个 */
 export const VISION_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash"];
@@ -390,7 +391,7 @@ export function frameProductIssues(runs: unknown[], minVotes = Math.floor(runs.l
 }
 
 const SCRIPTED_ACTION_RULE = "Treat an explicitly scripted action, gaze or expression (for example, a child smiling at the camera) as intentional, not a continuity, posing or realism defect. This does not excuse impossible anatomy, unsupported products, or any filming hand or arm in frame.";
-type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
+type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; closeUp?: boolean; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
 
 export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): string {
   const name = o.productName || "product";
@@ -444,7 +445,7 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
     o.holiday === "none" ? "5. No holiday decorations, Christmas trees or holiday outfits. Gifts, gift bows or wrapping only where the shot text above asks for them (e.g. a red bow tied on the product for a gift is correct)." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
     `6. Must not appear: the person filming. ${FILMER_HAND_CHECK} ${o.selfie ? PRESENTER_HAND_CHECK : ""}${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
-    `8. Framing like a parent's phone video: empty ground or floor below the lowest wheel or foot takes at most about ${o.groundMax ?? 20}% of the frame height; the ${name} (with its rider, if any) is not tiny; an adult next to the product is not shown full-length standing while the ${name} is a small object at their feet.`,
+    o.closeUp ? "" : `8. Framing like a parent's phone video: empty ground or floor below the lowest visible wheel or foot takes at most ${MAX_GROUND_PCT}% of the frame height; the ${name} (with its rider, if any) is not tiny.`,
     o.selfie ? "9. Looking into the lens is expected in a selfie." : "9. Report looking straight into the lens only if neither the shot description nor the frame notes calls for it.",
     o.realismRef
       ? '10. Realism: the LAST image is a real phone photo a parent took (different place, people and product; use it only for how real footage looks). The still must look just as much like an ordinary candid phone snapshot. Report, as issues starting with "真实感：", only clear signs it looks like an ad, catalog shot or AI render: sunbeams, glowing windows or golden rim light; a showroom-clean room; perfectly centered, symmetric framing; unscripted model-like posing or beaming; waxy, plastic or airbrushed skin; an over-sharp HDR look. Never report that its content differs from that reference.'

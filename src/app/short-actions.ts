@@ -31,6 +31,7 @@ import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleTex
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
 import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
 import { SHORT_PROP_RULE } from "@/lib/short-props";
+import { PRODUCT_FRAMING_RULE } from "@/lib/shorts-set";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
 import { uploadToFal as uploadToFalHost } from "@/lib/fal";
 import { falGetImage, falSubmitImage, isFalModel } from "@/lib/fal-image";
@@ -1614,6 +1615,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         framePrompt: s0.framePrompt,
         description: s0.description,
         setDressing: shotSetDressing(v0, s0),
+        closeUp: /特写|近景|close/i.test(s0.camera),
         facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0), true)].join("\n") : "没有 3D 摆位",
         holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
         noBox: s0.hook ? s0.hook.entry !== "unbox" : !/\b(box|packag|unbox)/i.test(s0.framePrompt),
@@ -1891,6 +1893,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     const NOTES = "@@NOTES@@";
   const parts = [
     SHORT_PROP_RULE,
+    s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : "",
     s.hook?.selfie ? SELFIE_STYLE : me?.sc.outdoor ? (FRAME_STYLE[look] ?? FRAME_STYLE.ugc).replace("filmed it at home: natural indoor light", "filmed it outside the house: natural outdoor daylight") : (FRAME_STYLE[look] ?? FRAME_STYLE.ugc),
     ...refLines([
       ...plan.map((r) => r.text),
@@ -2061,7 +2064,7 @@ function soundPrompt(v: ShortVideo, s: ShortShot, filmer: string): string {
 }
 
 function videoPromptOf(v: ShortVideo, s: ShortShot): string {
-  return `${videoDirection(v, s)}\n${SHORT_PROP_RULE}\nApproved set dressing: ${shotSetDressing(v, s) || "none specified"}`;
+  return [videoDirection(v, s), SHORT_PROP_RULE, `Approved set dressing: ${shotSetDressing(v, s) || "none specified"}`, s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : ""].filter(Boolean).join("\n");
 }
 
 function videoDirection(v: ShortVideo, s: ShortShot): string {

@@ -9,7 +9,7 @@ import { getRig } from "@/lib/product-rig-repo";
 import { findLocalProject } from "@/lib/repo";
 import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
 import { videoTheme } from "@/lib/shorts";
-import { autoLayout, BACK_CAM } from "@/lib/shorts-set";
+import { autoLayout, BACK_CAM, lowerProductFrame } from "@/lib/shorts-set";
 import { autoStage, normLayout } from "@/lib/auto-stage";
 import { KB002_RIG } from "@/lib/figures";
 import { castLayout, fillActions, seatsOf } from "@/lib/auto-cast";
@@ -128,6 +128,11 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
         shots[i].edited = result.layout;
         shots[i].needsCapture = true;
       }
+    }
+    if (s.layout && !s.compFile && s.stage === "draft" && !carIds.has(s.id) && !stage[s.id].noProduct && !stage[s.id].closeUp) {
+      const framed = lowerProductFrame(stage[s.id].layout, stage[s.id].productLen, base ? getRig(base.id)?.gripY : undefined);
+      stage[s.id].layout = framed;
+      shots[i].edited = framed;
     }
     return { code: s.id, label: labelOf(s, i), scene: sh, family: s.family ?? 1, special: s.special ?? "", locked: shots[i].locked };
   });
