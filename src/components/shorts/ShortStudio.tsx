@@ -19,6 +19,7 @@ import { DisabledWhy } from "@/components/DisabledWhy";
 import { useLeaveGuard } from "@/lib/use-leave-guard";
 import { useUpdateDraft } from "@/lib/use-update-draft";
 import { useRunPoll } from "@/lib/use-run-poll";
+import { generationRuns } from "@/lib/run-poll";
 import { OperatorPicker } from "@/components/shorts/OperatorPicker";
 import { effectDef } from "@/lib/hook-effects";
 import { HookPanel } from "@/components/shorts/HookPanel";
@@ -452,7 +453,7 @@ export function ShortStudio({
   const inflight = st.jobs.filter(
     (j) => j.status === "submitting" || j.status === "submitted",
   );
-  const running = useMemo(() => st.running ?? {}, [st.running]);
+  const running = useMemo(() => generationRuns(st.running, st.jobs), [st.running, st.jobs]);
   const canvasRunning = useMemo(() => {
     const current: Record<string, { kind: "frame" | "video"; error?: string }> = {};
     for (const [id, run] of Object.entries(running)) {
@@ -493,8 +494,9 @@ export function ShortStudio({
   // 后台结果回来：只更新状态类字段，别冲掉其他镜头还没保存的文字
   const merge = (next: StudioState | null) => {
     if (!next) return;
-    for (const [id, r] of Object.entries(stRef.current.running ?? {})) {
-      if (r.error || next.running[id]) continue;
+    const nextGenerating = generationRuns(next.running, next.jobs);
+    for (const [id, r] of Object.entries(generationRuns(stRef.current.running, stRef.current.jobs))) {
+      if (r.error || nextGenerating[id]) continue;
       if (next.jobs.find((j) => j.id === r.jobId)?.status === "completed")
         setDone({ shotId: id, kind: r.kind });
     }
@@ -509,6 +511,8 @@ export function ShortStudio({
                   stage: n.stage,
                   frameJobId: n.frameJobId,
                   videoJobId: n.videoJobId,
+                  frameCheck: n.frameCheck,
+                  videoCheck: n.videoCheck,
                   issues: n.issues,
                 }
               : s;
@@ -791,7 +795,7 @@ export function ShortStudio({
     void finishAll(run);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const pollOn = Object.values(running).some((r) => !r.error) || v.autopilot?.status === "running";
+  const pollOn = Object.values(st.running).some((r) => !r.error) || v.autopilot?.status === "running";
   // 只在有任务时轮询；每次只取几百字节的「变了没」，变了才取完整状态（见 useRunPoll）
   const typical = useRunPoll(v.id, pollOn, () => void studioStateAction(v.id).then(merge));
   useEffect(() => {

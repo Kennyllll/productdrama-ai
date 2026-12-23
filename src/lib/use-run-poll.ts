@@ -35,7 +35,7 @@ export function useRunPoll(videoId: string, on: boolean, onChange: () => void): 
       if (p) {
         setTypical(p.typical);
         const k = pulseKey(p);
-        if (last !== null && k !== last) cb.current();
+        if (k !== last) cb.current();
         last = k;
       }
       schedule();

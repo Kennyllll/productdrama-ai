@@ -1,8 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateRun, fmtRemaining, median, pollDelay, pulseKey, type RunPulse } from "./run-poll";
+import { estimateRun, fmtRemaining, generationRuns, median, pollDelay, pulseKey, type RunPulse } from "./run-poll";
 
 const pulse = (over: Partial<RunPulse> = {}): RunPulse => ({ running: {}, videoAt: "a", jobsAt: "b|1", typical: {}, ...over });
+
+test("素材可以播放就不再显示生成中，后台检查仍可轮询；旧素材不掩盖新任务", () => {
+  const active = { kind: "video", step: "gen", startedAt: 10, jobId: "new" } as const;
+  const older = { id: "old", status: "completed", hasOutput: true } as const;
+  assert.deepEqual(generationRuns({ shot: active }, [older]), { shot: active });
+  const pendingCheck = { shot: active };
+  assert.deepEqual(generationRuns(pendingCheck, [older, { ...older, id: "new" }]), {});
+  assert.equal(pendingCheck.shot, active);
+  assert.deepEqual(generationRuns(pendingCheck, [{ ...older, id: "new", hasOutput: false }]), pendingCheck);
+});
 
 test("pulseKey：什么都没变 → 一样；任务换步骤 / 有新任务 / 视频保存 → 不一样", () => {
   const r = { s1: { kind: "frame" as const, startedAt: 1, step: "prep" as const } };

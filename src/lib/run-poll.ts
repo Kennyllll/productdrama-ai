@@ -1,5 +1,5 @@
 // 生成任务轮询和进度估算（纯函数，前后端共用）
-import type { JobKind } from "@/lib/shorts";
+import type { GenJob, JobKind } from "@/lib/shorts";
 
 export interface RunLite {
   kind: JobKind;
@@ -7,6 +7,11 @@ export interface RunLite {
   step: "prep" | "gen";
   jobId?: string;
   error?: string;
+}
+
+export function generationRuns<T extends RunLite>(running: Record<string, T>, jobs: Pick<GenJob, "id" | "status" | "hasOutput">[]): Record<string, T> {
+  const playable = new Set(jobs.filter((j) => j.status === "completed" && j.hasOutput).map((j) => j.id));
+  return Object.fromEntries(Object.entries(running).filter(([, r]) => !r.jobId || !playable.has(r.jobId)));
 }
 
 /** 轻量轮询结果：只有运行中的任务 + 两个「变了没」的时间戳 */
