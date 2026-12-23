@@ -14,6 +14,7 @@ import { itemAt, itemLabel, roomBox, wallBetween } from "@/lib/stage-rules";
 import { buildFigure, buildFreeHand, buildScene } from "@/components/shorts/scene-mesh";
 import { estimateRig, figuresOf, KB002_RIG, rideOf, type FigureSpec, type ProductRig } from "@/lib/figures";
 import { freeHand, OP_HANDS, OP_POSES, operatorOrigin, parseOp } from "@/lib/shorts-operator";
+import { short3dSave } from "@/lib/short-3d-save";
 
 export interface SetShot {
   code: string;
@@ -69,12 +70,14 @@ export function Set3D({
   onSave,
   onCapture,
   onCaptureProduct,
+  onCaptureFinished,
   placeholderProduct,
   onShotChange,
   rig,
   moveExtra,
   operators,
   autoCapture,
+  captureOnly = false,
   live,
   captureSignal = 0,
   onDirty,
@@ -102,6 +105,7 @@ export function Set3D({
   onCapture?: (code: string, png: string) => Promise<{ error?: string }>;
   /** 只拍产品、白底、从本镜机位方向看的同角度参考图（代替 Blender 渲染） */
   onCaptureProduct?: (code: string, png: string) => Promise<{ error?: string }>;
+  onCaptureFinished?: (code: string, error?: string) => void;
   /** 照片模型形状不准：截 3D 构图时把车换成同尺寸的灰块，免得 AI 照着灰模画错零件 */
   placeholderProduct?: boolean;
   onShotChange?: (code: string) => void;
@@ -113,6 +117,7 @@ export function Set3D({
   operators?: Record<string, string>;
   /** 进来就自动保存机位 + 3D 构图（摆放界面保存后跳过来） */
   autoCapture?: boolean;
+  captureOnly?: boolean;
   /** 同页摆放编辑器里的人偶 / 产品位置：实时合进本镜机位画面（短视频） */
   live?: { figures: FigureSpec[]; bike?: [number, number]; bikeYaw: number; bikeLift?: number; bikePitch?: number; bikeRoll?: number; bikeGround?: number } | null;
   /** 数字变化 = 摆放刚保存过，自动保存机位 + 3D 构图 */
@@ -141,6 +146,8 @@ export function Set3D({
   const productShotRef = useRef<(() => string | null) | null>(null);
   const proxyRef = useRef<((on: boolean) => void) | null>(null);
   const [modelReady, setModelReady] = useState(!glbUrl);
+  const [modelError, setModelError] = useState("");
+  const [drawError, setDrawError] = useState("");
   const mapCanvas = useRef<HTMLCanvasElement>(null);
   const layoutRef = useRef(layout);
   const [rigSaved] = useState<ProductRig | null>(rig ?? null);
@@ -231,8 +238,10 @@ export function Set3D({
     const bikeStandIn = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 0.12), new THREE.MeshLambertMaterial({ color: "#f4f4f2" }));
     bikeStandIn.position.y = 0.25;
     bike.add(bikeStandIn);
+    let disposed = false;
     if (glbUrl) {
       new GLTFLoader().load(glbUrl, (g) => {
+        if (disposed) return;
         const obj = g.scene;
         const box = new THREE.Box3().setFromObject(obj);
         const c = box.getCenter(new THREE.Vector3());
@@ -250,6 +259,8 @@ export function Set3D({
         // KB002 等模型车头沿 x 轴：长 = x，宽 = z
         setAutoRig(estimateRig(s.x, s.z, s.y));
         setModelReady(true);
+      }, undefined, () => {
+        if (!disposed) setModelError("产品 3D 模型没加载出来，请刷新页面再试");
       });
     }
     const figGroup = new THREE.Group();
@@ -285,21 +296,21 @@ export function Set3D({
     mapCam.layers.enable(MARKER_LAYER);
     mapCam.up.set(0, 0, -1);
     let camR: THREE.WebGLRenderer | null = null;
-    let mapR: THREE.WebGLRenderer;
+    let mapR: THREE.WebGLRenderer | null = null;
     try {
       camR = new THREE.WebGLRenderer({ canvas: camEl, antialias: true, preserveDrawingBuffer: true });
-      mapR = new THREE.WebGLRenderer({ canvas: mapEl, antialias: true });
+      if (!captureOnly) mapR = new THREE.WebGLRenderer({ canvas: mapEl, antialias: true });
     } catch {
       camR?.dispose();
       // 浏览器这会儿开不出 3D（名额用完或显卡出错）：别整页崩掉，说清楚；一键摆好记下这镜接着做下一镜
       const why = "浏览器这会儿打不开 3D 画面，刷新页面再试";
-      queueMicrotask(() => setMsg(`⚠ ${why}`));
-      setTimeout(() => window.dispatchEvent(new CustomEvent("pd-auto-fail", { detail: why })));
+      disposed = true;
+      queueMicrotask(() => setDrawError(why));
       return;
     }
-    for (const r of [camR, mapR]) r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    for (const r of [camR, mapR]) r?.setPixelRatio(captureOnly ? 1 : Math.min(window.devicePixelRatio, 2));
     // 一键摆好会连着换好几镜：离开页面时马上还掉 WebGL，不然浏览器的 3D 名额用完，后面的镜头画不出来
-    const freeGl = () => [camR, mapR].forEach((r) => (r.dispose(), r.forceContextLoss()));
+    const freeGl = () => [camR, mapR].forEach((r) => (r?.dispose(), r?.forceContextLoss()));
     window.addEventListener("pagehide", freeGl);
 
     const fit = (r: THREE.WebGLRenderer, el: HTMLCanvasElement) => {
@@ -357,7 +368,7 @@ export function Set3D({
     };
 
     let raf = 0;
-    const frame = () => {
+    const draw = () => {
       let l = layoutRef.current;
       if (previewRef.current !== null) {
         const t = (performance.now() - previewRef.current) / 3000;
@@ -456,6 +467,8 @@ export function Set3D({
       targetMark.scale.setScalar(s);
       bikeMark.scale.setScalar(s);
 
+      camR.render(scene, shotCam);
+      if (!mapR || !mapEl.clientWidth) return;
       const mapAspect = fit(mapR, mapEl);
       mapCam.left = (-v.span / 2) * mapAspect;
       mapCam.right = (v.span / 2) * mapAspect;
@@ -465,15 +478,14 @@ export function Set3D({
       mapCam.lookAt(v.cx, 0, v.cz);
       mapCam.updateProjectionMatrix();
 
-      camR.render(scene, shotCam);
       mapR.render(scene, mapCam);
+    };
+    const frame = () => {
+      draw();
       raf = requestAnimationFrame(frame);
     };
-    raf = requestAnimationFrame(frame);
-    drawRef.current = () => {
-      cancelAnimationFrame(raf);
-      frame();
-    };
+    if (!captureOnly) raf = requestAnimationFrame(frame);
+    drawRef.current = draw;
 
     const ground3 = (e: PointerEvent | WheelEvent) => {
       const r = mapEl.getBoundingClientRect();
@@ -533,6 +545,7 @@ export function Set3D({
     mapEl.addEventListener("pointerdown", arm);
     mapEl.addEventListener("pointerleave", disarm);
     return () => {
+      disposed = true;
       cancelAnimationFrame(raf);
       mapEl.removeEventListener("pointerdown", down);
       mapEl.removeEventListener("pointermove", move);
@@ -543,12 +556,12 @@ export function Set3D({
       window.removeEventListener("pagehide", freeGl);
       // 只在离开页面时强制丢掉 3D：同一个画布重建时还要用这份 3D，丢了就只能截出全黑的图
       camR.dispose();
-      mapR.dispose();
+      mapR?.dispose();
       propsRef.current = null;
       productShotRef.current = null;
       drawRef.current = null;
     };
-  }, [glbUrl]);
+  }, [captureOnly, glbUrl]);
 
   useEffect(() => {
     const g = propsRef.current;
@@ -578,30 +591,43 @@ export function Set3D({
   const save = (data: SetLayout | null) =>
     start(async () => {
       if (data && dirty) data = { ...data, source: `手动调整（${new Date().toLocaleString("zh-CN", { hour12: false })}）` };
-      const r = onSave ? await onSave(code, data) : await saveSetLayoutAction(projectId, episode, code, data);
-      if (r.error) return setMsg(r.error);
-      // 短视频：保存机位时同时截下 3D 构图，少一步也不会忘
+      const writeLayout = () => onSave ? onSave(code, data) : saveSetLayoutAction(projectId, episode, code, data);
       if (data && onCapture) {
-        previewRef.current = null;
-        // 直接画一帧再截：一键摆好的小窗看不见时浏览器会停掉 requestAnimationFrame，等它会一直卡住
-        if (placeholderProduct) proxyRef.current?.(true);
-        drawRef.current?.();
-        const png = camCanvas.current?.toDataURL("image/png");
-        proxyRef.current?.(false);
-        const c = png ? await onCapture(code, png) : { error: "截图失败" };
-        // 同角度产品图：出首帧要用，拍不到就再等两帧重试；还不行就明说，不悄悄跳过
-        let pp = !c.error && onCaptureProduct ? productShotRef.current?.() : null;
-        for (let i = 0; !c.error && onCaptureProduct && !pp && i < 10; i++) {
-          await new Promise((res) => setTimeout(res, 300));
-          pp = productShotRef.current?.() ?? null;
+        let png: string;
+        const withAngle = onCaptureProduct && glbUrl && data.bike ? onCaptureProduct : undefined;
+        try {
+          if (drawError) throw new Error(drawError);
+          if (data.bike && modelError) throw new Error(modelError);
+          if (data.bike && !modelReady) throw new Error("产品 3D 模型还在加载，等画面出现后再点保存");
+          if (!drawRef.current || !camCanvas.current?.clientWidth) throw new Error("浏览器没有画出 3D，请刷新页面再试");
+          previewRef.current = null;
+          if (placeholderProduct) proxyRef.current?.(true);
+          try {
+            drawRef.current();
+            png = camCanvas.current.toDataURL("image/png");
+          } finally {
+            proxyRef.current?.(false);
+          }
+          if (png === "data:,") throw new Error("浏览器没有画出 3D，请刷新页面再试");
+        } catch (e) {
+          const why = e instanceof Error ? e.message : "浏览器没截到 3D 画面，请刷新页面再试";
+          setMsg(why);
+          onCaptureFinished?.(code, why);
+          return;
         }
-        const p: { error?: string } = !onCaptureProduct || c.error ? {} : pp ? await onCaptureProduct(code, pp) : { error: "同角度产品图没截到" };
-        if (p.error && onCaptureProduct) await onCaptureProduct(code, "");
-        setMsg(c.error ?? p.error ?? "机位和 3D 构图都已保存。点左上「← 回到镜头」确认构图，或点上面的下一镜接着摆");
-        setDirty(false);
-        router.refresh();
+        const product = withAngle ? productShotRef.current?.() : null;
+        const { error } = await short3dSave({
+          layout: writeLayout,
+          composition: () => onCapture(code, png),
+          angle: withAngle ? async () => product ? withAngle(code, product) : { error: "浏览器没截到产品图，请刷新页面再试" } : undefined,
+        });
+        setMsg(error ?? "机位和 3D 构图都已保存。点左上「← 回到镜头」确认构图，或点上面的下一镜接着摆");
+        if (!error) setDirty(false);
+        onCaptureFinished?.(code, error);
         return;
       }
+      const r = await writeLayout();
+      if (r.error) return setMsg(r.error);
       setMsg(data ? "已保存为你的修改（原始数据保留着）" : "已恢复成当时的数据");
       if (!data) setLayout(shot.original);
       setDirty(false);
@@ -618,7 +644,7 @@ export function Set3D({
   saveRef.current = save;
   const autoDone = useRef(false);
   useEffect(() => {
-    if (!autoCapture || autoDone.current || !onCapture || shot.locked || !modelReady) return;
+    if (!autoCapture || autoDone.current || !onCapture || shot.locked || (!modelReady && !modelError && !drawError && layout.bike)) return;
     autoDone.current = true;
     // 保存后页面会刷新、组件会重建：同一镜两分钟内只自动保存一次，防止循环
     const k = `autocap:${code}:${new URLSearchParams(window.location.search).get("run") ?? ""}`;
@@ -629,7 +655,7 @@ export function Set3D({
     window.dispatchEvent(new Event("pd-auto-saving"));
     // 等左边自动摆人 / 扶车 / 推近机位都合进来，再存当前画面
     setTimeout(() => saveRef.current(layoutRef.current), 2500);
-  }, [autoCapture, onCapture, shot.locked, modelReady, code, layout]);
+  }, [autoCapture, onCapture, shot.locked, modelReady, modelError, drawError, code, layout]);
 
   useEffect(() => {
     onDirty?.(dirty);

@@ -59,6 +59,7 @@ export function ShortSet({
   operators,
   filmers = {},
   autoCapture,
+  backgroundCapture,
   nextCode,
   modelId,
   stage,
@@ -80,6 +81,7 @@ export function ShortSet({
   /** 每镜谁拿手机：value = 镜头自己设的；h = 现在拿手机的人身高（厘米）；dflt = 视频设定里的人 */
   filmers?: Record<string, { value: string; video?: string; h?: number; dflt: string; options: { id: string; label: string }[] }>;
   autoCapture?: boolean;
+  backgroundCapture?: boolean;
   /** 自动保存完这一镜后接着自动保存哪一镜（开头切镜后的第二段） */
   nextCode?: string;
   title: string;
@@ -88,7 +90,6 @@ export function ShortSet({
   initialSel?: string;
   placeholderProduct?: boolean;
 }) {
-  const afterCapture = useRef<(() => void) | null>(null);
   const [code, setCode] = useState(shots.some((s) => s.code === initialCode) ? initialCode : shots[0]?.code ?? "");
   const [draft, setDraft] = useState<SceneItem[] | null>(null);
   const [sceneOpen, setSceneOpen] = useState(false);
@@ -101,8 +102,8 @@ export function ShortSet({
   const [camLive, setCamLive] = useState<Pick<SetLayout, "camPos" | "lookAt" | "lens"> | null>(null);
   const [brainCam, setBrainCam] = useState<(Pick<SetLayout, "camPos" | "lookAt" | "lens"> & { n: number }) | null>(null);
   const [cap, setCap] = useState(0);
-  // 一键摆好：顶部写进度；3D 加载慢（外网、电脑慢）时别中途跳走打断保存：开始保存前最多等 4 分钟，开始保存后再等 4 分钟
   const [autoTip, setAutoTip] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState("");
   useEffect(() => {
     const run = autoCapture ? readAutoRun(videoId) : null;
     if (!run) return;
@@ -112,20 +113,12 @@ export function ShortSet({
       clearTimeout(t);
       t = setTimeout(() => autoNext(videoId, run.cur, "保存超过 4 分钟没回来"), 240_000);
     };
-    const failed = (e: Event) => autoNext(videoId, run.cur, String((e as CustomEvent).detail ?? "3D 没打开"));
     window.addEventListener("pd-auto-saving", saving);
-    window.addEventListener("pd-auto-fail", failed);
     return () => {
       clearTimeout(t);
       window.removeEventListener("pd-auto-saving", saving);
-      window.removeEventListener("pd-auto-fail", failed);
     };
   }, [autoCapture, videoId]);
-  // 视频页在后台打开的 3D 页：存好或存失败都告诉视频页，让它接着做下一镜
-  const tellParent = (shot: string, error?: string) => {
-    if (!autoCapture || autoNext(videoId, shot, error)) return;
-    if (window.parent !== window) window.parent.postMessage({ type: "pd-3d-saved", shot, error }, window.location.origin);
-  };
   const [reopening, setReopening] = useState(false);
   const [reopenMsg, setReopenMsg] = useState("");
   const [stageSave, setStageSave] = useState(0);
@@ -136,17 +129,18 @@ export function ShortSet({
   useUpdateDraft(`camera:${videoId}:${code}`, camDirty ? camLive : null, (cam) => setBrainCam({ ...cam, n: Date.now() }));
   // 摆位已存、正在截构图：不再算“有改动未保存”，刷新也不拦
   const [leaving, setLeaving] = useState(false);
-  const dirty = (stageDirty || camDirty) && !leaving;
+  const hasEdits = stageDirty || camDirty;
+  const dirty = hasEdits && !leaving;
   const wasDirty = useRef<string | null>(null);
   useEffect(() => {
-    if (dirty) wasDirty.current = code;
+    if (hasEdits) wasDirty.current = code;
     else if (wasDirty.current) {
       localStorage.removeItem(brainDraftKey(videoId, wasDirty.current));
       wasDirty.current = null;
     }
-  }, [dirty, code, videoId]);
+  }, [hasEdits, code, videoId]);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || autoCapture) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
@@ -168,7 +162,7 @@ export function ShortSet({
       window.removeEventListener("beforeunload", warn);
       window.removeEventListener("click", click, true);
     };
-  }, [dirty]);
+  }, [dirty, autoCapture]);
   const onDraft = useCallback((items: SceneItem[] | null) => setDraft(items), []);
   const onDocChange = useCallback((d: { figures: FigureSpec[]; bike?: [number, number]; bikeYaw: number; bikeLift: number; bikePitch: number; bikeRoll: number; bikeGround: number; items: SceneItem[] }) => setLive(d), []);
   const st = stage[code];
@@ -232,14 +226,21 @@ export function ShortSet({
   const stageKey = st ? `${code}:${st.scene.id}:${st.scene.v}:${JSON.stringify([st.layout.figures ?? null, st.layout.bike ?? null, st.layout.bikeYaw ?? 0, st.layout.bikeLift ?? 0, st.layout.bikePitch ?? 0, st.layout.bikeRoll ?? 0])}` : code;
   const cur = shotsView.find((s) => s.code === code);
   const lockedMsg = st?.locked ?? cur?.locked;
-  const canSave = !lockedMsg && (dirty || Boolean(cur && (!cur.edited || cur.needsCapture)));
+  const canSave = !lockedMsg && (dirty || !!saveError || Boolean(cur && (!cur.edited || cur.needsCapture)));
   const goShot = async (c: string) => {
     if (c === code) return;
     if (dirty && !await askConfirm("这个镜头的修改还没保存，切换会丢掉。确定切换？")) return;
     setCode(c);
   };
   const nextTodo = shotsView.find((s) => s.code !== code && !s.locked && (!s.edited || s.needsCapture));
-  const saveAll = () => (stageDirty ? setStageSave((n) => n + 1) : (setLeaving(true), setCap((n) => n + 1)));
+  const saveAll = () => {
+    setSaveError("");
+    if (stageDirty) setStageSave((n) => n + 1);
+    else {
+      setLeaving(true);
+      setCap((n) => n + 1);
+    }
+  };
   return (
     <div className="space-y-3">
       <div className="sticky top-11 z-20 space-y-1 rounded-xl bg-neutral-950">
@@ -261,11 +262,12 @@ export function ShortSet({
             </button>
           ))}
         </div>
-        <span className="ml-auto text-xs text-neutral-400">{lockedMsg ? "" : leaving ? "已保存，正在更新构图…" : dirty ? "有改动未保存" : canSave ? "这一镜的构图还没保存" : "已保存"}</span>
+        <span className="ml-auto text-xs text-neutral-400">{lockedMsg || saveError ? "" : leaving ? "正在保存 3D 构图…" : dirty ? "有改动未保存" : canSave ? "这一镜的构图还没保存" : "已保存"}</span>
         <button type="button" disabled={!canSave || leaving} onClick={saveAll} className="rounded-lg bg-amber-400 px-5 py-1.5 text-sm font-medium text-black disabled:opacity-40">
           保存
         </button>
       </div>
+      {saveError ? <p role="alert" className="rounded-lg bg-rose-400/10 px-3 py-2 text-sm text-rose-200">保存 3D 失败：{saveError}</p> : null}
       {lockedMsg && st?.accepted ? (
         <p className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
           这一镜的视频已采用，这里只能看。要改：回镜头点「退回返工」，写一句哪里不对。
@@ -351,6 +353,7 @@ export function ShortSet({
             <StageEditor
               key={stageKey}
               compact
+              captureOnly={backgroundCapture}
               saveSignal={stageSave}
               videoId={videoId}
               shotCode={code}
@@ -375,6 +378,7 @@ export function ShortSet({
               backHref={`/projects/${projectId}/shorts/${videoId}/set?shot=${code}`}
               onDocChange={onDocChange}
               onSaved={() => (setLeaving(true), setCap((n) => n + 1))}
+              onSaveError={setSaveError}
               onDirty={setStageDirty}
               listSlot={listSlot}
               propsSlot={propsSlot}
@@ -384,7 +388,7 @@ export function ShortSet({
               onBrainCam={(c) => setBrainCam({ ...c, n: Date.now() })}
             />
           ) : null}
-          {code ? <ShotSyncBox videoId={videoId} shotId={code} label={b?.label ?? ""} figIds={(st?.layout.figures ?? []).map((f) => f.id)} layout={st?.layout} saved={Boolean(cur?.edited && !st?.auto)} live={live} cam={camLive} members={st?.members} rig={rig} filmerId={fv[code] === "none" ? undefined : fv[code] || filmers[code]?.video || undefined} locked={Boolean(lockedMsg)} theme={st?.scene.theme} /> : null}
+          {code && !backgroundCapture ? <ShotSyncBox videoId={videoId} shotId={code} label={b?.label ?? ""} figIds={(st?.layout.figures ?? []).map((f) => f.id)} layout={st?.layout} saved={Boolean(cur?.edited && !st?.auto)} live={live} cam={camLive} members={st?.members} rig={rig} filmerId={fv[code] === "none" ? undefined : fv[code] || filmers[code]?.video || undefined} locked={Boolean(lockedMsg)} theme={st?.scene.theme} /> : null}
           <Set3D
             controlsSlot={camSlot}
             compact
@@ -399,50 +403,30 @@ export function ShortSet({
             rig={rig}
             initialCode={code}
             codePrefix="#"
-            onShotChange={(c) => (setCode(c), setDraft(null), setLive(null), setCamLive(null), setBrainCam(null), setStageDirty(false), setLeaving(false), window.history.replaceState(window.history.state, "", `?shot=${c}`))}
-            onSave={async (c, layout) => {
-              const r = await saveShortLayoutAction(videoId, c, layout);
-              if (r.error) tellParent(c, r.error);
-              return r;
-            }}
-            onCapture={async (c, png) => {
-              const r = await saveShortCompAction(videoId, c, png);
-              if (r.error) {
-                tellParent(c, r.error);
-                setLeaving(false);
+            onShotChange={(c) => (setCode(c), setDraft(null), setLive(null), setCamLive(null), setBrainCam(null), setStageDirty(false), setLeaving(false), setSaveError(""), window.history.replaceState(window.history.state, "", `?shot=${c}`))}
+            onSave={(c, layout) => saveShortLayoutAction(videoId, c, layout)}
+            onCapture={(c, png) => saveShortCompAction(videoId, c, png)}
+            onCaptureProduct={(c, png) => saveShortAngleAction(videoId, c, png)}
+            onCaptureFinished={(c, error) => {
+              if (autoCapture) {
+                if (!error && nextCode && c === initialCode) {
+                  window.location.href = `?shot=${nextCode}&capture=1`;
+                  return;
+                }
+                if (autoNext(videoId, c, error)) return;
+                setAutoTip(null);
               }
-              // 构图存好后 3D 页还要再存同角度产品参考图：等它存完再跳走 / 通知视频页，不然出首帧时少一张参考图
-              if (!r.error && autoCapture) {
-                const go = () => {
-                  // 开头两段：先存好切镜后的第二段，再回到第一段（有人、有动作的那段）存好并停在那里
-                  if (nextCode && c === initialCode) window.location.href = `?shot=${nextCode}&capture=1`;
-                  // 视频页在后台打开的 3D 页：存完告诉视频页
-                  else tellParent(c);
-                };
-                afterCapture.current = go;
-                // 正常是存完同角度产品图再走；45 秒还没回来才兜底接着走（截图慢时别提前关掉 3D 页）
-                setTimeout(() => {
-                  if (afterCapture.current !== go) return;
-                  afterCapture.current = null;
-                  go();
-                }, 45000);
+              if (!error) {
+                window.location.reload();
+                return;
               }
-              return r;
-            }}
-            onCaptureProduct={async (c, png) => {
-              // png 为空 = 3D 页没截到产品图：一键摆好时记成这一镜的问题
-              const r = png ? await saveShortAngleAction(videoId, c, png) : { error: "同角度产品图没截到" };
-              if (r.error) tellParent(c, `同角度产品图没存上（${r.error}）`);
-              const go = afterCapture.current;
-              afterCapture.current = null;
-              go?.();
-              // 自己点保存的：构图和产品图都存好了，整页重开显示「已保存」
-              if (!autoCapture) window.location.reload();
-              return r;
+              setLeaving(false);
+              setSaveError(error);
             }}
             moveExtra={operatorBox}
             operators={ops}
             autoCapture={autoCapture && cap === 0}
+            captureOnly={backgroundCapture}
             live={liveLayout}
             captureSignal={cap}
             onDirty={setCamDirty}

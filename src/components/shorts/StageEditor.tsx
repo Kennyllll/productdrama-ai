@@ -99,8 +99,10 @@ export function StageEditor({
   backHref,
   onDocChange,
   onSaved,
+  onSaveError,
   onDirty,
   compact,
+  captureOnly = false,
   saveSignal = 0,
   members = [],
   brainReady = true,
@@ -157,10 +159,12 @@ export function StageEditor({
   onDocChange?: (d: { figures: FigureSpec[]; bike?: [number, number]; bikeYaw: number; bikeLift: number; bikePitch: number; bikeRoll: number; bikeGround: number; items: SceneItem[] }) => void;
   /** 有它就不跳页：保存后交给同页的机位编辑器更新 3D 构图 */
   onSaved?: () => void;
+  onSaveError?: (message: string) => void;
   /** 有没有没保存的改动（同页离开提醒用） */
   onDirty?: (dirty: boolean) => void;
   /** 合并 3D 页用：工具条在上、大画面，已锁定只能看 */
   compact?: boolean;
+  captureOnly?: boolean;
   /** 变一次 = 外面点了保存 */
   saveSignal?: number;
 }) {
@@ -233,6 +237,7 @@ export function StageEditor({
   const [noGl, setNoGl] = useState(false);
   const [glbLoad, setGlbLoad] = useState<number | "err" | null>(null);
   useEffect(() => {
+    if (captureOnly) return;
     const el = canvas.current;
     if (!el) return;
     let renderer: THREE.WebGLRenderer;
@@ -602,7 +607,7 @@ export function StageEditor({
     };
     // 场景只建一次；之后靠 sync() 按 doc 重建物件
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [captureOnly]);
 
   const commitRef = useRef(commit);
   commitRef.current = commit;
@@ -695,40 +700,45 @@ export function StageEditor({
   useEffect(() => {
     onDirty?.(anyChanged && !(compact && locked));
   }, [anyChanged, onDirty, compact, locked]);
+  const saveError = (message: string) => {
+    setMsg(`⚠ ${message}`);
+    onSaveError?.(message);
+  };
   const save = () =>
-    start(async () => {
-      setMsg("");
-      const notes: string[] = [];
-      if (layoutChanged) {
-        if (locked) return setMsg(`⚠ ${locked}`);
-        const r = await saveShortLayoutAction(videoId, shotCode, { ...layout, figures: doc.figures, figure: doc.figures.length > 0, bike: doc.bike, bikeYaw: doc.bikeYaw, bikeLift: doc.bikeLift, bikePitch: doc.bikePitch, bikeRoll: doc.bikeRoll, bikeGround: doc.bikeGround });
-        if (r.error) return setMsg(`⚠ ${r.error}`);
-        if (!itemsChanged && !rigChanged) {
-          setMsg("已保存，正在回场地地图自动更新 3D 构图…");
-          return onSaved ? onSaved() : router.push(`${backHref}&capture=1`);
-        }
-        notes.push("人偶和产品位置已存到本镜");
-      }
-      if (rigChanged && doc.rig && modelId) {
-        const r = await saveProductRigAction(modelId, doc.rig);
-        if (r.error) return setMsg(`⚠ ${r.error}`);
-        notes.push("产品接触点已保存（这个产品所有镜头共用）");
-      }
-      if (itemsChanged) {
-        const c = await sceneConflictsAction(scene.id, doc.items, scene.v);
-        if (c.error) return setMsg(`⚠ ${c.error}`);
-        if (c.result?.length && !await askConfirm(`这些已锁定镜头的画面里能看到被改动的物件（它们继续用旧版本，不受影响，但新旧画面会对不上）：\n${c.result.join("\n")}\n\n仍然存成新版本吗？`)) return setMsg(notes.join("；") || "家具改动没有保存");
-        const r = await saveSceneVersionAction(scene.id, doc.items, `摆放界面修改（基于 v${scene.v}）`, undefined, locked ? undefined : { videoId, shotId: shotCode });
-        if (r.error) return setMsg(`⚠ ${r.error}`);
-        notes.push(`家具已存为「${scene.name}」v${r.result}${locked ? "（本镜已锁定，继续用旧版本）" : "，本镜已改用新版本"}`);
-      }
-      if (layoutChanged) {
-        setMsg(`${notes.join("；")}；正在回场地地图自动更新 3D 构图…`);
+    start(() => saveStage().catch(() => saveError("摆位没有保存完成，请重试；如果还不行，刷新页面再试")));
+  const saveStage = async () => {
+    setMsg("");
+    const notes: string[] = [];
+    if (layoutChanged) {
+      if (locked) return saveError(locked);
+      const r = await saveShortLayoutAction(videoId, shotCode, { ...layout, figures: doc.figures, figure: doc.figures.length > 0, bike: doc.bike, bikeYaw: doc.bikeYaw, bikeLift: doc.bikeLift, bikePitch: doc.bikePitch, bikeRoll: doc.bikeRoll, bikeGround: doc.bikeGround });
+      if (r.error) return saveError(`人偶和产品位置没存上：${r.error}`);
+      if (!itemsChanged && !rigChanged) {
+        setMsg("已保存，正在回场地地图自动更新 3D 构图…");
         return onSaved ? onSaved() : router.push(`${backHref}&capture=1`);
       }
-      setMsg(notes.join("；") || "没有改动");
-      router.refresh();
-    });
+      notes.push("人偶和产品位置已存到本镜");
+    }
+    if (rigChanged && doc.rig && modelId) {
+      const r = await saveProductRigAction(modelId, doc.rig);
+      if (r.error) return saveError(`产品接触点没存上：${r.error}`);
+      notes.push("产品接触点已保存（这个产品所有镜头共用）");
+    }
+    if (itemsChanged) {
+      const c = await sceneConflictsAction(scene.id, doc.items, scene.v);
+      if (c.error) return saveError(`没能检查家具改动：${c.error}`);
+      if (c.result?.length && !await askConfirm(`这些已锁定镜头的画面里能看到被改动的物件（它们继续用旧版本，不受影响，但新旧画面会对不上）：\n${c.result.join("\n")}\n\n仍然存成新版本吗？`)) return setMsg(notes.join("；") || "家具改动没有保存");
+      const r = await saveSceneVersionAction(scene.id, doc.items, `摆放界面修改（基于 v${scene.v}）`, undefined, locked ? undefined : { videoId, shotId: shotCode });
+      if (r.error) return saveError(`家具没存上：${r.error}`);
+      notes.push(`家具已存为「${scene.name}」v${r.result}${locked ? "（本镜已锁定，继续用旧版本）" : "，本镜已改用新版本"}`);
+    }
+    if (layoutChanged) {
+      setMsg(`${notes.join("；")}；正在回场地地图自动更新 3D 构图…`);
+      return onSaved ? onSaved() : router.push(`${backHref}&capture=1`);
+    }
+    setMsg(notes.join("；") || "没有改动");
+    router.refresh();
+  };
 
   useEffect(() => {
     if (saveSignal) save();

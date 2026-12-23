@@ -744,10 +744,9 @@ export function ShortStudio({
     if (ok.length) void studioStateAction(v.id).then(merge);
     const n = run.ids.filter((id) => saved.has(id) && !badIds.has(id)).length;
     if (run.autopilot && bad.length) {
-      const labels = bad.map((b) => b.slice(0, b.indexOf("：")));
       setAutoRes({
         ok: false,
-        text: `${labels.join("、")} 的 3D 没摆好（电脑慢，保存超时或没存上）。再点一次「开始做：自动做完整条」重试。`,
+        text: `还有镜头的 3D 没摆好：${bad.join("；")}。处理后再点「开始做：自动做完整条」。`,
       });
       return;
     }
@@ -2899,7 +2898,7 @@ export function ShortStudio({
         <div className="fixed bottom-4 left-4 z-40 rounded-full border border-sky-400/40 bg-neutral-950/95 shadow-xl">
           <p className="flex items-center gap-2 px-3 py-1.5 text-xs text-sky-100">
             <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />
-            正在自动摆 3D（免费），每镜约 1 分钟，这期间页面会有点卡，摆好会提示
+            正在自动摆 3D（免费），摆好会提示
           </p>
           {/* 摆 3D 在这个小窗里跑，不能卸掉；只是不挡页面 */}
           <div aria-hidden className="pointer-events-none fixed bottom-0 left-0 -z-10 h-[225px] w-[350px] overflow-hidden opacity-0">
