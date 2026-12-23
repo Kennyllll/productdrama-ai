@@ -116,6 +116,7 @@ import type { Conflict, StoryIssueKind } from "@/lib/shorts";
 import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
 import { migrateFilmerVoice } from "@/lib/filmer-voice";
+import { isUnscriptedPropIssue } from "@/lib/short-props";
 import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
 import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
@@ -2020,8 +2021,8 @@ export function ShortStudio({
                                   {vc.issues.map((x, i) => (
                                     <p key={i}>· {x}</p>
                                   ))}
-                                  {vc.issues.some(isFilmerHandIssue) ? (
-                                    <button type="button" className={primary} disabled={busy || runBusy || dirty || !saved} onClick={() => open("video", vc.issues.filter(isFilmerHandIssue).join("；").slice(0, 300))}>
+                                  {vc.issues.some((x) => isFilmerHandIssue(x) || isUnscriptedPropIssue(x)) ? (
+                                    <button type="button" className={primary} disabled={busy || runBusy || dirty || !saved} onClick={() => open("video", vc.issues.filter((x) => isFilmerHandIssue(x) || isUnscriptedPropIssue(x)).join("；").slice(0, 300))}>
                                       一键解决：重出视频（先看价格）
                                     </button>
                                   ) : null}

@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import type { KimiPart } from "@/lib/brain/kimi";
 import type { ClauseVerdict } from "@/lib/bible-photo-check";
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
+import { SHORT_PROP_CHECK } from "@/lib/short-props";
 
 /** 按顺序尝试：Google 下线旧模型时返回 404，繁忙时 503，换下一个 */
 export const VISION_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash"];
@@ -389,7 +390,7 @@ export function frameProductIssues(runs: unknown[], minVotes = Math.floor(runs.l
 }
 
 const SCRIPTED_ACTION_RULE = "Treat an explicitly scripted action, gaze or expression (for example, a child smiling at the camera) as intentional, not a continuity, posing or realism defect. This does not excuse impossible anatomy, unsupported products, or any filming hand or arm in frame.";
-type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; selfie?: boolean; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
+type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; groundMax?: number; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
 
 export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): string {
   const name = o.productName || "product";
@@ -399,6 +400,8 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
         `Image prompt that was used: ${o.framePrompt}`,
         `Shot description (Chinese): ${o.description}`,
         SCRIPTED_ACTION_RULE,
+        SHORT_PROP_CHECK,
+        `Approved set dressing: ${o.setDressing || "parked car interior"}`,
         "Checklist:",
         `1. Exactly one person: ${o.car.person}. They sit in the driver's seat of a parked car, looking into a mounted phone. Nobody else, nobody duplicated.`,
         "2. Their age, gender, hair and clothes match that description.",
@@ -413,6 +416,8 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
     `Shot description (Chinese): ${o.description}`,
     `3D blocking (the truth for people, poses, product direction and camera): ${o.facts3d}`,
     SCRIPTED_ACTION_RULE,
+    SHORT_PROP_CHECK,
+    `Approved set dressing: ${o.setDressing || "none specified"}`,
     `Holiday: ${o.holiday}.`,
     "Checklist:",
     "1. People: the number of people and who they are (adult/child, boy/girl) match the 3D blocking; nobody extra, nobody missing, nobody duplicated.",
@@ -437,7 +442,7 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
         ]
       : []),
     o.holiday === "none" ? "5. No holiday decorations, Christmas trees or holiday outfits. Gifts, gift bows or wrapping only where the shot text above asks for them (e.g. a red bow tied on the product for a gift is correct)." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
-    `6. Must not appear: the person filming (a loose shoe or toy lying on the ground is a prop, not an extra person). ${FILMER_HAND_CHECK} ${o.selfie ? PRESENTER_HAND_CHECK : ""}${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
+    `6. Must not appear: the person filming. ${FILMER_HAND_CHECK} ${o.selfie ? PRESENTER_HAND_CHECK : ""}${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     `8. Framing like a parent's phone video: empty ground or floor below the lowest wheel or foot takes at most about ${o.groundMax ?? 20}% of the frame height; the ${name} (with its rider, if any) is not tiny; an adult next to the product is not shown full-length standing while the ${name} is a small object at their feet.`,
     o.selfie ? "9. Looking into the lens is expected in a selfie." : "9. Report looking straight into the lens only if neither the shot description nor the frame notes calls for it.",
@@ -472,7 +477,7 @@ export async function reviewShortFrame(o: ShortFrameReview): Promise<VisionRevie
   return { pass: (perPart || data.pass === true) && issues.length === 0, issues, product };
 }
 
-type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; directAddress?: boolean; physics?: string; shotText?: string };
+type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; directAddress?: boolean; physics?: string; shotText?: string; setDressing?: string };
 
 export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "productRef">): string {
   const name = o.productName || "product";
@@ -498,6 +503,8 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
       ]
   ).concat(
     ...(o.shotText ? [`Scripted shot actions: ${o.shotText}`] : []),
+    SHORT_PROP_CHECK,
+    `Approved set dressing: ${o.setDressing || "none specified"}`,
     SCRIPTED_ACTION_RULE,
     FILMER_HAND_CHECK,
     o.productAbsent || o.directAddress ? PRESENTER_HAND_CHECK : "",

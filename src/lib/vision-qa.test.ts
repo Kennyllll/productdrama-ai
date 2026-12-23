@@ -1,6 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frameProductIssues, shortFrameCheckPrompt, shortVideoCheckPrompt, withFilmerHandIssue } from "./vision-qa";
+import { isUnscriptedPropIssue, SHORT_PROP_RULE } from "./short-props";
+import { frameFixPlan } from "./frame-fix";
+
+test("unscripted props require a redo, but approved set dressing remains allowed", () => {
+  const setDressing = "sofa and bookcase";
+  const issue = "未安排的道具：画面右侧有一个包装好的礼物盒。";
+  for (const prompt of [
+    shortFrameCheckPrompt({ productName: "bike", productFacts: "", framePrompt: "", description: "", facts3d: "", holiday: "Boxing Day", noBox: false, setDressing }),
+    shortVideoCheckPrompt({ productName: "bike", productFacts: "", productAbsent: false, setDressing }),
+  ]) {
+    assert.ok(prompt.includes(SHORT_PROP_RULE));
+    assert.ok(prompt.includes(setDressing));
+    assert.match(prompt, /未安排的道具/);
+  }
+  assert.ok(isUnscriptedPropIssue(issue));
+  assert.deepEqual(frameFixPlan({ issues: [issue] }), { ignore: [], redo: [issue] });
+});
 
 test("首帧和视频质检认可分镜写明的表情和视线，不豁免遮挡或物理问题", () => {
   const description = "Zoe 坐在平衡车座椅上，微笑看向镜头。";

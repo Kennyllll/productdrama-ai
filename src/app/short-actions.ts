@@ -30,6 +30,7 @@ import { afterLogoLock, trimAdvice } from "@/lib/video-trim";
 import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleText, renameText, VIEW_LABEL, type HookPerson, addNamedPeople } from "@/lib/hook-stage";
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
 import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
+import { SHORT_PROP_RULE } from "@/lib/short-props";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
 import { uploadToFal as uploadToFalHost } from "@/lib/fal";
 import { falGetImage, falSubmitImage, isFalModel } from "@/lib/fal-image";
@@ -759,18 +760,20 @@ export async function addHookAction(videoId: string): Promise<Result<StudioState
 const hashOf = (t: string) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const pick = <T,>(a: T[], seed: number) => a[seed % a.length];
 const OUT_SPOTS = ["the front porch steps", "the garage side of the driveway", "the sidewalk in front of the house", "the side yard by the fence", "the end of the driveway near the mailbox"];
-const OUT_EXTRAS = ["a parked gray SUV", "a blue recycling bin", "a kid's scooter lying on the lawn", "chalk drawings on the concrete", "a garden hose coiled by the wall", "fallen leaves along the edge", "a basketball hoop by the garage", "potted plants by the door"];
 const IN_SPOTS = ["the hallway by the front door", "the corner by the sofa", "near the kitchen island", "by the big window"];
-const IN_EXTRAS = ["a laundry basket", "a few toy blocks on the floor", "a throw blanket on the sofa", "shoes by the door", "a kid's drawing taped to the wall", "a backpack on a chair"];
 const LIGHTS = ["overcast soft daylight", "late afternoon sun with long soft shadows", "bright midday light", "cool early morning light"];
 /** 每条视频换光线和杂物，每个开头换同一个家里的不同角落：背景不再每次一样，看着也更像真实生活 */
 function sceneVariation(v: ShortVideo, s: ShortShot, outdoor: boolean): string {
   const vs = hashOf(v.id);
   const hs = s.hook ? hashOf(s.hook.partOf ?? s.id) : vs;
-  const extras = outdoor ? OUT_EXTRAS : IN_EXTRAS;
-  const a = pick(extras, hs), b = pick(extras.filter((x) => x !== a), hs >>> 3);
-  const spot = s.hook && isExtraHook(v, s) ? ` This opening is filmed at ${pick(outdoor ? OUT_SPOTS : IN_SPOTS, hs >>> 5)} of the same home.` : "";
-  return `Set dressing (ordinary and lived-in, not staged): ${outdoor ? `${pick(LIGHTS, vs)} (overrides any light described later), ` : ""}also visible: ${a}, ${b}.${spot}`;
+  const spot = s.hook && isExtraHook(v, s) ? `This opening is filmed at ${pick(outdoor ? OUT_SPOTS : IN_SPOTS, hs >>> 5)} of the same home.` : "";
+  return [outdoor ? `${pick(LIGHTS, vs)} (overrides any light described later).` : "", spot].filter(Boolean).join(" ");
+}
+
+function shotSetDressing(v: ShortVideo, s: ShortShot): string {
+  if (s.hook?.scene === "car") return "Parked car interior: seat, seatbelt, headrest, side window and roof.";
+  const me = shotScene(v, s);
+  return me ? sceneText(me.sc, me.ver, me.sh, s.layout ? itemSight(s.layout) : undefined) : "";
 }
 
 function bindScenes(v: ShortVideo) {
@@ -1218,7 +1221,7 @@ export async function shotStageAction(videoId: string, shotId: string, action: S
 }
 
 const FRAME_STYLE: Record<string, string> = {
-  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: everyday clutter (a few toys, a cup, shoes, a hose or chalk outside), slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions unless the shot asks for a specific reaction. Clothes and shoes carry no visible brand logos. Flat everyday daylight, no sunbeams or golden rim light, muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
+  ugc: "Vertical 9:16 photo snapped on a parent's phone, slightly tilted, imperfect casual framing, a candid mid-action moment, not posed. A real lived-in American home, not a showroom or catalog: slightly worn and uneven things, ordinary mixed light, phone-camera exposure with mild noise, no catalog styling, no perfect symmetry. Ordinary-looking real people with true-to-life skin, hair and fabrics and relaxed everyday expressions unless the shot asks for a specific reaction. Clothes and shoes carry no visible brand logos. Flat everyday daylight, no sunbeams or golden rim light, muted true-to-life colors, no HDR look. Photorealistic, not staged, no cinematic grading.",
   cinematic: "Vertical 9:16 cinematic film still, shot on cinema camera, motivated lighting, shallow depth of field, fine film grain. Photorealistic.",
 };
 
@@ -1610,6 +1613,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         productFacts: productText(v0.projectId, true),
         framePrompt: s0.framePrompt,
         description: s0.description,
+        setDressing: shotSetDressing(v0, s0),
         facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0), true)].join("\n") : "没有 3D 摆位",
         holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
         noBox: s0.hook ? s0.hook.entry !== "unbox" : !/\b(box|packag|unbox)/i.test(s0.framePrompt),
@@ -1779,7 +1783,7 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       if (!frames.length) throw new Error("视频截不出画面");
       const car = s0.hook?.scene === "car";
       const ref = car ? undefined : (await productRefFiles(v0.projectId, v0.colorId))[0];
-      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, directAddress: s0.hook?.selfie, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
+      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, setDressing: shotSetDressing(v0, s0), directAddress: s0.hook?.selfie, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at, ...(r.slow ? { slow: r.slow } : {}) };
@@ -1849,6 +1853,7 @@ function carFramePrompt(v: ShortVideo, s: ShortShot): string {
     .replace(/,\s*$/, "");
   return [
     SELFIE_STYLE,
+    SHORT_PROP_RULE,
     ...refPlan(v, s).map((r, k) => `Image ${k + 1} ${r.text}`),
     `${selfieWho(v, s)} sits belted in the driver's seat of a parked car. Face and shoulders fill the middle of the frame, looking into the lens, about to speak. Behind them: the headrest, side window and roof, soft daylight. The phone is not visible.`,
     `This person is ${carPersonText(v, s)}. ${DIRECT_ADDRESS_RULE} ${OFF_CAMERA_RULE}`,
@@ -1883,8 +1888,9 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const i = v.shots.indexOf(s);
   const prior = s.hook ? v.shots.filter((x) => !x.hook) : v.shots.slice(0, Math.max(0, i));
   const otherFamily = prior.some((x) => famOf(x, v) !== famOf(s, v)) && !prior.some((x) => famOf(x, v) === famOf(s, v));
-  const NOTES = "@@NOTES@@";
+    const NOTES = "@@NOTES@@";
   const parts = [
+    SHORT_PROP_RULE,
     s.hook?.selfie ? SELFIE_STYLE : me?.sc.outdoor ? (FRAME_STYLE[look] ?? FRAME_STYLE.ugc).replace("filmed it at home: natural indoor light", "filmed it outside the house: natural outdoor daylight") : (FRAME_STYLE[look] ?? FRAME_STYLE.ugc),
     ...refLines([
       ...plan.map((r) => r.text),
@@ -2055,6 +2061,10 @@ function soundPrompt(v: ShortVideo, s: ShortShot, filmer: string): string {
 }
 
 function videoPromptOf(v: ShortVideo, s: ShortShot): string {
+  return `${videoDirection(v, s)}\n${SHORT_PROP_RULE}\nApproved set dressing: ${shotSetDressing(v, s) || "none specified"}`;
+}
+
+function videoDirection(v: ShortVideo, s: ShortShot): string {
   if (s.hook?.scene === "car")
     return `${dropCameraMoves(withoutFilmerGestures(s.motionPrompt))}\nCamera: the phone is mounted at this angle for the whole clip; the camera does not zoom, push in, pan or drift.\nThe product does not appear in this clip: no tricycle, bike, stroller or ride-on toy. Same person, wardrobe, car interior and light as the first frame throughout; nobody else appears. Looks like real phone footage for TikTok: natural speed, casual and unposed. No text overlays.\n${OFF_CAMERA_RULE}\n${soundPrompt(v, s, selfieWho(v, s))}`;
   // 画面里没人，产品不能自己动。
@@ -2149,7 +2159,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const { width = 0, height = 0 } = await sharp(file).metadata();
     const plan = barPatchPlan(width, height, fc.bar.points, fc.bar.expected, fc.bar.seen);
     if (!plan) throw new Error("车把标的点不清楚，裁不出车把这一块：只能整张重出");
-    const prompt = `${barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "")} ${OFF_CAMERA_RULE}`;
+    const prompt = `${barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "")} ${OFF_CAMERA_RULE} ${SHORT_PROP_RULE}`;
     const hash = paramsKey("frame", { prompt, resolution: BAR_PATCH_MODEL, frameJobId: base.id });
     const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: BAR_PATCH_USD, seconds: 0, reason, overLimit, ...checks });
     quote.model = BAR_PATCH_MODEL;
