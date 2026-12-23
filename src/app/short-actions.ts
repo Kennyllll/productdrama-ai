@@ -30,7 +30,7 @@ import { afterLogoLock, trimAdvice } from "@/lib/video-trim";
 import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleText, renameText, VIEW_LABEL, type HookPerson, addNamedPeople } from "@/lib/hook-stage";
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
 import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
-import { SHORT_PROP_RULE } from "@/lib/short-props";
+import { allowedPropPrompt } from "@/lib/short-props";
 import { PRODUCT_FRAMING_RULE } from "@/lib/shorts-set";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
 import { uploadToFal as uploadToFalHost } from "@/lib/fal";
@@ -69,7 +69,7 @@ import { MUSIC_MODEL, musicPrompt, musicSeconds, musicUsd } from "@/lib/short-mu
 import { composeMusic, speak } from "@/lib/elevenlabs";
 import { ctaKeyword, maxWords, VOICE_MODEL, voiceLabel, VOICES, voiceSlots, voiceUsd } from "@/lib/short-voice";
 import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, rideDirText, T_BAR_RE, handlebarSource, handlebarRefText, camKind } from "@/lib/shorts-set";
-import { activeItems, findTheme, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
+import { activeItems, findTheme, scenePropAllowList, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
 import { cleanCanvas, orderFromChain, seqChains } from "@/lib/shorts-canvas";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -774,7 +774,7 @@ function sceneVariation(v: ShortVideo, s: ShortShot, outdoor: boolean): string {
 function shotSetDressing(v: ShortVideo, s: ShortShot): string {
   if (s.hook?.scene === "car") return "Parked car interior: seat, seatbelt, headrest, side window and roof.";
   const me = shotScene(v, s);
-  return me ? sceneText(me.sc, me.ver, me.sh, s.layout ? itemSight(s.layout) : undefined) : "";
+  return me ? scenePropAllowList(me.sc, me.ver, me.sh) : "";
 }
 
 function bindScenes(v: ShortVideo) {
@@ -1618,7 +1618,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         closeUp: /特写|近景|close/i.test(s0.camera),
         facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0), true)].join("\n") : "没有 3D 摆位",
         holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
-        noBox: s0.hook ? s0.hook.entry !== "unbox" : !/\b(box|packag|unbox)/i.test(s0.framePrompt),
+        noBox: Boolean(s0.hook && s0.hook.entry !== "unbox"),
         selfie: s0.hook?.selfie,
         car: s0.hook?.scene === "car" ? { person: carPersonText(v0, s0) } : undefined,
         ...(await checkRefs(v0, s0)),
@@ -1855,7 +1855,7 @@ function carFramePrompt(v: ShortVideo, s: ShortShot): string {
     .replace(/,\s*$/, "");
   return [
     SELFIE_STYLE,
-    SHORT_PROP_RULE,
+    allowedPropPrompt(shotSetDressing(v, s)),
     ...refPlan(v, s).map((r, k) => `Image ${k + 1} ${r.text}`),
     `${selfieWho(v, s)} sits belted in the driver's seat of a parked car. Face and shoulders fill the middle of the frame, looking into the lens, about to speak. Behind them: the headrest, side window and roof, soft daylight. The phone is not visible.`,
     `This person is ${carPersonText(v, s)}. ${DIRECT_ADDRESS_RULE} ${OFF_CAMERA_RULE}`,
@@ -1892,7 +1892,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const otherFamily = prior.some((x) => famOf(x, v) !== famOf(s, v)) && !prior.some((x) => famOf(x, v) === famOf(s, v));
     const NOTES = "@@NOTES@@";
   const parts = [
-    SHORT_PROP_RULE,
+    allowedPropPrompt(shotSetDressing(v, s)),
     s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : "",
     s.hook?.selfie ? SELFIE_STYLE : me?.sc.outdoor ? (FRAME_STYLE[look] ?? FRAME_STYLE.ugc).replace("filmed it at home: natural indoor light", "filmed it outside the house: natural outdoor daylight") : (FRAME_STYLE[look] ?? FRAME_STYLE.ugc),
     ...refLines([
@@ -2064,7 +2064,7 @@ function soundPrompt(v: ShortVideo, s: ShortShot, filmer: string): string {
 }
 
 function videoPromptOf(v: ShortVideo, s: ShortShot): string {
-  return [videoDirection(v, s), SHORT_PROP_RULE, `Approved set dressing: ${shotSetDressing(v, s) || "none specified"}`, s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : ""].filter(Boolean).join("\n");
+  return [videoDirection(v, s), allowedPropPrompt(shotSetDressing(v, s)), s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : ""].filter(Boolean).join("\n");
 }
 
 function videoDirection(v: ShortVideo, s: ShortShot): string {
@@ -2162,7 +2162,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const { width = 0, height = 0 } = await sharp(file).metadata();
     const plan = barPatchPlan(width, height, fc.bar.points, fc.bar.expected, fc.bar.seen);
     if (!plan) throw new Error("车把标的点不清楚，裁不出车把这一块：只能整张重出");
-    const prompt = `${barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "")} ${OFF_CAMERA_RULE} ${SHORT_PROP_RULE}`;
+    const prompt = `${barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "")} ${OFF_CAMERA_RULE} ${allowedPropPrompt(shotSetDressing(v, s))}`;
     const hash = paramsKey("frame", { prompt, resolution: BAR_PATCH_MODEL, frameJobId: base.id });
     const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: BAR_PATCH_USD, seconds: 0, reason, overLimit, ...checks });
     quote.model = BAR_PATCH_MODEL;

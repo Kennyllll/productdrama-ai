@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db";
 import type { KimiPart } from "@/lib/brain/kimi";
 import type { ClauseVerdict } from "@/lib/bible-photo-check";
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
-import { SHORT_PROP_CHECK } from "@/lib/short-props";
+import { allowedPropPrompt, SHORT_PROP_CHECK } from "@/lib/short-props";
 import { MAX_GROUND_PCT } from "@/lib/shorts-set";
 
 /** 按顺序尝试：Google 下线旧模型时返回 404，繁忙时 503，换下一个 */
@@ -402,7 +402,7 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
         `Shot description (Chinese): ${o.description}`,
         SCRIPTED_ACTION_RULE,
         SHORT_PROP_CHECK,
-        `Approved set dressing: ${o.setDressing || "parked car interior"}`,
+        allowedPropPrompt(o.setDressing || "parked car interior"),
         "Checklist:",
         `1. Exactly one person: ${o.car.person}. They sit in the driver's seat of a parked car, looking into a mounted phone. Nobody else, nobody duplicated.`,
         "2. Their age, gender, hair and clothes match that description.",
@@ -418,7 +418,7 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
     `3D blocking (the truth for people, poses, product direction and camera): ${o.facts3d}`,
     SCRIPTED_ACTION_RULE,
     SHORT_PROP_CHECK,
-    `Approved set dressing: ${o.setDressing || "none specified"}`,
+    allowedPropPrompt(o.setDressing),
     `Holiday: ${o.holiday}.`,
     "Checklist:",
     "1. People: the number of people and who they are (adult/child, boy/girl) match the 3D blocking; nobody extra, nobody missing, nobody duplicated.",
@@ -505,7 +505,7 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
   ).concat(
     ...(o.shotText ? [`Scripted shot actions: ${o.shotText}`] : []),
     SHORT_PROP_CHECK,
-    `Approved set dressing: ${o.setDressing || "none specified"}`,
+    allowedPropPrompt(o.setDressing),
     SCRIPTED_ACTION_RULE,
     FILMER_HAND_CHECK,
     o.productAbsent || o.directAddress ? PRESENTER_HAND_CHECK : "",

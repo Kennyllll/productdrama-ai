@@ -169,6 +169,12 @@ export function boxItem(p: SetProp, type = "box", theme?: string): SceneItem {
 /** 本镜可见的物件：基础层 + 所选主题的装饰层 */
 export const activeItems = (items: SceneItem[], theme: string) => items.filter((i) => !i.theme || i.theme === theme);
 
+export function scenePropAllowList(scene: Scene, ver: SceneVersion, sh: ShotScene): string {
+  const names = activeItems(ver.items, sh.theme).filter((i) => i.type !== "box").map((i) => findItemType(i.type).en);
+  const roomDetails = scene.outdoor ? "" : "ordinary fixed room details and background decor: windows, framed wall art and small houseplants";
+  return [...new Set([...names, scene.description.trim(), scene.special.trim(), roomDetails].filter(Boolean))].join("; ");
+}
+
 /** 物件 → 轴对齐方块（旧的长剧地图 / Blender 灰盒兜底用） */
 export function itemsToProps(items: SceneItem[]): SetProp[] {
   return items.map((i) => {

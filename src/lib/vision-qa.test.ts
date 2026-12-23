@@ -1,11 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frameProductIssues, shortFrameCheckPrompt, shortVideoCheckPrompt, withFilmerHandIssue } from "./vision-qa";
-import { isUnscriptedPropIssue, SHORT_PROP_RULE } from "./short-props";
+import { allowedPropPrompt, isUnscriptedPropIssue, SHORT_PROP_RULE } from "./short-props";
+import { boxItem, scenePropAllowList } from "./shorts-scenes";
 import { frameFixPlan } from "./frame-fix";
 
 test("unscripted props require a redo, but approved set dressing remains allowed", () => {
-  const setDressing = "sofa and bookcase";
+  const room = { id: "room", projectId: "p", name: "儿童房", description: "framed wall art", special: "", outdoor: false, versions: [], updatedAt: "" };
+  const items = ["bed", "shelf", "window", "plant", "garland", "box", "tree"].map((type) =>
+    boxItem({ lo: [0, 0, 0], hi: [1, 1, 1], rgb: [0, 0, 0] }, type, type === "tree" ? "christmas" : undefined),
+  );
+  const setDressing = scenePropAllowList(room, { v: 1, items, refJobId: null, note: "", createdAt: "" }, { id: room.id, v: 1, theme: "birthday" });
+  assert.match(setDressing, /bed; bookshelf; window; potted plant; garland; framed wall art/);
+  assert.doesNotMatch(setDressing, /gift|tree/);
   const issue = "未安排的道具：画面右侧有一个包装好的礼物盒。";
   for (const prompt of [
     shortFrameCheckPrompt({ productName: "bike", productFacts: "", framePrompt: "", description: "", facts3d: "", holiday: "Boxing Day", noBox: false, setDressing }),
@@ -13,6 +20,8 @@ test("unscripted props require a redo, but approved set dressing remains allowed
   ]) {
     assert.ok(prompt.includes(SHORT_PROP_RULE));
     assert.ok(prompt.includes(setDressing));
+    assert.ok(prompt.includes(allowedPropPrompt(setDressing)));
+    assert.match(prompt, /Never flag approved room architecture, furniture or decor/);
     assert.match(prompt, /未安排的道具/);
   }
   assert.ok(isUnscriptedPropIssue(issue));
