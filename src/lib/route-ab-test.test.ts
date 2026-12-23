@@ -10,6 +10,7 @@ import { assertBudget, compare, comparisonCameraExport, errorMessage, outstandin
 import { ArkError, arkComparisonBody } from "./ark";
 import { cameraExportRevision } from "./camera-greybox";
 import { cameraPreset } from "./camera-path";
+import { estimate } from "./higgsfield";
 import type { SetLayout } from "./production-repo";
 import { emptyShortData, type ShortShot, type ShortVideo } from "./shorts";
 
@@ -183,10 +184,43 @@ test("Higgsfield B quotes the exact uploaded inputs and uses that quote in the b
     return { usd: 0.59 };
   });
   assert.deepEqual(uploads, ["first.jpg image/jpeg", "grey.mp4 video/mp4"]);
+  assert.equal(quoted.pricing, "exact-input Higgsfield quote");
   const reserved = outstandingBudget([], routeReservations("shot", ["B"], 0.04, quoted.usd));
   assert.equal(reserved, 0.59);
   assert.throws(() => assertBudget(2.02, reserved), /Budget stop/);
-  await assert.rejects(prepareHiggsfieldB(bModel, "motion", "9:16", "first.jpg", "grey.mp4", undefined, upload, async () => ({ usd: NaN })), /no task submitted/);
+  await assert.rejects(prepareHiggsfieldB("bytedance/seedance-2.0/reference-to-video", "motion", "9:16", "first.jpg", "grey.mp4", undefined, upload, async () => ({ usd: NaN })), /no task submitted/);
+});
+
+test("Seedance 2.5 falls back to list pricing on a non-dollar response and keeps the cap", async (t) => {
+  const model = "bytedance/seedance-2.5/reference-to-video";
+  const url = "https://hf.test/asset?token=not-for-logs";
+  const reply = { pricing_description: url, credits: 10, [url]: "private" };
+  const fetchMock = t.mock.method(globalThis, "fetch", async (endpoint: string, options: RequestInit) => {
+    assert.equal(endpoint, `https://api.higgsfield.ai/estimate/${model}`);
+    assert.equal(options.method, "POST");
+    assert.deepEqual(JSON.parse(options.body as string).video_urls, [url]);
+    return Response.json(reply);
+  });
+  const shapes: string[] = [], warnings: string[] = [];
+  const quoted = await prepareHiggsfieldB(model, "motion", "9:16", "first.jpg", "grey.mp4", undefined, async () => url,
+    (endpoint, payload) => estimate(endpoint, payload, { keyId: "test", secret: "test" }, (shape) => shapes.push(shape)),
+    (warning) => warnings.push(warning));
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.deepEqual(shapes.map((shape) => JSON.parse(shape)), [{
+    type: "object", fields: { pricing_description: "string", credits: "number" }, otherFields: 1,
+  }]);
+  assert.match(warnings[0], /list pricing.*\$0\.5548.*may differ/);
+  assert.equal(quoted.usd, 0.5548);
+  assert.match(quoted.pricing, /published Higgsfield list pricing/);
+  const key = { shotId: "shot", route: "B" } as const;
+  const reserved = outstandingBudget([], routeReservations("shot", ["B"], 0, quoted.usd));
+  await assert.rejects(runStep({
+    key, state: {}, outputReady: false, reservedUsd: quoted.usd,
+    checkBudget: () => assertBudget(2.05, reserved),
+    record: async () => assert.fail("must stop before recording submission"),
+    prepareSubmit: async () => assert.fail("must not submit"), poll: async () => assert.fail("must not poll"),
+    cost: () => ({ usd: quoted.usd }), save: async () => assert.fail("must not download"),
+  }), /Budget stop/);
 });
 
 test("video journal preserves the submitted provider and model across resume", async () => {
@@ -198,12 +232,14 @@ test("video journal preserves the submitted provider and model across resume", a
   const events: Parameters<Step["record"]>[0][] = [];
   const callbacks: Omit<Step, "source" | "state" | "poll"> = {
     key, outputReady: false, reservedUsd: 0.57, checkBudget: () => {},
+    reservedPricing: "published Higgsfield list pricing (480p with video input)",
     record: async (event) => { events.push(event); },
     prepareSubmit: async () => async () => "hf-task", cost: () => ({ usd: 0.57 }), save: async () => {},
   };
   await assert.rejects(runStep({ ...callbacks, source, state: {}, poll: async () => { throw new Error("interrupted"); } }), /interrupted/);
   assert.deepEqual(events.at(-1), { ...key, requestId: "hf-task", provider: "higgsfield", model: b25 });
   const state = recordedStep(events, key);
+  assert.equal(state.pricing, callbacks.reservedPricing);
   const resumedSource = videoSource("B", state, b20);
   assert.deepEqual(resumedSource, { provider: "higgsfield", model: b25 });
   assert.equal(videoSource("B", { requestId: "legacy-task" }, b20).provider, "ark");

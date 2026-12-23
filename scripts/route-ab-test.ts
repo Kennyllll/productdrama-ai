@@ -26,6 +26,7 @@ const REF_SECONDS = 3;
 const VIDEO_SECONDS = 4;
 const B_PROMPT = "\nUse the reference video only for camera movement and timing; follow its whole path over the output duration. Use the reference image for photorealistic appearance. Do not reproduce grey geometry.";
 const B_MODELS = {
+  // 480p with video input: https://open.higgsfield.ai/models/bytedance/seedance-2.5/reference-to-video/playground
   "bytedance/seedance-2.5/reference-to-video": 0.1387,
   "bytedance/seedance-2.0/reference-to-video": 0.0991,
 } as const;
@@ -41,8 +42,8 @@ type Setting = { key?: string; keyId?: string; secret?: string };
 type StepKey = { shotId: string } & ({ step: "end-image" } | { route: Route });
 type VideoProvider = "ark" | "higgsfield";
 type VideoSource = { provider: VideoProvider; model?: string };
-type StepState = { status?: "submitting" | "rejected"; requestId?: string; reservedUsd?: number; usd?: number } & Partial<VideoSource>;
-type RunEvent = (StepKey & StepState & { completionTokens?: number; pricing?: string; error?: string }) | { status: "ready"; reservedUsd: number };
+type StepState = { status?: "submitting" | "rejected"; requestId?: string; reservedUsd?: number; usd?: number; pricing?: string } & Partial<VideoSource>;
+type RunEvent = (StepKey & StepState & { completionTokens?: number; error?: string }) | { status: "ready"; reservedUsd: number };
 type RunJournal = {
   projectId: string; videoId: string; shotIds: string[];
   estimateUsd: number; capUsd: number; trackedUsd: number; events: RunEvent[];
@@ -327,6 +328,7 @@ export async function prepareHiggsfieldB(
   model: BModel, prompt: string, ratio: Ratio, first: string, reference: string, override: URL | undefined,
   upload: (file: string, mime: string) => Promise<string>,
   quote: (model: BModel, input: Record<string, unknown>) => Promise<{ usd: number }>,
+  warn = console.warn,
 ) {
   const [image, video] = await Promise.all([
     upload(first, "image/jpeg"),
@@ -337,13 +339,17 @@ export async function prepareHiggsfieldB(
     resolution: "480p", aspect_ratio: ratio, generate_audio: false,
   };
   const { usd } = await quote(model, input);
-  if (!Number.isFinite(usd) || usd <= 0) throw new Error("Higgsfield Route B did not provide a positive dollar quote; no task submitted.");
-  return { input, usd };
+  if (Number.isFinite(usd) && usd > 0) return { input, usd, pricing: "exact-input Higgsfield quote" };
+  if (model !== DEFAULT_B_MODEL) throw new Error("Higgsfield Route B did not provide a positive dollar quote; no task submitted.");
+  const listUsd = input.duration * B_MODELS[model];
+  warn(`Higgsfield Route B did not provide a positive dollar quote. Using published 480p video-input list pricing (${money(listUsd)}); actual account charges may differ.`);
+  return { input, usd: listUsd, pricing: "published Higgsfield list pricing (480p with video input)" };
 }
 
 export async function runStep<T>(step: {
   key: StepKey; state: StepState; reservedUsd: number; outputReady: boolean;
   source?: VideoSource;
+  reservedPricing?: string;
   retryUnconfirmed?: boolean; describe?: (error: unknown) => string;
   checkBudget: () => void; record: (event: RunEvent) => Promise<void>;
   prepareSubmit: () => Promise<() => Promise<string>>; poll: (id: string) => Promise<T>;
@@ -360,7 +366,7 @@ export async function runStep<T>(step: {
     }
     step.checkBudget();
     const submit = await step.prepareSubmit();
-    await record({ ...eventKey, status: "submitting", reservedUsd });
+    await record({ ...eventKey, status: "submitting", reservedUsd, ...(step.reservedPricing && { pricing: step.reservedPricing }) });
     try {
       requestId = await submit();
     } catch (error) {
@@ -410,7 +416,7 @@ async function main(secrets: string[]) {
   const planned = plans.reduce((n, s) => n + (needsEndImage ? s.model.usd : 0) + s.shotRoutes.reduce((sum, route) => sum + videoQuote(route, bModel), 0), 0);
   const routeQuotes = routes.map((route) => `${route} ${money(videoQuote(route, bModel))}/shot`).join(", ");
   console.log(`${needsEndImage ? `${shots.length} end images + ` : ""}${clipCount} silent 480p clips (4s each); ${routeQuotes}; estimate ${money(planned)}, cap ${money(CAP)}.`);
-  console.log("Cap is checked before each submit using reserved costs; Higgsfield reservations use the live quote.");
+  console.log("Cap is checked before each submit using reserved costs; Higgsfield uses the live quote when available.");
   if (routes.includes("B")) console.log(`Route B: ${bModel}; retimes the entire grey-box camera path to 3s.`);
   console.log("Comparisons align the same path over 4s. Grey-box left, generated clip right.");
   if (shots.some(({ shot }) => shotHasPeople(shot))) {
@@ -477,7 +483,8 @@ async function main(secrets: string[]) {
     const bQuote = bState && !bState.requestId && (bState.status !== "submitting" || retryUnconfirmed)
       ? await prepareHiggsfieldB(bModel, s.videoPrompt + B_PROMPT, s.ratio, first, reference, referenceUrls.get(s.id),
         async (file, mime) => uploadFile(await readFile(file), mime, hfCreds),
-        (model, payload) => estimate(model, payload, hfCreds))
+        (model, payload) => estimate(model, payload, hfCreds,
+          (shape) => console.warn(`Higgsfield Route B estimate response shape (values omitted): ${shape}`)))
       : undefined;
     const bUsd = bQuote?.usd ?? bState?.reservedUsd ?? videoQuote("B", bModel);
     reservations.push(...routeReservations(s.id, s.shotRoutes, imageUsd, bUsd));
@@ -532,6 +539,7 @@ async function main(secrets: string[]) {
       const clipReady = await videoReady(clip);
       await runStep<HfRequest & { tokens?: number }>({
         key, state, source, reservedUsd: route === "A" ? reserveArkA() : s.bUsd,
+        reservedPricing: route === "B" ? s.bQuote?.pricing : undefined,
         outputReady: clipReady, record, checkBudget, retryUnconfirmed, describe,
         prepareSubmit: async () => {
           if (route === "B") {
@@ -552,7 +560,8 @@ async function main(secrets: string[]) {
           if (source.provider === "higgsfield") {
             const usd = state.requestId ? state.reservedUsd : s.bQuote?.usd;
             if (usd === undefined) throw new Error(`Missing Higgsfield quote for ${result.request_id}; stopping before further spend.`);
-            return { usd, pricing: "exact-input Higgsfield quote" };
+            const pricing = state.requestId ? state.pricing : s.bQuote?.pricing;
+            return { usd, pricing: pricing ?? "exact-input Higgsfield quote" };
           }
           if (!result.tokens || !Number.isSafeInteger(result.tokens) || result.tokens <= 0) {
             throw new Error(`Missing Ark billing usage for ${result.request_id}; stopping before further spend.`);
@@ -567,7 +576,7 @@ async function main(secrets: string[]) {
       if (!clipReady || !await videoReady(composite)) await writeAtomically(composite, (tmp) => compare(s.reference, clip, tmp, s.w, s.h));
     }
   }
-  console.log(`Completed routes ${routes.join(",")}: ${clipCount} clips and ${clipCount} comparisons. Tracked total ${money(log.trackedUsd)} (Ark usage converted at ${CNY_PER_USD} CNY/USD; Higgsfield quotes; image quote/list pricing).`);
+  console.log(`Completed routes ${routes.join(",")}: ${clipCount} clips and ${clipCount} comparisons. Tracked total ${money(log.trackedUsd)} (Ark usage converted at ${CNY_PER_USD} CNY/USD; Higgsfield quote/list pricing).`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

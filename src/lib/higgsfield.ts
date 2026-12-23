@@ -101,9 +101,24 @@ export interface HfRequest {
 }
 
 /** 估价：部分模型返回具体金额（usd），按 token 计费的模型只返回计价说明（description） */
-export async function estimate(endpoint: string, input: Record<string, unknown>, creds?: HfCreds): Promise<{ usd: number; description: string }> {
-  const r = (await hf(`/estimate/${endpoint}`, { method: "POST", body: input, creds })) as { usd?: string; pricing_description?: string } | null;
-  return { usd: Number(r?.usd ?? NaN), description: typeof r?.pricing_description === "string" ? r.pricing_description : "" };
+export async function estimate(
+  endpoint: string, input: Record<string, unknown>, creds?: HfCreds, onMissingUsd?: (shape: string) => void,
+): Promise<{ usd: number; description: string }> {
+  const raw = await hf(`/estimate/${endpoint}`, { method: "POST", body: input, creds });
+  const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+  const value = r?.usd;
+  const usd = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+  if (onMissingUsd && (!Number.isFinite(usd) || usd <= 0)) {
+    const kind = (v: unknown) => v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
+    const known = ["usd", "pricing_description", "credits", "price", "cost", "currency", "data", "estimate", "detail", "error", "message"];
+    const fields = r ? known.filter((name) => Object.hasOwn(r, name)) : [];
+    onMissingUsd(JSON.stringify({
+      type: kind(raw),
+      ...(r && { fields: Object.fromEntries(fields.map((name) => [name, kind(r[name])])),
+        otherFields: Object.keys(r).length - fields.length }),
+    }));
+  }
+  return { usd, description: typeof r?.pricing_description === "string" ? r.pricing_description : "" };
 }
 
 /** idempotencyKey：同一个键重复提交不会重复扣费（断线重连时用原来的键） */
