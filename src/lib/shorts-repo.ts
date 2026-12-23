@@ -3,6 +3,9 @@ import "server-only";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
+import { castOf } from "@/lib/families-repo";
+import { filmerId } from "@/lib/families";
+import { migrateFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
 import { migrateOperator } from "@/lib/shorts-operator";
 import { localPath, putFile, removePrefix, storageKey } from "@/lib/storage";
 import { emptyShortData, type CheckSpend, type GenJob, type JobKind, type JobStatus, type ShortVideo, type ShortVideoData } from "@/lib/shorts";
@@ -18,6 +21,15 @@ interface VideoRow {
   updated_at: string;
 }
 
+function migrateShots(v: ShortVideoData) {
+  return v.shots.map((shot) => {
+    const members = castOf(v.families, shot.family ?? 1)?.members;
+    const id = filmerId(v, shot, members);
+    const name = shot.hook?.selfie ? undefined : members?.find((m) => m.id === id)?.name;
+    return migrateFilmerVoice(migrateOperator(shot), name);
+  });
+}
+
 function toVideo(r: VideoRow): ShortVideo {
   let data: Partial<ShortVideoData> = {};
   try {
@@ -31,7 +43,7 @@ function toVideo(r: VideoRow): ShortVideo {
     if (v.shots.length && !v.shots.some((s) => s.hook)) v.shots = v.shots.map((s, i) => (i === 0 ? { ...s, hook: { name: "原版" } } : s));
     v.hooksReady = true;
   }
-  v.shots = v.shots.map(migrateOperator);
+  v.shots = migrateShots(v);
   return v;
 }
 
@@ -66,7 +78,7 @@ export function createShortVideo(projectId: string, title: string, templateId: s
 export function saveShortVideo(v: ShortVideo) {
   const { id, projectId, title, updatedAt: _u, ...data } = v;
   void _u;
-  getDb().prepare("UPDATE short_videos SET title = ?, data = ?, updated_at = ? WHERE id = ? AND project_id = ?").run(title, JSON.stringify({ ...data, shots: data.shots.map(migrateOperator) }), now(), id, projectId);
+  getDb().prepare("UPDATE short_videos SET title = ?, data = ?, updated_at = ? WHERE id = ? AND project_id = ?").run(title, JSON.stringify({ ...data, shots: migrateShots(data) }), now(), id, projectId);
 }
 
 /** 删除 = 放进回收站（数据、生成记录、文件都留着，能恢复） */
@@ -141,7 +153,7 @@ const toJob = (r: JobRow): JobRecord => ({
   status: r.status as JobStatus,
   requestId: r.request_id,
   idempotencyKey: r.idempotency_key,
-  reason: r.reason,
+  reason: rewriteFilmerVoice(r.reason, undefined, true),
   isTest: r.is_test === 1,
   hasOutput: !!r.output_file,
   outputFile: r.output_file,

@@ -29,6 +29,7 @@ import { bodyOf, budgetOf, compSavedAt, hookParts, hooksOf, isExtraHook, needsCo
 import { afterLogoLock, trimAdvice } from "@/lib/video-trim";
 import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleText, renameText, VIEW_LABEL, type HookPerson, addNamedPeople } from "@/lib/hook-stage";
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
+import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
 import { uploadToFal as uploadToFalHost } from "@/lib/fal";
 import { falGetImage, falSubmitImage, isFalModel } from "@/lib/fal-image";
@@ -2042,12 +2043,15 @@ function scenePromptOf(me: NonNullable<ReturnType<typeof shotScene>>, withLayout
 }
 
 /** 声音：关 = 不写；开 = 只要环境音和动作声效；自拍 = 拿手机的人说一句台词 */
-function soundPrompt(v: Pick<ShortVideo, "sound">, s: Pick<ShortShot, "hook" | "caption">, filmer: string): string {
+function soundPrompt(v: ShortVideo, s: ShortShot, filmer: string): string {
   if (s.hook?.selfie) {
     const line = (s.hook.line ?? "").trim().replace(/"/g, "'");
     return `${DIRECT_ADDRESS_RULE} ${filmer || "The presenter"} looks into the lens and says: "${line}". Audio: only that spoken line plus ambient sound and the sounds of the actions on screen; no music, nobody else speaks.`;
   }
-  return shotSound(v, s) ? "Audio: ambient sound and the sound effects of the actions on screen. If scripted, the operator may speak from behind the camera only; no music." : "";
+  if (!shotSound(v, s)) return "";
+  const voice = [s.motionPrompt, s.description].find(hasFilmerVoice);
+  if (voice) return `Audio: carry out the operator's scripted off-screen speech in natural English, behind the camera only. If no exact words are given, use one brief line matching the cue. No music. Spoken cue in the shot: ${voice}`;
+  return "Audio: ambient sound and the sound effects of the actions on screen. If scripted, the operator may speak from behind the camera only; no music.";
 }
 
 function videoPromptOf(v: ShortVideo, s: ShortShot): string {
@@ -2847,7 +2851,7 @@ async function runInBackground(key: string, videoId: string, shotId: string, kin
         paramsHash: p.hash,
         seconds: p.seconds,
         estUsd: p.quote.costUsd,
-        reason: reason.trim().slice(0, 400),
+        reason: rewriteFilmerVoice(reason, undefined, true).trim().slice(0, 400),
       });
     if (sent.length) logAction(null, { action: "参考图存档", projectId: p.v.projectId, videoId, shotId, refId: job.id, model: job.model, detail: `发给供应商的参考图 ${sent.length} 张（存在 sent-refs/）：${sent.map((r) => `${r.name}=${r.sha256.slice(0, 16)}`).join("，")}` });
     runs.set(key, { ...runs.get(key)!, step: "gen", jobId: job.id });
@@ -2957,7 +2961,7 @@ function storyInput(v: ShortVideo, all = false) {
     productFacts: productText(v.projectId),
     families: fams.length ? fams : "no family bound: people are free, but must stay the same across all shots",
     theme: th.theme === "none" ? "none (no holiday or occasion at all)" : th.theme === "custom" ? th.themeText || "custom" : findTheme(th.theme).label,
-    shots: v.shots.map((s) => ({ shotId: s.id, label: storyLabel(v, s), editable: all || s.stage === "draft" ? true : s.stage === "accepted" ? false : "caption", selfie: !!s.hook?.selfie, beat: s.beat, place: storyPlace(v, s), ...Object.fromEntries(STORY_FIELDS.map((k) => [k, s[k] ?? ""])) })),
+    shots: v.shots.map((s) => ({ shotId: s.id, label: storyLabel(v, s), editable: all || s.stage === "draft" ? true : s.stage === "accepted" ? false : "caption", selfie: !!s.hook?.selfie, filmer: s.hook?.selfie ? "" : filmerText(v, s), beat: s.beat, place: storyPlace(v, s), ...Object.fromEntries(STORY_FIELDS.map((k) => [k, s[k] ?? ""])) })),
   };
 }
 
@@ -2967,7 +2971,7 @@ const STORY_SYSTEM = [
   "1. feature: productFacts are the only true facts about the product. Any part, feature or function not in productFacts is invented (for example a parent push handle, an adjustable or sliding seat, lights, music, a canopy, folding) and must be flagged.",
   "2. negative: text that shows or says the product failing or falling short (the child cannot reach the pedals, it tips over, it breaks, it is hard to assemble). A small conflict must come from the situation or the child, never from the product.",
   "3. holiday: the video's theme. Any other holiday or occasion (for example Father's Day in a Boxing Day video, or any holiday when theme is none) is a mismatch. Negated mentions such as 'no Christmas tree' are fine.",
-  "4. people: when a family is bound, the people must be those members (by name, age, look, ethnicity, clothes). A generic 'father' or 'toddler' with a different look is a mismatch.",
+  `4. people: when a family is bound, people must match those members. Flag any on-screen camera operator action as a people issue and fix it in the rewrite. ${FILMER_VOICE_RULE}`,
   "5. continuity: openings (labels starting with 开头) and body shots must show the same people, the same place and the same time of day. A selfie opening (selfie=true) is filmed somewhere else on purpose (for example in a car): do not flag its place or light.",
   "place is the real 3D set each shot is filmed in. For place problems, flag the shot whose text names a different place than its own place (that text is wrong), never a shot whose text matches its place.",
   "Flag only real problems from these 5 kinds, not style or wording taste. quote = the exact words from the shot. why = one short sentence in plain Simplified Chinese for a non-technical user.",

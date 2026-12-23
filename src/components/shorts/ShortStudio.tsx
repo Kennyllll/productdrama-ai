@@ -115,6 +115,7 @@ import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
 import type { Conflict, StoryIssueKind } from "@/lib/shorts";
 import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
+import { migrateFilmerVoice } from "@/lib/filmer-voice";
 import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
 import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
@@ -1511,6 +1512,16 @@ export function ShortStudio({
                   </label>
                 </div>
 
+                {(() => {
+                  const name = s.hook?.selfie ? undefined : cast.find((m) => m.id === filmerId(v, s, cast))?.name;
+                  const fixed = migrateFilmerVoice(s, name);
+                  return fixed === s ? null : (
+                    <p className="flex flex-wrap items-center gap-2 text-xs text-rose-300">
+                      剧本写了拍摄者入镜做动作；拍摄者只能在镜头后说话。
+                      <button type="button" className={btn} disabled={busy} onClick={() => edit(i, fixed)}>一键改成画外说话（免费）</button>
+                    </p>
+                  );
+                })()}
                 <PromptPreview videoId={v.id} shotId={s.id} dirty={dirty} />
                 </details>
                 </details>
