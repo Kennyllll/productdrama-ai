@@ -178,6 +178,7 @@ export interface ShortShot {
   layout: SetLayout | null;
   /** 按机位截下来的 3D 构图图（视频目录里的文件名），确认构图前必须有 */
   compFile: string | null;
+  cameraGreybox?: { revision: string; video: string; start: string; end: string };
   frameJobId: string | null;
   videoJobId: string | null;
   checkNote: string;
