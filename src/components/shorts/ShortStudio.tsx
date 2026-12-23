@@ -1514,7 +1514,8 @@ export function ShortStudio({
                 </div>
 
                 {(() => {
-                  const name = s.hook?.selfie ? undefined : cast.find((m) => m.id === filmerId(v, s, cast.map((m) => ({ ...m, age: m.age ?? 0 }))))?.name;
+                  const members = cast.flatMap((m) => m.age === undefined || m.role === undefined ? [] : [{ ...m, age: m.age, role: m.role }]);
+                  const name = s.hook?.selfie ? undefined : cast.find((m) => m.id === filmerId(v, s, members))?.name;
                   const fixed = migrateFilmerVoice(s, name);
                   return fixed === s ? null : (
                     <p className="flex flex-wrap items-center gap-2 text-xs text-rose-300">
