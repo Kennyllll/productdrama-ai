@@ -64,6 +64,7 @@ export function ShortSet({
   modelId,
   stage,
   initialSel,
+  initialCamera,
   placeholderProduct,
 }: {
   projectId: string;
@@ -88,6 +89,7 @@ export function ShortSet({
   /** 摆放编辑器每镜要用的数据 */
   stage: Record<string, StageProps>;
   initialSel?: string;
+  initialCamera?: boolean;
   placeholderProduct?: boolean;
 }) {
   const [code, setCode] = useState(shots.some((s) => s.code === initialCode) ? initialCode : shots[0]?.code ?? "");
@@ -96,7 +98,7 @@ export function ShortSet({
   const [listSlot, setListSlot] = useState<HTMLElement | null>(null);
   const [propsSlot, setPropsSlot] = useState<HTMLElement | null>(null);
   const [camSlot, setCamSlot] = useState<HTMLElement | null>(null);
-  const [camSel, setCamSel] = useState(false);
+  const [camSel, setCamSel] = useState(Boolean(initialCamera));
   const [manual, setManual] = useState(false);
   const [live, setLive] = useState<{ figures: FigureSpec[]; bike?: [number, number]; bikeYaw: number; bikeLift: number; bikePitch: number; bikeRoll: number; bikeGround: number; items: SceneItem[] } | null>(null);
   const [camLive, setCamLive] = useState<Pick<SetLayout, "camPos" | "lookAt" | "lens"> | null>(null);

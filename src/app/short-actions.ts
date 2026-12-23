@@ -73,6 +73,7 @@ import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type Templat
 import type { Scene } from "@/lib/shorts-scenes";
 import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision } from "@/lib/model-repo";
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
+import { cameraPathMotion, cameraPose, cameraPreset, cameraStart, rebaseCameraPath, scaleCameraPose } from "@/lib/camera-path";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import { gripCount, gripsBoth, unsupportedBalanceBike, wantsGrip } from "@/lib/stage-rules";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
@@ -286,6 +287,7 @@ function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
     frameModel: prev?.frameModel,
     layout: prev?.layout ?? null,
     compFile: prev?.compFile ?? null,
+    cameraGreybox: prev?.cameraGreybox,
     frameJobId: prev?.frameJobId ?? null,
     videoJobId: prev?.videoJobId ?? null,
     endCard: prev?.endCard,
@@ -557,6 +559,7 @@ export async function setHookSelfieAction(videoId: string, shotId: string, selfi
     s.hook = selfie ? { ...rest, selfie: true, line: nl, ...(_z && nl === (_l ?? "").trim() ? { lineZh: _z } : {}) } : rest;
     // 3D 跟着改：开自拍 = 拿手机的人摆到镜头前；关自拍 = 去掉他，摄影机回到 Hook 预设机位
     if (toggled && s.layout) {
+      const previous = s.layout;
       const stage = (s.hook.libId ? getHook(s.hook.libId)?.stage : undefined) ?? DEFAULT_STAGE;
       const grip = rigOf(v)?.gripY ?? 0.51;
       if (selfie) s.layout = applySelfie(s.layout, stage.view, grip, selfieMe(v, s, []));
@@ -564,6 +567,7 @@ export async function setHookSelfieAction(videoId: string, shotId: string, selfi
         const cam = buildHookLayout({ ...stage, people: [] }, s.layout, grip);
         s.layout = { ...s.layout, lens: cam.lens, camPos: cam.camPos, lookAt: cam.lookAt, figures: (s.layout.figures ?? []).filter((f) => f.id !== "self"), source: cam.source };
       }
+      s.layout = rebaseCameraPath(s.layout, previous, selfie);
       s.compFile = null;
     }
     saveShortVideo(v);
@@ -573,7 +577,7 @@ export async function setHookSelfieAction(videoId: string, shotId: string, selfi
   }
 }
 
-/** 运镜在「生成视频」旁边选：只影响视频提示词，不动 3D 构图和首帧，任何阶段都能改（生成中除外） */
+/** 旧镜头可以在工作台把运镜转为关键帧 */
 export async function setShotMoveAction(videoId: string, shotId: string, kind: string, amount: number): Promise<Result<StudioState>> {
   try {
     const v = load(videoId);
@@ -583,7 +587,15 @@ export async function setShotMoveAction(videoId: string, shotId: string, kind: s
     const ok: SetMove["kind"][] = s.hook?.selfie ? ["static", "handheld"] : ["static", "handheld", "push", "pull", "orbitL", "orbitR", "rise", "lower"];
     if (!ok.includes(kind as SetMove["kind"])) throw new Error(s.hook?.selfie ? "自拍镜头只能固定或手持微晃" : "运镜不存在");
     if (listJobs(videoId).some((j) => j.shotId === s.id && (j.status === "submitting" || j.status === "submitted"))) throw new Error("这一镜正在生成，等生成完再改");
-    s.layout = { ...s.layout, move: { kind: kind as SetMove["kind"], amount: Math.min(1, Math.max(0.1, Number(amount) || 0.5)) } };
+    if (s.layout.cameraPath) throw new Error("这一镜已有运镜关键帧，请到 3D 时间轴修改");
+    const move = { kind: kind as SetMove["kind"], amount: kind === "static" ? 0 : Math.min(1, Math.max(0.1, Number(amount) || 0.5)) };
+    if (s.stage === "draft" && s.hook?.scene !== "car") {
+      const next = cameraStart({ ...s.layout, move, cameraPath: cameraPreset(s.layout, move, s.hook?.selfie) }, Boolean(s.hook?.selfie));
+      if (JSON.stringify(cameraPose(next)) !== JSON.stringify(cameraPose(s.layout))) s.compFile = null;
+      s.layout = next;
+    } else {
+      s.layout = { ...s.layout, move };
+    }
     saveShortVideo(v);
     return { result: state(videoId) };
   } catch (e) {
@@ -2083,7 +2095,15 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   // 骑向镜头时车越来越大、角度一直变，模型最容易画错结构：改成横着骑过画面
   const motion0 = dropSlow(dropGlare(s.motionPrompt.replace(/^English:\s*/i, "")));
   const motion = riding ? dropCameraMoves(motion0).replace(/\b(?:straight |directly )?(?:toward|towards|at|into) (?:the )?(?:camera|lens|viewer|parents|mom|dad|mommy|daddy|them)\b/gi, "forward across the frame, front wheel first") : dropCameraMoves(motion0);
-  const moving = !!s.layout?.move && s.layout.move.kind !== "static";
+  const cameraPath = s.layout?.cameraPath;
+  const moving = cameraPath ? cameraPath.feel > 0 || cameraPathMotion(cameraPath).length > 0 : !!s.layout?.move && s.layout.move.kind !== "static";
+  const shotMove = s.hook?.selfie
+    ? cameraPath
+      ? `The phone stays within arm's reach of the person taking the selfie. ${moveText(s.layout)}`
+      : s.layout?.move?.kind === "handheld"
+        ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift."
+        : moveText(s.layout)
+    : moveText(s.layout);
   // 视频模型常在后半段凭空加一个小孩：写死画面里一共几个人、叫什么
   const famM = castOf(v.families, famOf(s, v))?.members ?? [];
   const figs = s.layout ? figuresOf(s.layout) : [];
@@ -2096,7 +2116,7 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
     : `The product keeps its exact shape, parts and logo in every frame.${s.hook?.scene === "car" ? "" : " It never stands upright by itself: whenever nobody rides it, a hand keeps gripping its handlebar or it leans on something it visibly touches."}${riding ? ` The rider is already seated and ${rigOf(v)?.footY !== undefined ? "pedals" : "pushes along with both feet"} forward at a normal kid's pace, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
 `;
-  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie && s.layout?.move?.kind === "handheld" ? "Camera: the phone is held at arm's length by the person taking the selfie; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Follow any scripted gaze or expression. Otherwise nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : `Same people, wardrobe, room and lighting as the first frame throughout; no new people appear.${cast}`} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally unless the shot calls for holding a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
+  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${shotMove}${s.hook?.selfie ? "" : " Follow any scripted gaze or expression. Otherwise nobody looks into the lens."}\n${op ? `${op}${operatorShows(s.operator, s.layout) ? " Keep what shows of them partly visible and moving naturally through the clip." : ""}\n` : ""}${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : `Same people, wardrobe, room and lighting as the first frame throughout; no new people appear.${cast}`} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally unless the shot calls for holding a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
 }
 
 async function unitPrice(kind: JobKind, s: ShortShot, v: ShortVideo, seconds: number): Promise<number> {
@@ -2636,7 +2656,7 @@ export async function saveShortLayoutAction(videoId: string, shotId: string, lay
     const fam = castOf(v.families, s.family ?? 1)?.members ?? [];
     const filmer = filmerId(v, s, fam);
     const cast = fam.filter((m) => !!s.hook?.selfie || m.id !== filmer).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100 }));
-    const l = l0 ? fillActions(bindFigures(l0, s.description, cast), s.description, fam) : null;
+    const l = l0 ? cameraStart(fillActions(bindFigures(l0, s.description, cast), s.description, fam), Boolean(s.hook?.selfie)) : null;
     if (l) keepActionText(l, s.layout);
     s.layout = l;
     if (l && !s.hook?.selfie) fitOp(s, l.camPos[2], l, !!shotScene(v, s)?.sc.outdoor);
@@ -3341,9 +3361,8 @@ export async function brainShotInputs(videoId: string, shotId: string) {
 
 /** 3D 摆位换到另一台车：摄影机离看点的距离、看点高度（第 3 位是高度）、人偶离车的距离按握把高度比例缩放；产品姿势放平 */
 function scaleLayout(l: NonNullable<ShortShot["layout"]>, k: number): NonNullable<ShortShot["layout"]> {
-  const look: [number, number, number] = [l.lookAt[0], l.lookAt[1], l.lookAt[2] * k];
-  const cam = [0, 1, 2].map((i) => look[i] + (l.camPos[i] - l.lookAt[i]) * k) as [number, number, number];
-  return { ...l, camPos: cam, lookAt: look, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, props: undefined, figures: l.figures?.map((f) => (f.onProduct ? f : { ...f, dx: f.dx * k, dy: f.dy * k })) };
+  const cameraPath = l.cameraPath && { ...l.cameraPath, keys: l.cameraPath.keys.map((key) => scaleCameraPose(key, k)) };
+  return { ...scaleCameraPose(l, k), cameraPath, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, props: undefined, figures: l.figures?.map((f) => (f.onProduct ? f : { ...f, dx: f.dx * k, dy: f.dy * k })) };
 }
 
 /** 存为模板：正文 + 第一个开头的文字、机位、场地内容、家庭位、节日；整条视频级的返工问题并进每镜特殊要求。不存生成结果和花费 */
@@ -3503,7 +3522,7 @@ export async function createFromTemplateAction(projectId: string, templateId: st
     v.shots = tp.shots.map((t) => {
       const { sceneKey, layout, family, special, ...txt } = t;
       const s = cleanShot({ ...txt, id: undefined });
-      s.layout = layout ? scaleLayout(layout, k) : null;
+      s.layout = layout ? cameraStart(scaleLayout(layout, k), Boolean(s.hook?.selfie)) : null;
       const sc = sceneKey ? scenes.get(sceneKey) : undefined;
       if (sc) s.scene = themedScene(sc, sc.versions[sc.versions.length - 1].v, th, text);
       s.family = family;

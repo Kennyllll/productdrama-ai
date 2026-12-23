@@ -21,10 +21,11 @@ import { JobPill } from "@/components/shorts/JobPill";
 import { castOf } from "@/lib/families-repo";
 import { memberKind, roleOf, filmerId, nameRoles } from "@/lib/families";
 import { opString, outdoorOk, parseOp } from "@/lib/shorts-operator";
+import { cameraExportRevision, currentCameraExport } from "@/lib/camera-greybox";
 
 export const dynamic = "force-dynamic";
 
-export default async function ShortSetPage({ params, searchParams }: { params: Promise<{ id: string; videoId: string }>; searchParams: Promise<{ shot?: string; capture?: string; mode?: string; fig?: string; next?: string; run?: string }> }) {
+export default async function ShortSetPage({ params, searchParams }: { params: Promise<{ id: string; videoId: string }>; searchParams: Promise<{ shot?: string; capture?: string; mode?: string; fig?: string; next?: string; run?: string; camera?: string }> }) {
   const { id, videoId } = await params;
   const sp = await searchParams;
   const v = getShortVideo(videoId);
@@ -41,6 +42,9 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       needsCapture: !s.compFile,
       locked: s.stage !== "draft" ? "构图已确认：要改机位先在工作台点“退回构图”" : undefined,
       code: s.id,
+      seconds: s.useSeconds,
+      selfie: s.hook?.selfie,
+      cameraExport: s.layout && s.compFile ? { url: `/api/shorts/${v.id}/camera-path?shot=${encodeURIComponent(s.id)}`, revision: cameraExportRevision(v, s), ready: Boolean(currentCameraExport(v, s)) } : undefined,
       label: labelOf(s, i),
       title: `${labelOf(s, i)} ${s.beat} · ${s.camera || "机位未写"} — ${s.description}`,
       original: autoLayout(s, i),
@@ -168,6 +172,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
           key={`${sp.shot ?? ""}:${sp.capture ?? ""}`}
           stage={stage}
           initialSel={sp.fig}
+          initialCamera={sp.camera === "1"}
           projectId={id}
           videoId={videoId}
           shots={shots.filter((x) => !carIds.has(x.code))}

@@ -1355,7 +1355,7 @@ export function ShortStudio({
                     <span className="font-semibold text-amber-300">你来定</span>
                     <span>镜头：{/特写|近景|中景|全景|远景/.exec(s.camera)?.[0] ?? "中景"}</span>
                     <span>运镜</span>
-                    {s.layout ? (
+                    {s.layout?.cameraPath ? <span className="text-neutral-400">{s.layout.cameraPath.keys.length} 个关键帧</span> : s.layout ? (
 <div className="contents">
                         <select
                           className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm text-neutral-100"
@@ -1383,6 +1383,7 @@ export function ShortStudio({
                         ) : null}
                       </div>
                     ) : null}
+                    {s.hook?.scene !== "car" ? <a href={`/projects/${v.projectId}/shorts/${v.id}/set?shot=${s.id}&camera=1`} className="text-xs text-amber-300 hover:underline">打开 3D 运镜时间轴</a> : null}
                     <span>时长：{s.useSeconds} 秒</span>
                   </div>
                   {s.description ? (
