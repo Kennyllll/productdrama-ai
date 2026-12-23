@@ -31,7 +31,7 @@ import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleTex
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
 import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
 import { allowedPropPrompt } from "@/lib/short-props";
-import { PRODUCT_FRAMING_RULE } from "@/lib/shorts-set";
+import { PRODUCT_FRAMING_RULE, productGroundBlock } from "@/lib/shorts-set";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
 import { uploadToFal as uploadToFalHost } from "@/lib/fal";
 import { falGetImage, falSubmitImage, isFalModel } from "@/lib/fal-image";
@@ -2133,6 +2133,11 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     if (physicsBlock) throw new Error(physicsBlock);
     const l = s.layout;
     if (l?.bike && s.hook?.scene !== "car" && !s.endCard) {
+      if (!/特写|近景|close/i.test(s.camera)) {
+        const len = (getProductModel(v.projectId)?.lengthCm || 80) / 100;
+        const groundBlock = productGroundBlock(l, len);
+        if (groundBlock) throw new Error(groundBlock);
+      }
       const pose = { ...l, figures: figuresOf(l), bikeYaw: l.bikeYaw ?? 0, bikeLift: l.bikeLift ?? 0, bikePitch: l.bikePitch ?? 0, bikeRoll: l.bikeRoll ?? 0, bikeGround: l.bikeGround ?? 0 };
       const rig = rigOf(v);
       if (pose.figures.some((f) => !f.onProduct && wantsGrip(f) && gripCount(f, pose, rig) < (gripsBoth(f) ? 2 : 1)))

@@ -394,6 +394,7 @@ export function ShortSet({
             sceneItems={items}
             glbUrl={glbUrl}
             rig={rig}
+            productLen={st?.productLen}
             initialCode={code}
             codePrefix="#"
             onShotChange={(c) => (setCode(c), setDraft(null), setLive(null), setCamLive(null), setBrainCam(null), setStageDirty(false), setLeaving(false), setSaveError(""), window.history.replaceState(window.history.state, "", `?shot=${c}`))}

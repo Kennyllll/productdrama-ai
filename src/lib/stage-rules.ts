@@ -213,7 +213,7 @@ export const holdsGrip = (f: FigureSpec, d: StagePose, rig: ProductRig) => gripC
 export const needsHolder = (d: StagePose, rig: ProductRig) =>
   !!d.bike && rig.footY === undefined && isUpright(d) && !ridersOf(d).length && !carrierOf(d) && !d.figures.some((f) => holdsGrip(f, d, rig));
 
-function productPoint(d: StagePose, [x, y, z]: P3): P3 {
+export function productPoint(d: Pick<StagePose, "bike"> & Partial<StagePose>, [x, y, z]: P3): P3 {
   const pitch = -rad(d.bikePitch || 0);
   const roll = rad(d.bikeRoll || 0);
   const yaw = rad((d.bikeYaw || 0) - 90);
