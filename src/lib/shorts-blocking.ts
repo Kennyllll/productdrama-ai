@@ -1,6 +1,6 @@
 // 按 3D 摆位自动写出“画面里有什么、在哪里、什么姿态”。每次保存 3D 都会变，提示词以这段为准。
 import type { SetLayout } from "@/lib/production-repo";
-import { figureDims, figuresOf, presetPose, rideOf, type FigureSpec, type P3, type ProductRig } from "@/lib/figures";
+import { figureDims, figuresOf, handReach, presetPose, rideOf, type FigureSpec, type P3, type ProductRig } from "@/lib/figures";
 import { facingText } from "@/lib/shorts-set";
 
 type V3 = [number, number, number];
@@ -159,7 +159,7 @@ export function handContacts(f: FigureSpec, l: SetLayout, rig: ProductRig | null
   return (["handL", "handR"] as const).map((k) => {
     if (!f.custom?.[k]) return null;
     const w = toThree(f, l, rig, j[k]);
-    return grips.some((g) => near(w, g)) ? "grip" : near(w, seat) ? "seat" : Math.hypot(...sub(w, back)) < 0.18 ? "back" : null;
+    return grips.some((g) => near(w, g)) && handReach(f, k, r) >= 0 ? "grip" : near(w, seat) ? "seat" : Math.hypot(...sub(w, back)) < 0.18 ? "back" : null;
   });
 }
 

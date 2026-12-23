@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { estimateRig, KB002_RIG, type FigureSpec } from "@/lib/figures";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { handContacts } from "@/lib/shorts-blocking";
-import { unsupportedBalanceBike, gripHandlebar, touchSeat } from "@/lib/stage-rules";
+import { unsupportedBalanceBike, gripCount, gripHandlebar, touchSeat } from "@/lib/stage-rules";
 import { attachCarried, carryBlock, carryHand, castTextIssues, freeSpot, isStructure, isUpright, itemAt, holdsGrip, itemLabel, needsHolder, needsPusher, normalizeStage, relSpot, rideBlock, roomBox, stageRuleIssues, stageTextNotes, viewScore, wallBetween, type StagePose } from "@/lib/stage-rules";
 
 const fig = (o: Partial<FigureSpec> = {}): FigureSpec => ({ id: "f1", kind: "child", pose: "stand", onProduct: false, dx: 1, dy: 0, yaw: 0, ...o });
@@ -34,6 +34,19 @@ test("平衡车可骑、握车把、扶车座、手提或放倒", () => {
     doc([], { bikeRoll: 90 }),
     doc([], { bike: undefined }),
   ]) assert.equal(unsupportedBalanceBike(supported, rig, []), "");
+});
+
+test("目标点对上但手臂够不到时不算扶住，自动摆位为高矮人偶找到可达的握把", () => {
+  const rig = KB002_RIG;
+  const d = doc([fig({ h: 0.86, action: "双手握车把" })], { bikeYaw: 33 });
+  const posed = gripHandlebar(d, d.figures[0], rig, true, [-1, -2]);
+  assert.equal(gripCount(posed, d, rig), 2);
+  const tooLow = { ...posed, custom: { ...posed.custom, hip: [0, 0.05, 0] as [number, number, number] } };
+  assert.equal(gripCount(tooLow, d, rig), 0);
+  for (const cam of [[1, -2], [-1, 2]] as [number, number][]) {
+    const adult = fig({ kind: "adult", h: 1.83, action: "一只手扶着车把" });
+    assert.equal(gripCount(gripHandlebar(d, adult, rig, false, cam), d, rig), 1);
+  }
 });
 
 test("车上已有人：别人的「骑」点不了，并说出是谁", () => {

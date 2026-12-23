@@ -215,6 +215,15 @@ export function figureDims(kind: FigureKind, h?: number) {
 }
 
 /** 预设姿态 → 完整目标 */
+export function handReach(f: FigureSpec, hand: "handL" | "handR", ride: RideRig): number {
+  const d = figureDims(f.kind, f.h);
+  const p = { ...presetPose(f.kind, f.pose === "ride" && !f.onProduct ? "stand" : f.pose, ride, f.h), ...f.custom };
+  const t = p[hand];
+  const torso = d.torso - 0.03 * d.H;
+  const shoulderX = p.hip[0] + (hand === "handL" ? d.sh : -d.sh);
+  return d.ua + d.fa - 0.001 - Math.hypot(t[0] - shoulderX, t[1] - p.hip[1] - torso * Math.cos(p.lean), t[2] - p.hip[2] - torso * Math.sin(p.lean));
+}
+
 export function presetPose(kind: FigureKind, pose: FigurePose, ride: RideRig = rideOf(KB002_RIG), h?: number): Required<PoseTargets> {
   const d = figureDims(kind, h);
   const H = d.H;

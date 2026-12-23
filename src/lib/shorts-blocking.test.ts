@@ -7,10 +7,10 @@ import { promptConflicts } from "@/lib/shorts-conflicts";
 
 const r = rideOf(KB002_RIG);
 const lay = (figures: FigureSpec[]): SetLayout => ({ lens: 26, camPos: [0, -3, 1.2], lookAt: [0, 0, 0.4], bike: [0, 0], bikeYaw: 0, aspect: 9 / 16, source: "test", figures });
-const fig = (o: Partial<FigureSpec> = {}): FigureSpec => ({ id: "f1", kind: "child", pose: "stand", onProduct: false, dx: -0.2, dy: 0, yaw: 180, ...o });
+const fig = (o: Partial<FigureSpec> = {}): FigureSpec => ({ id: "f1", kind: "child", pose: "stand", onProduct: false, dx: -0.12, dy: 0, yaw: 180, ...o });
 // yaw 180 时人偶本地坐标 = three.js 坐标 - 人偶位置；车把握把在 (∓gripX, gripY, seatBack - gripZ)
-const grip = (sx: number): P3 => [sx * r.gripX + 0.2, r.gripY, KB002_RIG.seatBack - r.gripZ];
-const onGrips = { handL: grip(-1), handR: grip(1) };
+const grip = (sx: number): P3 => [sx * r.gripX + 0.12, r.gripY, KB002_RIG.seatBack - r.gripZ];
+const onGrips = { handL: grip(1), handR: grip(-1), hip: [0, 0.42, 0] as P3 };
 const person = (l: SetLayout) => blockingText(l, KB002_RIG).split("Person 1: ")[1] ?? "";
 const shot = (l: SetLayout, framePrompt = "", motionPrompt = "") => ({ layout: l, description: "", framePrompt, motionPrompt });
 

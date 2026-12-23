@@ -5,7 +5,7 @@ import type { Conflict, ShortShot } from "@/lib/shorts";
 import { figureInFrame, handContacts } from "@/lib/shorts-blocking";
 import { BACK_CAM, FACE_RE, productView } from "@/lib/shorts-set";
 import { stripNeg } from "@/lib/shorts-sync";
-import { adultTooClose, GRIP_RE as GRIP, gripHandlebar, gripsBoth, SEAT_RE as SEAT, touchSeat, type StagePose } from "@/lib/stage-rules";
+import { adultTooClose, GRIP_RE as GRIP, gripCount, gripHandlebar, gripsBoth, SEAT_RE as SEAT, touchSeat, type StagePose } from "@/lib/stage-rules";
 
 const RIDE_EN = /\b(?:rid(?:e|es|ing)\b|straddl\w*|astride|seated on|sit(?:s|ting)? on (?:the |its |a )?(?:bike|seat|saddle|product|balance))/i;
 const RIDE_ZH = /骑|跨坐|跨在|坐在(?:车|平衡车|座)/;
@@ -69,8 +69,8 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     if (!ride && /蹲/.test(a) && !crouched(f)) fig(`${who}的动作写了蹲，3D 人偶不是蹲姿`);
     if (!ride && /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit") fig(`${who}的动作写了坐，3D 人偶不是坐姿`);
     if (!ride && rig && l.bike) {
-      const grips = handContacts(f, l, rig).filter((h) => h === "grip").length;
-      if ((GRIP.test(a) || GRIP.test(f.actionEn ?? "")) && !grips) fig(`${who}的动作写扶车把，3D 里手没碰到车把`);
+      const grips = gripCount(f, l as unknown as StagePose, rig);
+      if ((GRIP.test(a) || GRIP.test(f.actionEn ?? "")) && grips < (gripsBoth(f) ? 2 : 1)) fig(`${who}的动作写扶车把，3D 里手没碰到车把`);
       else if ((SEAT.test(a) || SEAT.test(f.actionEn ?? "")) && !handContacts(f, l, rig).includes("seat")) fig(`${who}的动作写扶车座，3D 里手没碰到车座`);
       if (grips && !HANDLE.test(a) && !/扶|握|推/.test(a)) fig(`${who}在 3D 里手放在车把上，动作栏没写${f.action ? "" : "（动作栏是空的）"}`);
     }

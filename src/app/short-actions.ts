@@ -74,7 +74,7 @@ import type { Scene } from "@/lib/shorts-scenes";
 import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision } from "@/lib/model-repo";
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
-import { unsupportedBalanceBike } from "@/lib/stage-rules";
+import { gripCount, gripsBoth, unsupportedBalanceBike, wantsGrip } from "@/lib/stage-rules";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
 import { cleanCarDraft, cleanShotNotes, dropGlare, dropSlow, frameLimit, refLines } from "@/lib/prompt-clean";
 import { captionIssues, castConflicts, fullSync, placeOf, rigOf, syncOf } from "@/lib/shorts-sync-state";
@@ -2130,6 +2130,13 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   if (kind !== "scene") {
     const physicsBlock = balanceBikeBlock(v, s);
     if (physicsBlock) throw new Error(physicsBlock);
+    const l = s.layout;
+    if (l?.bike && s.hook?.scene !== "car" && !s.endCard) {
+      const pose = { ...l, figures: figuresOf(l), bikeYaw: l.bikeYaw ?? 0, bikeLift: l.bikeLift ?? 0, bikePitch: l.bikePitch ?? 0, bikeRoll: l.bikeRoll ?? 0, bikeGround: l.bikeGround ?? 0 };
+      const rig = rigOf(v);
+      if (pose.figures.some((f) => !f.onProduct && wantsGrip(f) && gripCount(f, pose, rig) < (gripsBoth(f) ? 2 : 1)))
+        throw new Error("有人写了扶车把，但手还够不到握把：打开 3D，把人移近或调整姿势，再保存构图。");
+    }
   }
   if (kind === "video" && s.hook?.selfie && !s.hook.line?.trim()) throw new Error("自拍台词必填：在「生成视频」旁边填");
   const checks = {
