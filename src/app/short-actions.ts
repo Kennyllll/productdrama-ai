@@ -33,7 +33,7 @@ import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/fil
 import { hasChineseSpeech, hasHan, migrateSpokenQuotes, shotHasChineseSpeech, SPEECH_BLOCK, SPOKEN_LANGUAGE_RULE } from "@/lib/short-speech";
 import { allowedPropPrompt } from "@/lib/short-props";
 import { PRODUCT_FRAMING_RULE, PRODUCT_LOGO_RULE, PRODUCT_MOTION_RULE, productGroundBlock, productPresentation } from "@/lib/shorts-set";
-import { productProxySize } from "@/lib/scene-motion";
+import { noviceProductDimensions } from "@/lib/novice-framing";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
 import { uploadToFal as uploadToFalHost } from "@/lib/fal";
 import { falGetImage, falSubmitImage, isFalModel } from "@/lib/fal-image";
@@ -2177,12 +2177,11 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const l = s.layout;
     if (l?.bike && s.hook?.scene !== "car" && !s.endCard) {
       if (fullProductShot(s)) {
-        const model = getProductModel(v.projectId);
-        const [proxyWidth, proxyHeight, proxyLength] = productProxySize(getProduct(v.projectId)?.bible.find((f) => f.key === "size")?.value);
-        const proxy = v.studioProductOnly && !model;
-        const len = proxy ? proxyLength : (model?.lengthCm || 80) / 100;
-        const cad = model?.cad?.ok ? model.cad : undefined;
-        const { safe, large } = productPresentation(l, len, proxy ? proxyHeight : cad?.heightCm ? cad.heightCm / 100 : rigOf(v)?.gripY, proxy ? proxyWidth : cad?.widthCm ? cad.widthCm / 100 : undefined);
+        const model = modelFor(v.projectId, v.colorId);
+        const { length: len, height, width } = noviceProductDimensions(
+          getProduct(v.projectId)?.bible.find((f) => f.key === "size")?.value,
+          model ?? (v.studioProductOnly ? null : { lengthCm: null }), rigOf(v)?.gripY);
+        const { safe, large } = productPresentation(l, len, height, width);
         if (!safe || !large) throw new Error(`产品${safe ? "拍得太小" : "贴边或没拍全"}：退回构图，在 3D 点「按构图规则对准」，再保存并确认构图。`);
         const groundBlock = v.studioProductOnly && !shotHasPeople(s) ? "" : productGroundBlock(l, len);
         if (groundBlock) throw new Error(groundBlock);

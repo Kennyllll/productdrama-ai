@@ -30,4 +30,4 @@ export function middleware(req: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/((?!_next/|favicon.ico).*)"] };
+export const config = { matcher: ["/((?!_next/|favicon\\.ico$|pd-cjk-sc\\.otf$|pd-cjk-sc-OFL\\.txt$|api/novice-product/?$).*)"] };

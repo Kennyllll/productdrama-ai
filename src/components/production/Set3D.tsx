@@ -9,6 +9,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { saveSetLayoutAction } from "@/app/production-actions";
 import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
 import { frameShot, MOVES } from "@/lib/shorts-set";
+import { frameNoviceLayout, noviceCameraPreset } from "@/lib/novice-framing";
 import { alignCameraStart, cameraDuration, cameraFrameCount, cameraFrameSize, cameraPose, cameraPreset, cameraStart, cleanCameraPath, MAX_CAMERA_BATCH, MAX_CAMERA_KEYS, MAX_CAMERA_UPLOAD, rebaseCameraPath, sampleCamera, type CameraPath, type CameraPose } from "@/lib/camera-path";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { itemAt, itemLabel, roomBox, wallBetween } from "@/lib/stage-rules";
@@ -635,7 +636,7 @@ export function Set3D({
       ray.setFromCamera(ndc, mapCam);
       return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
     };
-    let drag: { handle: Handle | "pan" | `figure:${string}`; x: number; z: number; pointerX: number } | null = null;
+    let drag: { handle: Handle | "pan" | `figure:${string}`; x: number; z: number; pointerX: number; offsetX: number; offsetY: number } | null = null;
     const down = (e: PointerEvent) => {
       const p = ground3(e);
       if (!p) return;
@@ -654,18 +655,27 @@ export function Set3D({
       const rect = mapEl.getBoundingClientRect();
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height), mapCam);
-      const productHit = novice && l.bike && !timelineShot.current.locked && ray.intersectObject(bike, true).length > 0;
+      const figures = figuresOf(l);
+      const hit = novice && !timelineShot.current.locked
+        ? ray.intersectObjects(l.bike ? [bike, figGroup] : [figGroup], true)[0]?.object
+        : undefined;
+      let root = hit;
+      while (root?.parent && root.parent !== figGroup && root !== bike) root = root.parent;
+      const figure = root?.parent === figGroup ? figures[figGroup.children.indexOf(root)] : undefined;
+      const modelHandle = figure ? (figure.onProduct && l.bike ? "bike" : `figure:${figure.id}` as const) : root === bike ? "bike" : undefined;
       const best = cands.sort((a, b) => a[1] - b[1])[0];
-      const handle = productHit ? "bike" : best && best[1] < near ? best[0] : "pan";
-      drag = { handle, x: p.x, z: p.z, pointerX: e.clientX };
+      const handle = modelHandle ?? (best && best[1] < near ? best[0] : "pan");
+      const movingFigure = figures.find((f) => handle === `figure:${f.id}`);
+      const center = novice && (handle === "bike" || movingFigure) ? [(l.bike?.[0] ?? 0) + (movingFigure?.dx ?? 0), (l.bike?.[1] ?? 0) + (movingFigure?.dy ?? 0)] : null;
+      drag = { handle, x: p.x, z: p.z, pointerX: e.clientX, offsetX: center ? center[0] - p.x : 0, offsetY: center ? center[1] + p.z : 0 };
       mapEl.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
       if (!drag) return;
       const p = ground3(e);
       if (!p) return;
-      const bx = Math.round(p.x * 100) / 100;
-      const by = Math.round(-p.z * 100) / 100;
+      const bx = Math.round((p.x + drag.offsetX) * 100) / 100;
+      const by = Math.round((-p.z + drag.offsetY) * 100) / 100;
       if (drag.handle === "pan") {
         if (novice) {
           azimuth += (e.clientX - drag.pointerX) * 0.009;
@@ -937,6 +947,10 @@ export function Set3D({
           {compact ? <p className="text-sm font-medium text-white">相机</p> : null}
           <Slider label="焦段" value={layout.lens} min={12} max={200} step={1} unit="mm" onChange={(v) => update({ lens: v })} />
           <Slider label="机位高度" value={camHeight} min={0.05} max={Math.max(4, Math.ceil(camHeight))} step={0.05} unit="米" onChange={(v) => update({ camPos: [layout.camPos[0], layout.camPos[1], v] })} />
+          {novice && layout.bike ? <button type="button" disabled={pending || Boolean(shot.locked)} onClick={() => {
+            update(frameNoviceLayout(layout, productLen ?? 0.8, productHeight ?? 0.6, productWidth ?? 0.36, shot.selfie));
+            scrub(0);
+          }}>按构图规则对准</button> : null}
           {compact ? (
             <>
               <Slider label="看向点高度" value={layout.lookAt[2]} min={-2} max={20} step={0.05} unit="米" onChange={(v) => update({ lookAt: [layout.lookAt[0], layout.lookAt[1], v] })} />
@@ -1027,9 +1041,12 @@ export function Set3D({
                 <select value="" onChange={async (e) => {
                   const kind = e.target.value as SetMove["kind"];
                   if (!kind || (layout.cameraPath && !await askConfirm("套用预设会替换已有关键帧，继续吗？"))) return;
-                  const base = cameraStart(layout, Boolean(shot.selfie));
+                  const start = cameraStart(layout, Boolean(shot.selfie));
                   const move = { kind, amount: kind === "static" ? 0 : 0.5 };
-                  update({ ...cameraPose(base), move, cameraPath: cameraPreset(base, move, shot.selfie) });
+                  const fit = novice && start.bike && !trial && !shot.selfie;
+                  const dims = [productLen ?? 0.8, productHeight ?? 0.6, productWidth ?? 0.36] as const;
+                  const base = fit ? frameNoviceLayout(start, ...dims) : start;
+                  update({ ...cameraPose(base), move, cameraPath: fit ? noviceCameraPreset(base, move, ...dims) : cameraPreset(base, move, shot.selfie) });
                   scrub(0);
                 }} className="rounded border border-white/10 bg-neutral-950 px-2 py-1 text-white">
                   <option value="">选择后套用</option>

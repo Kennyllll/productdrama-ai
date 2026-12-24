@@ -11,8 +11,8 @@ const rectangle = (a: Point, b: Point): FrameBox => ({
 
 export function FirstFrameFraming({ url, disabled, onFit }: { url: string; disabled: boolean; onFit: (box: FrameBox) => string }) {
   const start = useRef<Point | null>(null);
+  const image = useRef<HTMLImageElement>(null);
   const [box, setBox] = useState<FrameBox | null>(null);
-  const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("");
   const point = (e: PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -24,7 +24,7 @@ export function FirstFrameFraming({ url, disabled, onFit }: { url: string; disab
     <p>在第一张画面里拖出一个框，刚好围住整个产品。对齐后还可以微调开头，后面的镜头位置会一起移动。</p>
     <div role="group" aria-label="在第一张画面上框选产品" className="relative w-fit max-w-full cursor-crosshair touch-none select-none"
       onPointerDown={(e) => {
-        if (!ready || !e.isPrimary || e.button !== 0) return;
+        if (!image.current?.naturalWidth || !e.isPrimary || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         start.current = point(e);
         setBox(rectangle(start.current, start.current));
@@ -38,7 +38,7 @@ export function FirstFrameFraming({ url, disabled, onFit }: { url: string; disab
       }}
       onPointerCancel={() => { start.current = null; setBox(null); }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt="第一张画面" className="pointer-events-none block max-h-80 max-w-full rounded" draggable={false} onLoad={() => setReady(true)} onError={() => setStatus("没能加载第一张画面，请刷新后再试。")} />
+      <img ref={image} src={url} alt="第一张画面" className="pointer-events-none block max-h-80 max-w-full rounded" draggable={false} onError={() => setStatus("没能加载第一张画面，请刷新后再试。")} />
       {box ? <div aria-hidden="true" className="pointer-events-none absolute border-2 border-amber-400 bg-amber-400/15"
         style={{ left: `${box.left * 100}%`, top: `${box.top * 100}%`, width: `${(box.right - box.left) * 100}%`, height: `${(box.bottom - box.top) * 100}%` }} /> : null}
     </div>

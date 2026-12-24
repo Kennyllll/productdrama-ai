@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "ProductDrama CJK";
+  src: url("/pd-cjk-sc.otf") format("opentype");
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
 }
@@ -7,7 +13,7 @@
 body {
   background: #0a0a0a;
   color: #e5e5e5;
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "ProductDrama CJK", system-ui, sans-serif;
 }
 
 /* 顶部换页进度条 */

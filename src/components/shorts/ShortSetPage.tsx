@@ -11,7 +11,7 @@ import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
 import { videoTheme } from "@/lib/shorts";
 import { autoLayout, BACK_CAM, lowerProductFrame } from "@/lib/shorts-set";
 import { autoStage, normLayout } from "@/lib/auto-stage";
-import { KB002_RIG } from "@/lib/figures";
+import { KB002_RIG, rideKindOf } from "@/lib/figures";
 import { castLayout, fillActions, seatsOf } from "@/lib/auto-cast";
 import { basisOf, shotChecks } from "@/lib/shorts-sync";
 import { activeItems, findTheme, type SceneItem } from "@/lib/shorts-scenes";
@@ -24,7 +24,7 @@ import { parseOp } from "@/lib/shorts-operator";
 import { cameraExportRevision, currentCameraExport } from "@/lib/camera-greybox";
 import { rebaseCameraPath } from "@/lib/camera-path";
 import { NoviceStage } from "@/components/novice/NoviceStage";
-import { productProxySize } from "@/lib/scene-motion";
+import { frameNoviceLayout, noviceProductDimensions, restNoviceBalanceBike } from "@/lib/novice-framing";
 
 export interface ShortSetPageProps {
   params: Promise<{ id: string; videoId: string }>;
@@ -159,21 +159,25 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
     }),
   );
   if (novice) {
-    const size = getProduct(id)?.bible.find((field) => field.key === "size")?.value;
-    const [width, height, length] = productProxySize(size, base?.lengthCm);
+    const product = getProduct(id);
+    const size = product?.bible.find((field) => field.key === "size")?.value;
+    const rig = base ? getRig(base.id) : null;
+    const { width, height, length } = noviceProductDimensions(size, model, (rig ?? KB002_RIG).gripY);
     const eligible = shots.filter((s) => !carIds.has(s.code));
     const selected = eligible.find((s) => s.code === sp.shot) ?? eligible.find((s) => !s.accepted) ?? eligible[0];
     if (!selected) return <p className="nv-card">这条短片没有需要三维摆位的镜头。可以直接去第 3 步查看。</p>;
+    const original = v.studioProductOnly && rideKindOf(product?.rideKind, product?.category) === "balance"
+      ? restNoviceBalanceBike(selected.original, width)
+      : selected.original;
     return <NoviceStage key={selected.code} projectId={id} videoId={videoId}
-      shot={{ ...selected, original: v.studioProductOnly ? selected.original : stage[selected.code].layout }}
+      shot={{ ...selected, original: !selected.locked && !stage[selected.code].closeUp && !stage[selected.code].noProduct
+        ? frameNoviceLayout(original, length, height, width, selected.selfie) : original }}
       shots={eligible.map((s) => ({ code: s.code, label: s.label ?? s.code }))}
       sceneItems={v.studioProductOnly ? {} : sceneItems}
       glbUrl={model ? `/api/models/${model.id}` : null}
       productSize={size} productLengthCm={base?.lengthCm}
-      productLen={model ? stage[selected.code].productLen ?? length : length}
-      productWidth={model ? stage[selected.code].productWidth : width}
-      productHeight={model ? stage[selected.code].productHeight : height}
-      rig={base ? getRig(base.id) : null} />;
+      productLen={length} productWidth={width} productHeight={height}
+      rig={rig} />;
   }
   return (
     <>
