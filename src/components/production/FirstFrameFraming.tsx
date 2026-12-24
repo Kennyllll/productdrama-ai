@@ -20,9 +20,9 @@ export function FirstFrameFraming({ url, disabled, onFit }: { url: string; disab
     return { x: unit((e.clientX - r.left) / r.width), y: unit((e.clientY - r.top) / r.height) };
   };
   return <details className="space-y-2">
-    <summary className="cursor-pointer text-white">按首帧对齐起幅</summary>
-    <p>在实际首帧上拖一个框，刚好围住整个产品。对齐后可继续微调起幅，后续运镜会跟着平移。</p>
-    <div role="group" aria-label="在首帧上框选产品" className="relative w-fit max-w-full cursor-crosshair touch-none select-none"
+    <summary className="cursor-pointer text-white">按第一张画面对齐镜头开头</summary>
+    <p>在第一张画面里拖出一个框，刚好围住整个产品。对齐后还可以微调开头，后面的镜头位置会一起移动。</p>
+    <div role="group" aria-label="在第一张画面上框选产品" className="relative w-fit max-w-full cursor-crosshair touch-none select-none"
       onPointerDown={(e) => {
         if (!ready || !e.isPrimary || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -38,7 +38,7 @@ export function FirstFrameFraming({ url, disabled, onFit }: { url: string; disab
       }}
       onPointerCancel={() => { start.current = null; setBox(null); }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt="实际首帧" className="pointer-events-none block max-h-80 max-w-full rounded" draggable={false} onLoad={() => setReady(true)} onError={() => setStatus("没能加载首帧，请刷新后再试。")} />
+      <img src={url} alt="第一张画面" className="pointer-events-none block max-h-80 max-w-full rounded" draggable={false} onLoad={() => setReady(true)} onError={() => setStatus("没能加载第一张画面，请刷新后再试。")} />
       {box ? <div aria-hidden="true" className="pointer-events-none absolute border-2 border-amber-400 bg-amber-400/15"
         style={{ left: `${box.left * 100}%`, top: `${box.top * 100}%`, width: `${(box.right - box.left) * 100}%`, height: `${(box.bottom - box.top) * 100}%` }} /> : null}
     </div>

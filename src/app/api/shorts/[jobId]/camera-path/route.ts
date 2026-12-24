@@ -28,10 +28,10 @@ async function lookup(req: Request, { params }: Context) {
 export async function GET(req: Request, context: Context) {
   const found = await lookup(req, context);
   const type = found?.query.get("file");
-  if (!found || (type !== "video" && type !== "start" && type !== "end")) return error("没有灰模文件", 404);
+  if (!found || (type !== "video" && type !== "start" && type !== "end")) return error("找不到 3D 预览文件，请先导出", 404);
   const { v, s } = found;
   const name = currentCameraExport(v, s)?.[type];
-  if (!name || !filePattern.test(name)) return error("没有灰模文件", 404);
+  if (!name || !filePattern.test(name)) return error("找不到 3D 预览文件，请先导出", 404);
   const mime = type === "video" ? "video/mp4" : "image/png";
   return fileResponse(req, path.join(videoDir(v.projectId, v.id), name), mime, {
     "Content-Disposition": `attachment; filename="${name}"`,
@@ -46,12 +46,12 @@ export async function POST(req: Request, context: Context) {
   const revision = cameraExportRevision(v, s);
   if (req.headers.get("x-camera-revision") !== revision) return error("镜头已更新，请刷新后再导出", 409);
   const length = Number(req.headers.get("content-length"));
-  if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_CAMERA_BATCH) return error("灰模文件过大或不完整", 413);
+  if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_CAMERA_BATCH) return error("3D 预览文件太大或不完整，请缩短镜头后重新导出", 413);
   if (!req.headers.get("content-type")?.startsWith("multipart/form-data;")) return error("需要上传 PNG 帧", 415);
   const batch = req.headers.get("x-camera-batch") ?? "";
   const offset = Number(req.headers.get("x-camera-offset") ?? NaN);
   const count = cameraFrameCount(s.useSeconds);
-  if (!/^[a-f0-9-]{36}$/.test(batch) || !Number.isInteger(offset) || offset < 0 || offset >= count) return error("无效的灰模上传批次", 400);
+  if (!/^[a-f0-9-]{36}$/.test(batch) || !Number.isInteger(offset) || offset < 0 || offset >= count) return error("无法读取这批 3D 预览图片，请重新导出", 400);
   const key = `${v.id}:${s.id}`;
   if (inProgress.has(key)) return error("这一镜正在导出", 409);
   inProgress.add(key);
@@ -67,7 +67,7 @@ export async function POST(req: Request, context: Context) {
     const data = await req.formData().catch(() => null);
     const frames = data?.getAll("frame");
     const { width, height } = cameraFrameSize(layout.aspect);
-    if (!frames?.length || offset + frames.length > count) return error("灰模帧数不对，请重试", 400);
+    if (!frames?.length || offset + frames.length > count) return error("3D 预览的图片张数不对，请重试", 400);
     let previous: BatchProgress;
     if (offset === 0) {
       const rawPath = data?.get("cameraPath");
@@ -78,9 +78,9 @@ export async function POST(req: Request, context: Context) {
         if (typeof rawPath === "string") cameraPath = cleanCameraPath(JSON.parse(rawPath));
         if (typeof rawMotion === "string") sceneMotion = cleanSceneMotion(JSON.parse(rawMotion));
       } catch {
-        return error("无效的灰模运镜路径", 400);
+        return error("无法读取镜头移动设置，请保存构图后重新导出", 400);
       }
-      if (!cameraPath || (rawMotion != null && !sceneMotion)) return error("无效的灰模运镜或动作路径", 400);
+      if (!cameraPath || (rawMotion != null && !sceneMotion)) return error("无法读取镜头移动或动作设置，请保存构图后重新导出", 400);
       previous = { next: 0, bytes: 0, cameraPath, sceneMotion };
       await mkdir(directory, { recursive: true });
       await Promise.allSettled((await readdir(directory)).filter((name) => batchPattern.test(name)).map(async (name) => {
@@ -90,18 +90,18 @@ export async function POST(req: Request, context: Context) {
       await mkdir(dir);
     } else {
       const stored = await readFile(manifest, "utf8").catch(() => null);
-      if (!stored) return error("灰模上传批次未开始，请重试", 409);
+      if (!stored) return error("没收到上一批 3D 预览图片，请重新导出", 409);
       previous = JSON.parse(stored);
-      if (previous.next !== offset || !previous.cameraPath) return error("灰模上传批次不匹配，请重新导出", 409);
+      if (previous.next !== offset || !previous.cameraPath) return error("收到的 3D 预览图片顺序不对，请重新导出", 409);
     }
     ownsBatch = true;
     for (const [i, file] of frames.entries()) {
-      if (typeof file === "string" || file.type !== "image/png" || !file.size || file.size > width * height * 4 + 64 * 1024) return error("收到无效的灰模 PNG", 400);
+      if (typeof file === "string" || file.type !== "image/png" || !file.size || file.size > width * height * 4 + 64 * 1024) return error("收到的 3D 预览图片无效，请重新导出", 400);
       previous.bytes += file.size;
-      if (previous.bytes > MAX_CAMERA_UPLOAD) return error("灰模文件过大", 413);
+      if (previous.bytes > MAX_CAMERA_UPLOAD) return error("3D 预览文件太大，请缩短镜头后重新导出", 413);
       const bytes = Buffer.from(await file.arrayBuffer());
       const info = await sharp(bytes, { limitInputPixels: width * height }).metadata().catch(() => null);
-      if (info?.format !== "png" || info.width !== width || info.height !== height || (info.pages ?? 1) > 1) return error("灰模 PNG 尺寸不正确", 400);
+      if (info?.format !== "png" || info.width !== width || info.height !== height || (info.pages ?? 1) > 1) return error("3D 预览图片大小不对，请重新导出", 400);
       await writeFile(path.join(dir, `${offset + i}.png`), bytes);
     }
     const next = offset + frames.length;
@@ -123,7 +123,7 @@ export async function POST(req: Request, context: Context) {
     if (old) await Promise.allSettled([old.video, old.start, old.end].filter((filename) => filePattern.test(filename)).map((filename) => rm(path.join(directory, filename), { force: true })));
     return Response.json({ ok: true });
   } catch {
-    return error("灰模没有合成成功，请检查 ffmpeg 后重试", 500);
+    return error("3D 预览视频未能合成，请重试。仍然失败，请联系管理员检查视频工具", 500);
   } finally {
     inProgress.delete(key);
     await Promise.allSettled([

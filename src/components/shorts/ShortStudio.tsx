@@ -1086,9 +1086,9 @@ export function ShortStudio({
                       ? "下一步：① 确认构图（免费）"
                       : "下一步：点右边「自动摆好（免费）」"
                     : s.stage === "comp_ok"
-                      ? hfReady ? "下一步：② 生成首帧（先弹审批框）" : "生成要先在左边「设置」填 Higgsfield Key"
+                      ? hfReady ? "下一步：② 生成第一张画面（先确认费用）" : "生成要先在左边「设置」填 Higgsfield Key"
                       : s.stage === "frame_ready"
-                        ? "下一步：检查首帧，点 ③ 首帧通过 或 首帧不行"
+                        ? "下一步：检查第一张画面，点 ③ 画面通过 或 画面不合格"
                         : s.stage === "frame_ok"
                           ? "下一步：④ 生成视频（先弹审批框）"
                           : s.stage === "video_ready"
@@ -1393,7 +1393,7 @@ export function ShortStudio({
                         ) : null}
                       </div>
                     ) : null}
-                    {s.hook?.scene !== "car" ? <a href={`/projects/${v.projectId}/shorts/${v.id}/set?shot=${s.id}&camera=1`} className="text-xs text-amber-300 hover:underline">打开 3D 运镜时间轴</a> : null}
+                    {s.hook?.scene !== "car" ? <a href={`/projects/${v.projectId}/shorts/${v.id}/set?shot=${s.id}&camera=1`} className="text-xs text-amber-300 hover:underline">打开 3D 镜头移动时间轴</a> : null}
                     <span>时长：{s.useSeconds} 秒</span>
                   </div>
                   {s.description ? (
@@ -1773,7 +1773,7 @@ export function ShortStudio({
                         }
                         onClick={() => open("frame")}
                       >
-                        {s.stage === "frame_ready" ? "重做首帧…" : "生成首帧…"}
+                        {s.stage === "frame_ready" ? "重做第一张画面…" : "生成第一张画面…"}
                       </button>
                       ) : null}
                       {s.stage === "comp_ok" && frames.some((j) => j.id === s.frameJobId && j.status === "completed") && compSavedAt(s.compFile) <= Date.parse(frames.find((j) => j.id === s.frameJobId)!.createdAt) ? (
@@ -1802,7 +1802,7 @@ export function ShortStudio({
                         };
                         return (
                           <>
-                            {handIssues.length || (bad && !fc?.product?.length && !brandIssues.length) ? null : gate(bad ? "frame_ok_force" : "frame_ok", bad ? (brandIssues.length ? "管理员：确认商标误报，再放行" : fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "首帧通过", s.stage === "frame_ready")}
+                            {handIssues.length || (bad && !fc?.product?.length && !brandIssues.length) ? null : gate(bad ? "frame_ok_force" : "frame_ok", bad ? (brandIssues.length ? "管理员：确认商标误报，再放行" : fc?.product?.length ? "管理员：确认是误报，放行" : "我看过了，仍然通过") : unchecked ? "没自动检查：我对照产品照看过了，通过" : "画面通过", s.stage === "frame_ready")}
                             {fc && (s.stage === "frame_ready" || s.stage === "frame_ok") ? (
                               !handIssues.length && (fc.pass || (s.stage === "frame_ok" && !fc.failed)) ? (
                                 <>
@@ -1919,7 +1919,7 @@ export function ShortStudio({
                       })()}
                       {gate(
                         "frame_reject",
-                        "首帧不行",
+                        "画面不合格",
                         (s.stage === "frame_ready" || s.stage === "frame_ok") && !(s.stage === "frame_ready" && s.frameCheck?.jobId === s.frameJobId && !!s.frameCheck && !s.frameCheck.pass && !s.frameCheck.failed && !s.frameCheck.product?.length),
                       )}
                     </div>
@@ -2865,7 +2865,7 @@ export function ShortStudio({
             ) : null}
             {go && !canvasMode ? (
               <button className={`${primary} ml-auto`} disabled={!!autoFrame} onClick={() => setFocus(go)}>
-                {autoFrame ? "摆好 3D 再点" : "去做这一镜 →"}
+                {autoFrame ? "等 3D 摆好再打开这一镜" : "打开下一镜"}
               </button>
             ) : null}
             {gaps.length || noAngle.length ? (
@@ -2962,7 +2962,7 @@ export function ShortStudio({
       ) : null}
       {!arkReady ? (
         <p className="rounded-md bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-          尚未配置火山方舟 Key：只拍产品的镜头不能用原有方式，可改用 Higgsfield 灰模动作参考。
+          尚未配置火山方舟密钥：只拍产品的镜头不能用原有方式，可让 Higgsfield 参考 3D 预览视频来生成。
         </p>
       ) : null}
       {productPhotos === 0 ? (
@@ -3090,7 +3090,7 @@ export function ShortStudio({
                 </p>
                 <p className="mt-1 text-xs text-neutral-500">{c.people}</p>
                 <p className="mt-1 text-xs text-neutral-400">{c.why}</p>
-                <p className="mt-1 text-xs text-sky-300">CTA：{c.ctaCaption}</p>
+                <p className="mt-1 text-xs text-sky-300">引导观众行动的字幕：{c.ctaCaption}</p>
               </button>
             ))}
           </div>
@@ -3359,10 +3359,10 @@ function Approval({
             生成方式
             <select className={input} value={pending.useReferenceVideo ? "greybox" : "default"} onChange={(e) => { setAck(false); onChange({ useReferenceVideo: e.target.value === "greybox", referenceQuoteRequested: false }); }}>
               <option value="default" disabled={!videoRoutes?.original}>原有方式</option>
-              <option value="greybox" disabled={!videoRoutes?.reference}>灰模动作参考 · Higgsfield</option>
+              <option value="greybox" disabled={!videoRoutes?.reference}>让 Higgsfield 参考 3D 预览视频</option>
             </select>
           </label>
-          {pending.useReferenceVideo ? <p className="text-xs text-neutral-400">480p。估价会把首帧和灰模上传给 Higgsfield，不会生成视频。还没导出？<a className="underline" href={`/projects/${projectId}/shorts/${videoId}/set?shot=${pending.shotId}&camera=1`}>打开 3D 运镜时间轴</a>。</p> : null}
+          {pending.useReferenceVideo ? <p className="text-xs text-neutral-400">480p。估价会把第一张画面和 3D 预览视频上传给 Higgsfield，不会生成视频。还没导出？<a className="underline" href={`/projects/${projectId}/shorts/${videoId}/set?shot=${pending.shotId}&camera=1`}>打开 3D 镜头移动时间轴</a>。</p> : null}
           <label className="flex items-center justify-between text-neutral-400">
             生成时长（秒）
             <input
@@ -3445,7 +3445,7 @@ function Approval({
               <div key={c.msg} className="flex flex-wrap items-center gap-2">
                 <span className="flex-1">• {c.msg}</span>
                 <button type="button" className="rounded border border-amber-300/50 px-2 py-0.5 hover:bg-amber-400/10" onClick={() => onFix(c, false)}>
-                  {c.fix === "3d" ? "去 3D 改" : "去改文字"}
+                  {c.fix === "3d" ? "打开 3D 构图修改" : "打开分镜文字修改"}
                 </button>
                 {c.fix === "text" ? (
                   <button type="button" className="rounded border border-amber-300/50 px-2 py-0.5 hover:bg-amber-400/10" onClick={() => onFix(c, true)}>

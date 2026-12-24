@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shortConceptPrompt } from "@/lib/ai/short-prompts";
-import { BRAND_REDO, HAND_REDO, findTemplate } from "@/lib/shorts";
+import { BRAND_REDO, HAND_REDO, findTemplate, shortTemplateDisplay } from "@/lib/shorts";
 import { approvedPriceMatches, STORY_CHECK_USD, visualCheckUsd } from "@/lib/short-check-cost";
 import { defaultBudget, finalSeconds, hookBudget, quoteJob, shotCuts, waitingFor, type GenJob, type ShortShot, type ShortVideoData } from "./shorts";
 
@@ -142,6 +142,13 @@ test("出创意：已选的家庭和节日写进提示词，不让 AI 编出奶�
   assert.match(user, /出场人物只能是这几个人/);
   assert.match(user, /不要写生日、圣诞/);
   assert.doesNotMatch(user, /不同受众 \/ 节日/);
+});
+
+test("送礼模板用中文显示，但不改生成提示词", () => {
+  const template = findTemplate("pov-gift");
+  assert.equal(shortTemplateDisplay(template).label, "家长视角送礼");
+  assert.match(shortTemplateDisplay(template).description, /评论里留下指定词/);
+  assert.match(shortConceptPrompt(template, "TC003", "", []).user, /POV 送礼/);
 });
 
 test("首帧次数从这一版 3D 构图算起：换模型重存构图后，之前出的首帧不占默认次数", () => {

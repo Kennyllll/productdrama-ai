@@ -166,7 +166,7 @@ export function AppShell({ children, projects, trial: initialTrial }: { children
             家庭库
           </NavLink>
           <NavLink href="/hooks" active={pathname.startsWith("/hooks")}>
-            Hook 库
+            视频开头库
           </NavLink>
           <NavLink href="/easter-eggs" active={pathname.startsWith("/easter-eggs")}>
             彩蛋角色

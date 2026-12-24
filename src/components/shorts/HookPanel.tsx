@@ -136,13 +136,13 @@ export function HookPanel({ videoId, lib, shot, targetId, setHref, onDone, onClo
     if (!name) return;
     start(async () => {
       const r = await saveHookAsLibAction(videoId, shot.id, name);
-      setMsg(r.error ? `⚠ ${r.error}` : `已存进 Hook 库：「${name}」`);
+      setMsg(r.error ? `⚠ ${r.error}` : `已存进视频开头库：「${name}」`);
     });
   };
   return (
     <div className="space-y-2 rounded-lg border border-amber-400/30 bg-neutral-900 p-3 text-xs text-neutral-300">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium text-white">{shot ? `开头「${h?.name}」的 Hook 属性` : targetId ? "把开头换成 Hook 库里的套路" : "从 Hook 库做一个开头"}</span>
+        <span className="font-medium text-white">{shot ? `开头「${h?.name}」的设置` : targetId ? "从视频开头库换一个开头" : "用视频开头库的模板做开头"}</span>
         <select className={sel} value={libId} disabled={pending || !!shot} onChange={(e) => pick(e.target.value)}>
           {lib.map((x) => (
             <option key={x.id} value={x.id}>

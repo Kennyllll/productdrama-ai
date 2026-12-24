@@ -10,7 +10,7 @@ import { productRefFiles } from "@/app/short-actions";
 import { getProductModel } from "@/lib/model-repo";
 import { loadKit } from "@/lib/product-kit";
 import { findLocalProject, getProduct, listAssets } from "@/lib/repo";
-import { SHORT_TEMPLATES } from "@/lib/shorts";
+import { SHORT_TEMPLATES, shortTemplateDisplay } from "@/lib/shorts";
 import { finalPath, getJob, getShortVideo, listJobs, shortCheckSpend, toJobView } from "@/lib/shorts-repo";
 import { syncOf } from "@/lib/shorts-sync-state";
 import { runningOf } from "@/lib/shorts-runs";
@@ -41,7 +41,7 @@ export default async function ShortVideoPage({ params, searchParams }: { params:
           productNoun={findLocalProject(id)?.name.match(/平衡车|三轮车|滑板车|自行车|扭扭车|学步车|推车/)?.[0] ?? "产品"}
           cast={(castOf(video.families, 1)?.members ?? []).map((m) => ({ id: m.id, name: m.name, age: m.age, role: m.role }))}
         initial={{ video, jobs, checkSpend: shortCheckSpend(video), sync: syncOf(video), running: runningOf(videoId, (id) => getJob(id)?.status === "completed") }}
-        templates={SHORT_TEMPLATES.map((t) => ({ id: t.id, label: t.label, look: t.look }))}
+        templates={SHORT_TEMPLATES.map((t) => ({ id: t.id, label: shortTemplateDisplay(t).label, look: t.look }))}
         hfReady={hfPublicInfo().configured}
         arkReady={arkPublicInfo().configured}
         aiReady={aiPublicInfo().configured}

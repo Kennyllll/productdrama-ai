@@ -118,11 +118,11 @@ function ShotNode({ data }: NodeProps<Node<{ shotId: string }>>) {
   const n = framesOf(c.jobs, s.id).length;
   const next = {
     draft: ["等构图", "摆好人、产品和镜头后确认构图。", "去确认构图"],
-    comp_ok: ["等首帧", "构图已确认，可以生成第一张画面。", "去生成首帧"],
-    frame_ready: ["等你检查", "先看第一张画面，没问题再做视频。", "检查首帧"],
-    frame_ok: ["等视频", "首帧已通过，可以生成视频。", "去生成视频"],
-    video_ready: ["等你检查", "看视频，合格后点采用。", "检查视频"],
-    accepted: ["已采用", "这段已可用于成片。", "查看镜头"],
+    comp_ok: ["等第一张画面", "构图已确认，可以生成第一张画面。", "生成第一张画面"],
+    frame_ready: ["等你检查", "先看第一张画面，没问题再做视频。", "检查第一张画面"],
+    frame_ok: ["等视频", "第一张画面已通过检查，可以生成视频。", "生成这一镜的视频"],
+    video_ready: ["等你检查", "看视频，合格后点采用。", "看这一镜的视频"],
+    accepted: ["已采用", "这段已可用于成片。", "看这一镜的视频"],
   }[s.stage];
   const active = status?.tone === "busy" || !!status?.why;
   return (
@@ -194,13 +194,13 @@ function VersionNode({ data }: NodeProps<Node<{ shotId: string; job: string }>>)
   );
 }
 
-function Res({ title, tone, children }: { title: string; tone: string; children: React.ReactNode }) {
+function Res({ title, tone, hint, children }: { title: string; tone: string; hint: string; children: React.ReactNode }) {
   return (
     <div className={`relative w-52 rounded-xl border-2 bg-neutral-900 p-2 shadow-xl ${tone}`}>
       <Handle type="source" position={Position.Right} id="use" className={`${pin} !bg-neutral-200`} />
       <div className="mb-1 text-sm font-bold text-white">{title}</div>
       {children}
-      <p className="mt-1 text-[11px] text-neutral-400">把这张卡拖到镜头卡上，或从右边圆点拉线到镜头 = 这一镜用它</p>
+      <p className="mt-1 text-[11px] text-neutral-400">{hint}</p>
     </div>
   );
 }
@@ -208,7 +208,7 @@ function Res({ title, tone, children }: { title: string; tone: string; children:
 function ProductNode() {
   const c = useCtx();
   return (
-    <Res title={`产品 · ${c.product.name}`} tone="border-amber-400/60">
+    <Res title={`产品 · ${c.product.name}`} tone="border-amber-400/60" hint="每一镜都用这个产品，不用拖卡片或连线。">
       {c.product.img ? (
         <RecoverableImage src={c.product.img} alt={`${c.product.name}的实物照`} className="h-28 w-full rounded-md bg-white object-contain" />
       ) : (
@@ -229,7 +229,7 @@ function FamilyNode({ data }: NodeProps<Node<{ slot: string }>>) {
   const f = c.families.find((x) => x.slot === data.slot);
   const assigned = Boolean(f?.members.length);
   return (
-    <Res title={`模特家庭 · ${f?.name ?? ""}`} tone="border-sky-400/60">
+    <Res title={`模特家庭 · ${f?.name ?? ""}`} tone="border-sky-400/60" hint="不用连线。想让某一镜换成这家人，把这张卡拖到那一镜上，或从右侧圆点拉线到镜头卡顶部的圆点。">
       <div className="grid grid-cols-3 gap-1">
         {(f?.members ?? []).map((m) => (
           <div key={m.name} className="text-center">
@@ -251,7 +251,7 @@ function SceneNode({ data }: NodeProps<Node<{ sceneId: string }>>) {
   const sc = c.scenes.find((x) => x.id === data.sceneId);
   const shot = c.video.shots.find((s) => s.scene?.id === data.sceneId) ?? c.video.shots[0];
   return (
-    <Res title={`场景 · ${sc?.name ?? ""}`} tone="border-emerald-400/60">
+    <Res title={`场景 · ${sc?.name ?? ""}`} tone="border-emerald-400/60" hint="不用连线。想让某一镜改用这个场地，把这张卡拖到那一镜上，或从右侧圆点拉线到镜头卡顶部的圆点。">
       {sc?.img ? <RecoverableImage src={sc.img} alt={`${sc.name}的场地照片`} className="h-28 w-full rounded-md bg-neutral-800 object-cover" /> : <div className="flex h-28 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有场地照片</div>}
       <p className="mt-1 text-[11px] text-neutral-400">{sc?.img ? "场地有参考照片" : "可先使用 3D 场地安排布置"}</p>
       {shot ? <Link className={`${btn} mt-2 inline-block`} href={`/projects/${c.video.projectId}/shorts/${c.video.id}/set?shot=${shot.id}&mode=stage`}>查看场地</Link> : null}
@@ -702,7 +702,7 @@ export function ShotCanvas(p: Props) {
         ▶ 按连线预览
       </button>
       <span className="text-center text-[11px] text-neutral-400">{saved ? "已自动保存" : "保存中…"}</span>
-      <span className="text-[11px] text-neutral-400">{p.embedded ? "拖卡片摆位置 · 素材卡拖到镜头上 = 这一镜用它 · 滚轮缩放" : "拖卡片随便摆 · 从「结尾」拉线到下一镜「开头」 · 素材卡拖到镜头上 = 这一镜用它 · 滚轮缩放"}</span>
+      <span className="text-[11px] text-neutral-400">可拖动卡片整理画布，滚动鼠标滚轮缩放。{!p.embedded ? "要安排播放顺序，从一镜的「结尾」拉线到下一镜的「开头」。" : null}</span>
     </>
   );
   return (
@@ -726,6 +726,19 @@ export function ShotCanvas(p: Props) {
           onEdgesDelete={onEdgesDelete}
           deleteKeyCode={["Backspace", "Delete"]}
           colorMode="dark"
+          ariaLabelConfig={{
+            "controls.ariaLabel": "画布缩放工具",
+            "controls.zoomIn.ariaLabel": "放大画布",
+            "controls.zoomOut.ariaLabel": "缩小画布",
+            "controls.fitView.ariaLabel": "显示全部卡片",
+            "controls.interactive.ariaLabel": "锁定或解锁画布",
+            "minimap.ariaLabel": "画布缩略图",
+            "handle.ariaLabel": "连线点",
+            "node.a11yDescription.default": "按回车键或空格键选中卡片，按删除键移除，按 Esc 键取消。",
+            "node.a11yDescription.keyboardDisabled": "按回车键或空格键选中卡片，再按方向键移动。按删除键移除，按 Esc 键取消。",
+            "node.a11yDescription.ariaLiveMessage": ({ x, y }) => `已移动选中的卡片，新位置：横向 ${x}，纵向 ${y}。`,
+            "edge.a11yDescription.default": "按回车键或空格键选中连线，按删除键移除，按 Esc 键取消。",
+          }}
           minZoom={0.15}
           defaultViewport={p.embedded ? undefined : firstView}
           onInit={initializeViewport}

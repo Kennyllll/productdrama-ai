@@ -66,7 +66,7 @@ export function GlobalRuns() {
           </p>
           <div className="mt-1 flex gap-3 text-xs">
             <Link className="text-amber-300 underline" href={`/projects/${r.projectId}/shorts/${r.videoId}`} onClick={() => setDone((d) => d.filter((x) => x !== r))}>
-              去看看
+              打开这条短片
             </Link>
             <button type="button" className="text-neutral-400" onClick={() => setDone((d) => d.filter((x) => x !== r))}>
               知道了

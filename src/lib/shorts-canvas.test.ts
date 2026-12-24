@@ -85,14 +85,15 @@ test("按连线定导出顺序：开头在前、正文全连、片尾在最后�
 });
 
 test("画布镜头状态：做好、出视频中和任务失败", () => {
-  const shots = [shot("done", "accepted"), shot("video", "video_ready"), shot("error", "video_ready")];
+  const shots = [shot("done", "accepted"), shot("video", "video_ready"), shot("error", "video_ready"), shot("review", "video_ready")];
   const status = canvasCardStatus(shots, undefined, {
     video: { kind: "video" },
     error: { kind: "video", error: "视频生成超时" },
   });
-  assert.deepEqual(status.done, { text: "做好了", tone: "done", button: "看 · 重做" });
-  assert.deepEqual(status.video, { text: "出视频中", tone: "busy", button: "看一看" });
-  assert.deepEqual(status.error, { text: "要你看一眼", tone: "attention", why: "视频生成超时", button: "去看" });
+  assert.deepEqual(status.done, { text: "做好了", tone: "done", button: "看这一镜的视频" });
+  assert.deepEqual(status.video, { text: "正在生成视频", tone: "busy", button: "查看这一镜的进度" });
+  assert.deepEqual(status.error, { text: "生成遇到问题", tone: "attention", why: "视频生成超时", button: "查看生成问题" });
+  assert.deepEqual(status.review, { text: "等你检查视频", tone: "attention", button: "看这一镜的视频" });
 });
 
 test("自动制作暂停时只把正文顺序中的第一个未完成镜头标为要人检查", () => {
@@ -104,9 +105,9 @@ test("自动制作暂停时只把正文顺序中的第一个未完成镜头标�
   ];
   const auto = { status: "paused" as const, why: "首帧不对" } as ShortVideo["autopilot"];
   const status = canvasCardStatus(shots, auto, {});
-  assert.deepEqual(status["body-1"], { text: "要你看一眼", tone: "attention", why: "首帧不对", button: "去看" });
-  assert.deepEqual(status["body-2"], { text: "还没做", tone: "idle", button: "看一看" });
-  assert.equal(status.hook.text, "等你看");
+  assert.deepEqual(status["body-1"], { text: "自动制作已暂停", tone: "attention", why: "首帧不对", button: "查看暂停原因" });
+  assert.deepEqual(status["body-2"], { text: "还没做", tone: "idle", button: "打开这一镜" });
+  assert.deepEqual(status.hook, { text: "等你检查第一张画面", tone: "attention", button: "检查第一张画面" });
   assert.equal(status.done.tone, "done");
 });
 

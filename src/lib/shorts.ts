@@ -39,7 +39,7 @@ export function shotHasPeople(s: Pick<ShortShot, "hook" | "layout">): boolean {
 export const videoModelOf = (s: Pick<ShortShot, "hook" | "layout">) => (shotHasPeople(s) ? HF_VIDEO_MODEL : VIDEO_MODEL);
 export const videoUsdPerSec = (s: Pick<ShortShot, "hook" | "layout">, r: VideoResolution) => (shotHasPeople(s) ? HF_VIDEO_USD_PER_SEC : VIDEO_USD_PER_SEC)[r];
 export const videoModelLabel = (model: string) =>
-  model === REFERENCE_VIDEO_MODEL ? "Higgsfield Seedance 2.5（灰模动作参考）" : model === BAR_PATCH_MODEL ? "FLUX Kontext 遮罩重画（fal）" : model === SHORT_FRAME_MODEL ? "Seedream 4.5（fal）" : model === FRAME_MODEL ? "Sunburst（Higgsfield）" : model === VIDEO_MODEL ? "火山方舟 Seedance 2.5（只拍产品）" : model === HF_VIDEO_MODEL ? "Higgsfield Seedance 2.5（画面有人：方舟不收真人脸）" : model;
+  model === REFERENCE_VIDEO_MODEL ? "Higgsfield Seedance 2.5（参考 3D 预览视频）" : model === BAR_PATCH_MODEL ? "FLUX Kontext 遮罩重画（fal）" : model === SHORT_FRAME_MODEL ? "Seedream 4.5（fal）" : model === FRAME_MODEL ? "Sunburst（Higgsfield）" : model === VIDEO_MODEL ? "火山方舟 Seedance 2.5（只拍产品）" : model === HF_VIDEO_MODEL ? "Higgsfield Seedance 2.5（画面有人：方舟不收真人脸）" : model;
 export const VIDEO_MIN_SEC = 4;
 export const VIDEO_MAX_SEC = 12;
 /** Sunburst 首帧实测平均约 $0.10/张；估价接口能返回金额时以接口为准 */
@@ -120,6 +120,12 @@ export const SHORT_TEMPLATES: ShortTemplate[] = [
 ];
 
 export const findTemplate = (id: string) => SHORT_TEMPLATES.find((t) => t.id === id) ?? SHORT_TEMPLATES[0];
+
+export function shortTemplateDisplay(template: ShortTemplate) {
+  return template.id === "pov-gift"
+    ? { label: "家长视角送礼", description: "用手机竖着拍，像家长随手记录。开头用一句字幕吸引观众，接着拍送礼、上车试骑和骑给家人看；结尾请观众在评论里留下指定词。拍三段，产品以组装好的样子出场，不拍拆箱。" }
+    : { label: template.label, description: template.description };
+}
 
 export interface ShortConcept {
   id: string;

@@ -277,7 +277,7 @@ export function ShortSet({
       {saveError ? <p role="alert" className="rounded-lg bg-rose-400/10 px-3 py-2 text-sm text-rose-200">保存 3D 失败：{saveError}</p> : null}
       {lockedMsg && st?.accepted ? (
         <p className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-          {canTrial ? "这一镜的视频已采用。可以试拍运镜和导出灰模，正式布景和视频不变。" : "这一镜的视频已采用，这里只能看。要改：回镜头点「退回返工」，写一句哪里不对。"}
+          {canTrial ? "这一镜的视频已采用。可以试试镜头怎么移动，也能导出 3D 预览视频；正式布景和视频不变。" : "这一镜的视频已采用，这里只能看。要改：回镜头点「退回返工」，写一句哪里不对。"}
           <Link href={`/projects/${projectId}/shorts/${videoId}?shot=${code}`} className="rounded border border-amber-400/50 px-2 py-0.5 text-amber-100 hover:bg-amber-400/10">
             回镜头
           </Link>

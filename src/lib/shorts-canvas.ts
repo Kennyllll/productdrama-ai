@@ -69,26 +69,26 @@ export function canvasCardStatus(
   for (const shot of shots) {
     if (shot.endCard) continue;
     if (shot.stage === "accepted") {
-      result[shot.id] = { text: "做好了", tone: "done", button: "看 · 重做" };
+      result[shot.id] = { text: "做好了", tone: "done", button: "看这一镜的视频" };
       continue;
     }
 
     const run = running[shot.id];
     if (run?.error) {
-      result[shot.id] = { text: "要你看一眼", tone: "attention", why: run.error, button: "去看" };
+      result[shot.id] = { text: "生成遇到问题", tone: "attention", why: run.error, button: "查看生成问题" };
       continue;
     }
     if (run) {
-      result[shot.id] = { text: run.kind === "frame" ? "出图中" : "出视频中", tone: "busy", button: "看一看" };
+      result[shot.id] = { text: run.kind === "frame" ? "正在生成第一张画面" : "正在生成视频", tone: "busy", button: "查看这一镜的进度" };
       continue;
     }
     if (auto?.status === "paused" && activeId === shot.id) {
-      result[shot.id] = { text: "要你看一眼", tone: "attention", why: auto.why, button: "去看" };
+      result[shot.id] = { text: "自动制作已暂停", tone: "attention", why: auto.why, button: "查看暂停原因" };
       continue;
     }
     if (auto?.status === "running") {
       if (activeId !== shot.id) {
-        result[shot.id] = { text: "等前面", tone: "idle", button: "看一看" };
+        result[shot.id] = { text: "等前面的镜头", tone: "idle", button: "打开这一镜" };
         continue;
       }
       const text: Record<ShortShot["stage"], string> = {
@@ -99,16 +99,18 @@ export function canvasCardStatus(
         video_ready: "检查视频",
         accepted: "做好了",
       };
-      result[shot.id] = { text: text[shot.stage], tone: "busy", button: "看一看" };
+      result[shot.id] = { text: text[shot.stage], tone: "busy", button: "查看这一镜的进度" };
       continue;
     }
 
     if ((shot.stage === "draft" || shot.stage === "comp_ok") && !shot.frameJobId) {
-      result[shot.id] = { text: "还没做", tone: "idle", button: "看一看" };
+      result[shot.id] = { text: "还没做", tone: "idle", button: "打开这一镜" };
     } else if (shot.stage === "frame_ready" || shot.stage === "video_ready") {
-      result[shot.id] = { text: "等你看", tone: "attention", button: "去看" };
+      result[shot.id] = shot.stage === "frame_ready"
+        ? { text: "等你检查第一张画面", tone: "attention", button: "检查第一张画面" }
+        : { text: "等你检查视频", tone: "attention", button: "看这一镜的视频" };
     } else {
-      result[shot.id] = { text: "首帧好了", tone: "idle", button: "看一看" };
+      result[shot.id] = { text: "第一张画面已做好", tone: "idle", button: "打开这一镜" };
     }
   }
 

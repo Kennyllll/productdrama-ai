@@ -4,7 +4,7 @@ import { NewShortForm } from "@/components/shorts/NewShortForm";
 import { ShortSteps } from "@/components/shorts/ShortSteps";
 import { Card, PageHeader, Tag } from "@/components/ui";
 import { findLocalProject, getProduct, listAssets } from "@/lib/repo";
-import { budgetOf, finalSeconds, findTemplate, MAX_USD_PER_SECOND, SHORT_TEMPLATES } from "@/lib/shorts";
+import { budgetOf, finalSeconds, findTemplate, MAX_USD_PER_SECOND, SHORT_TEMPLATES, shortTemplateDisplay } from "@/lib/shorts";
 import { finalPath, listProjectJobs, listShortVideos, shortCheckSpend, toJobView } from "@/lib/shorts-repo";
 import { shortSpend } from "@/lib/spend";
 import fs from "node:fs";
@@ -57,7 +57,7 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
                       <div>
                         <p className="font-medium text-white">{v.title}</p>
                         <p className="text-xs text-neutral-400">
-                          {findTemplate(v.templateId).label} · {v.shots.length} 镜 / {secs} 秒 · 已采用 {accepted}/{v.shots.length} · {v.resolution}
+                          {shortTemplateDisplay(findTemplate(v.templateId)).label} · {v.shots.length} 镜 / {secs} 秒 · 已采用 {accepted}/{v.shots.length} · {v.resolution}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 text-xs">
@@ -88,7 +88,7 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
               gaps={productGapsOf(id)}
               colors={loadKit(id).colors}
               projectId={id}
-              templates={SHORT_TEMPLATES.map((t) => ({ id: t.id, label: t.label, description: t.description, needsPackaging: Boolean(t.needsPackaging) }))}
+              templates={SHORT_TEMPLATES.map((t) => ({ id: t.id, ...shortTemplateDisplay(t), needsPackaging: Boolean(t.needsPackaging) }))}
               saved={listTemplates().map((t) => ({ id: t.id, name: t.name, v: t.v, theme: t.theme, themeText: t.themeText, shots: t.shots.length, fromProduct: t.fromProduct, needsPackaging: Boolean(findTemplate(t.baseTemplateId).needsPackaging) }))}
               hasPackaging={listAssets(id).some((a) => a.kind === "packaging_photo")}
               families={listFamilies().map((f) => ({ id: f.id, name: f.name, who: f.members.map((m) => m.name).join("、") }))}

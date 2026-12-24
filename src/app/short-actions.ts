@@ -40,6 +40,7 @@ import { arkFindTask, arkGetTask, arkSubmitVideo, arkUsd, isArkModel, type ArkVi
 import { assetPath, findLocalProject, getProduct, listAssets } from "@/lib/repo";
 import {
   findTemplate,
+  shortTemplateDisplay,
   FRAME_MODEL,
   FRAME_USD_FALLBACK,
   jobModelOf,
@@ -195,7 +196,7 @@ export async function createShortVideoAction(projectId: string, title: string, t
     const th = findTheme(theme).id;
     const text = th === "custom" ? themeText.trim().slice(0, 300) : "";
     if (th === "custom" && !text) throw new Error("自定义节日要写清楚是什么节日");
-    const t = title.trim().slice(0, 60) || `${findTemplate(templateId).label} · ${listShortVideos(projectId).length + 1}`;
+    const t = title.trim().slice(0, 60) || `${shortTemplateDisplay(findTemplate(templateId)).label} · ${listShortVideos(projectId).length + 1}`;
     const id = createShortVideo(projectId, t, findTemplate(templateId).id, { theme: th, themeText: text || undefined });
     const fams = cleanFams(families);
     if (fams) {
@@ -2237,13 +2238,13 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   let referenceInput: Prepared["referenceInput"];
   let pricing: ReturnType<typeof referenceVideoPrice> | undefined;
   if (reference) {
-    if (!greybox || !s.layout || !/^camera-[a-f0-9-]+-video\.mp4$/.test(greybox.video)) throw new Error("先到 3D 运镜时间轴导出这一镜的灰模 MP4");
+    if (!greybox || !s.layout || !/^camera-[a-f0-9-]+-video\.mp4$/.test(greybox.video)) throw new Error("先打开 3D 镜头移动时间轴，导出这一镜的 3D 预览视频");
     if (s.stage !== "frame_ok" && s.stage !== "video_ready") throw new Error("请先通过首帧检查；已采用的镜头需要先退回返工");
     if (!Number.isFinite(secs) || secs < VIDEO_MIN_SEC || secs > VIDEO_MAX_SEC) throw new Error(`生成时长必须在 ${VIDEO_MIN_SEC}–${VIDEO_MAX_SEC} 秒之间`);
     const first = s.frameJobId ? getJob(s.frameJobId) : null;
     const file = first && jobFilePath(first);
     const greyFile = path.join(videoDir(v.projectId, v.id), greybox.video);
-    if (!first || first.videoId !== v.id || first.shotId !== s.id || !file || !fs.existsSync(file) || !fs.existsSync(greyFile)) throw new Error("首帧或灰模文件不存在，请重新选择首帧或导出灰模");
+    if (!first || first.videoId !== v.id || first.shotId !== s.id || !file || !fs.existsSync(file) || !fs.existsSync(greyFile)) throw new Error("找不到第一张画面或 3D 预览视频，请重新选择第一张画面或导出 3D 预览视频");
     const creds = getHfCreds();
     if (!creds.keyId || !creds.secret) throw new Error("请先在设置里配置 Higgsfield");
     const [image, video] = await Promise.all([

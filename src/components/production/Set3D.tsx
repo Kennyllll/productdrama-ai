@@ -605,7 +605,7 @@ export function Set3D({
       const ctx = cv.getContext("2d");
       const rgba = new Uint8Array(width * height * 4);
       try {
-        if (!ctx) throw new Error("浏览器没有画出灰模");
+        if (!ctx) throw new Error("浏览器未能绘制 3D 预览，请刷新后再试");
         const img = ctx.createImageData(width, height);
         for (let i = 0; i < count; i++) {
           if (disposed || l !== layoutRef.current || s.code !== timelineShot.current.code) throw new Error("镜头已更改，请重新导出");
@@ -616,7 +616,7 @@ export function Set3D({
           for (let y = 0; y < height; y++) img.data.set(rgba.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4);
           ctx.putImageData(img, 0, 0);
           const frame = await new Promise<Blob | null>((resolve) => cv.toBlob(resolve, "image/png"));
-          if (!frame) throw new Error("浏览器没有生成灰模帧");
+          if (!frame) throw new Error("浏览器未能绘制 3D 预览画面，请刷新后再试");
           await onFrame(frame, i, count);
         }
       } finally {
@@ -744,7 +744,7 @@ export function Set3D({
     const existing = exportState?.code === code && exportState?.ready;
     const status = (message: string, busy = false, ready = Boolean(existing)) => setExportState({ code, status: message, busy, ready });
     setPlaying(false);
-    status("正在渲染灰模…", true);
+    status("正在生成 3D 预览视频…", true);
     try {
       const batch = crypto.randomUUID();
       let data = new FormData();
@@ -758,25 +758,25 @@ export function Set3D({
         }
         const response = await fetch(url, { method: "POST", headers: { "x-camera-revision": revision, "x-camera-batch": batch, "x-camera-offset": String(offset) }, body: data });
         const result = await response.json().catch(() => null);
-        if (!response.ok || (last ? !result?.ok : result?.next !== next)) throw new Error(result?.error ?? "灰模导出未完成，请重试");
+        if (!response.ok || (last ? !result?.ok : result?.next !== next)) throw new Error(result?.error ?? "3D 预览视频未导出，请重试");
         offset = next;
         batchBytes = 0;
         data = new FormData();
       };
       await renderFramesRef.current(exportPath, async (frame, i, count) => {
         bytes += frame.size;
-        if (bytes > MAX_CAMERA_UPLOAD) throw new Error("这段灰模太大，请缩短镜头后再试");
+        if (bytes > MAX_CAMERA_UPLOAD) throw new Error("3D 预览视频太大，请缩短镜头后再试");
         if (batchBytes + frame.size > MAX_CAMERA_BATCH - 128 * 1024) await upload(i, false);
         data.append("frame", frame, `${i}.png`);
         batchBytes += frame.size;
         if (i === count - 1) {
           status("正在上传并合成 MP4…", true);
           await upload(count, true);
-        } else if ((i + 1) % 6 === 0) status(`正在渲染灰模 ${i + 1}/${count}…`, true);
+        } else if ((i + 1) % 6 === 0) status(`正在生成 3D 预览视频 ${i + 1}/${count}…`, true);
       });
-      status("灰模 MP4 和首尾帧已保存。", false, true);
+      status("3D 预览视频和开头、结尾图片已保存。", false, true);
     } catch (e) {
-      status(e instanceof Error ? e.message : "灰模导出未完成，请重试");
+      status(e instanceof Error ? e.message : "3D 预览视频未导出，请重试");
     }
   };
 
@@ -833,7 +833,7 @@ export function Set3D({
   const resetCam = () => {
     const o = shot.original;
     update({ camPos: o.camPos, lookAt: o.lookAt, lens: o.lens });
-    setMsg(layout.cameraPath ? "相机放回自动位置了。点「记一个关键帧」把这个机位记进运镜。" : "相机放回自动位置了，人和车没动；点「保存」才生效");
+    setMsg(layout.cameraPath ? "相机放回自动位置了。点「记一个关键帧」保存这个时间点的镜头位置。" : "相机放回自动位置了，人和车没动；点「保存」才生效");
   };
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -968,8 +968,8 @@ export function Set3D({
         </fieldset>
         {onSave && !captureOnly ? (
           <section className="mt-3 space-y-2 rounded-xl border border-white/10 bg-neutral-900/70 p-4 text-xs text-neutral-400">
-            <h3 className="text-sm font-medium text-white">{trial ? "运镜时间轴 · 试拍" : "运镜时间轴"}</h3>
-            {trial ? <p className="text-amber-200">{shot.accepted ? "已采用的镜头" : "已锁定的镜头"}：这里改的运镜和动作只用于试拍导出，不会改已保存的构图或已采用的视频。切换镜头或刷新会丢弃试拍草稿。</p> : null}
+            <h3 className="text-sm font-medium text-white">{trial ? "镜头移动时间轴 · 试拍" : "镜头移动时间轴"}</h3>
+            {trial ? <p className="text-amber-200">{shot.accepted ? "已采用的镜头" : "已锁定的镜头"}：这里改的镜头移动和人物、产品动作只用于试拍导出，不会改已保存的构图或已采用的视频。切换镜头或刷新会丢弃试拍草稿。</p> : null}
             {shot.selfie ? <p>对镜讲解用架好的手机，机位固定。</p> : null}
             <Slider label="预览时间" value={timelineTime * seconds} min={0} max={seconds} step={0.001} unit="秒" onChange={(v) => scrub(v / seconds)} />
             <div className="flex flex-wrap gap-1">
@@ -978,7 +978,7 @@ export function Set3D({
                 if (timelineTime >= 1) scrub(0);
                 else previewRef.current = timelineTime;
                 setPlaying(true);
-              }}>{playing ? "暂停" : "▶ 预览运镜"}</button>
+              }}>{playing ? "暂停" : "▶ 预览镜头移动"}</button>
               {(!shot.locked || trial) && !shot.selfie ? <>
                 <button type="button" className={cameraButton} onClick={() => editAt(timelineTime)}>调整此刻机位</button>
                 <button type="button" className={cameraButton} onClick={recordKey} disabled={path.keys.length >= MAX_CAMERA_KEYS && !path.keys.some((k) => k.time === Math.round(timelineTime * 1000) / 1000)}>记一个关键帧</button>
@@ -999,11 +999,11 @@ export function Set3D({
                   setLayout(fitted);
                   if (!trial) setDirty(true);
                   scrub(0);
-                  return "已对齐起幅。可以预览或微调。";
+                  return "已对齐镜头开头。可以预览或微调。";
                 }} /> : null}
               {!shot.selfie ? <>
-              <p>拖到想拍的时间，点「调整此刻机位」，再拖地图上的机位和看向点、调整焦段。点「记一个关键帧」才会记下这个机位；{trial ? "改完直接导出灰模。" : "改完点页面顶部的保存。"}</p>
-              <label className="flex flex-wrap items-center gap-2">运镜预设
+              <p>拖到想拍的时间，点「调整此刻机位」，再拖地图上的机位和看向点、调整焦段。点「记一个关键帧」才会记下这个机位；{trial ? "改完直接导出 3D 预览视频。" : "改完点页面顶部的保存。"}</p>
+              <label className="flex flex-wrap items-center gap-2">镜头移动方式
                 <select value="" onChange={async (e) => {
                   const kind = e.target.value as SetMove["kind"];
                   if (!kind || (layout.cameraPath && !await askConfirm("套用预设会替换已有关键帧，继续吗？"))) return;
@@ -1076,12 +1076,12 @@ export function Set3D({
               </ol>
             </details> : null}
             <div className="space-y-1 border-t border-white/10 pt-2">
-              <button type="button" className={cameraButton} onClick={exportGreybox} disabled={!shot.cameraExport || shot.needsCapture || dirty || otherDirty || pending || Boolean(exportState?.busy) || Boolean(drawError) || Boolean(layout.bike && (!modelReady || modelError))}>导出灰模（MP4 + 首尾帧）</button>
+              <button type="button" className={cameraButton} onClick={exportGreybox} disabled={!shot.cameraExport || shot.needsCapture || dirty || otherDirty || pending || Boolean(exportState?.busy) || Boolean(drawError) || Boolean(layout.bike && (!modelReady || modelError))}>导出 3D 预览视频（灰色模型）和首尾图片</button>
               {!shot.cameraExport || shot.needsCapture || dirty || otherDirty ? <p>请先保存 3D 构图，再导出。</p> : null}
               {exportState?.code === code ? <p role="status">{exportState.status}</p> : null}
               {shot.cameraExport && !dirty && !otherDirty && (shot.cameraExport.ready || (exportState?.code === code && exportState.ready)) ? (
                 <div className="flex flex-wrap gap-2 text-amber-300">
-                  {([["video", "下载 MP4"], ["start", "下载首帧"], ["end", "下载尾帧"]] as const).map(([file, label]) => <a key={file} href={`${shot.cameraExport!.url}&file=${file}`} download className="hover:underline">{label}</a>)}
+                  {([["video", "下载 MP4"], ["start", "下载开头图片"], ["end", "下载结尾图片"]] as const).map(([file, label]) => <a key={file} href={`${shot.cameraExport!.url}&file=${file}`} download className="hover:underline">{label}</a>)}
                 </div>
               ) : null}
             </div>
