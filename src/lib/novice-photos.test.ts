@@ -3,6 +3,7 @@ import test from "node:test";
 import { DAILY, PRESET_FAMILIES } from "./families";
 import { familyPhotoChoice, frameMember, productPhoto, scenePhotoChoices } from "./novice-photos";
 import { autoLayout } from "./shorts-set";
+import { occasionRule, scenePhotoTheme } from "./shorts-scenes";
 import type { Scene, SceneVersion } from "./shorts-scenes";
 
 test("family cards use adopted portraits with matching faces and retain members without photos", () => {
@@ -61,8 +62,24 @@ test("scene cards collapse numbered and template copies without changing their I
   assert.deepEqual(choices.map((c) => [c.photos?.[0].src, c.photos?.[0].note]), [
     ["/api/shorts/ref", "同类场地参考"], ["/api/shorts/frame", "已有镜头画面"],
   ]);
-  assert.deepEqual(scenePhotoChoices([scenes[1]], () => undefined, () => undefined, () => "/comp")[0].photos?.[0],
-    { id: "original", label: "客厅", src: "/comp", note: "3D 构图预览" });
+  assert.equal(scenePhotoChoices([scenes[1]], () => undefined, () => undefined)[0].photos?.[0].src, undefined);
+});
+
+test("birthday versions and campaign copies cannot replace a plain living-room photo", () => {
+  const base = { id: "room", name: "客厅", projectId: "product", outdoor: false, special: "", description: "", updatedAt: "" };
+  const version = { items: [], note: "", createdAt: "" };
+  const scenes = [
+    { ...base, versions: [{ ...version, v: 3, refJobId: "plain" }, { ...version, v: 4, refJobId: "birthday" }] },
+    { ...base, id: "copy", name: "客厅（送礼）", versions: [{ ...version, v: 1, refJobId: "unlabelled" }] },
+  ];
+  const prompts: Record<string, string> = { plain: "Location: 客厅. No holiday decorations.", birthday: occasionRule("birthday"), unlabelled: "Living room." };
+  const reference = (id: string, theme: string) => scenePhotoTheme(prompts[id]) === theme ? id : undefined;
+  const [card] = scenePhotoChoices(scenes, reference, () => undefined, ["birthday", "christmas"]);
+  assert.equal(card.photos?.[0].src, "plain");
+  assert.equal(card.occasionPhotos?.birthday.src, "birthday");
+  assert.equal(card.occasionPhotos?.christmas, undefined);
+  const [missing] = scenePhotoChoices(scenes, (id, theme) => id === "plain" ? undefined : reference(id, theme), () => undefined, ["birthday"]);
+  assert.equal(missing.photos?.[0].src, undefined);
 });
 
 test("a fallback cast photo requires a verified current first frame and one identified member", () => {

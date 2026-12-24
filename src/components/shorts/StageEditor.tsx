@@ -22,7 +22,7 @@ import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/
 import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, needsGripper, needsHolder, needsPusher, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
 import { estimateRig, figuresOf, FIGURE_POSES, isCarry, JOINTS, KB002_RIG, RIG_KEYS, rideOf, rigFrom, rigLocal, type FigureKind, type FigureSpec, type JointId, type P3, type ProductRig, type RigKey } from "@/lib/figures";
 import type { SetLayout } from "@/lib/production-repo";
-import { activeItems, ITEM_TYPES, newItem, type SceneItem } from "@/lib/shorts-scenes";
+import { activeItems, isOccasionItem, ITEM_TYPES, newItem, type SceneItem } from "@/lib/shorts-scenes";
 import { autoProblems } from "@/lib/auto-run";
 
 interface Doc {
@@ -657,7 +657,7 @@ export function StageEditor({
     setSel(`fig:${id}`);
   };
   const addItem = (type: string) => {
-    const it = newItem(type, (doc.bike?.[0] ?? 0) + 1.2, (doc.bike?.[1] ?? 0) + 1.2);
+    const it = newItem(type, (doc.bike?.[0] ?? 0) + 1.2, (doc.bike?.[1] ?? 0) + 1.2, isOccasionItem(type) ? scene.theme : undefined);
     commit((d) => ({ ...d, items: [...d.items, it] }));
     setSel(`item:${it.id}`);
   };
@@ -859,8 +859,8 @@ export function StageEditor({
           <select value="" onChange={(e) => e.target.value && addItem(e.target.value)} className="w-full rounded border border-white/10 bg-neutral-950 px-1 py-1 text-white">
             <option value="">+ 加家具…</option>
             {ITEM_TYPES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
+              <option key={t.id} value={t.id} disabled={scene.theme === "none" && isOccasionItem(t.id)}>
+                {t.label}{scene.theme === "none" && isOccasionItem(t.id) ? "（先选场合）" : ""}
               </option>
             ))}
           </select>
@@ -1409,8 +1409,8 @@ export function StageEditor({
             <select value="" onChange={(e) => e.target.value && (addItem(e.target.value), onCamera?.(false))} className="w-full rounded border border-white/10 bg-neutral-950 px-1 py-1 text-white">
               <option value="">+ 加家具…</option>
               {ITEM_TYPES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+                <option key={t.id} value={t.id} disabled={scene.theme === "none" && isOccasionItem(t.id)}>
+                  {t.label}{scene.theme === "none" && isOccasionItem(t.id) ? "（先选场合）" : ""}
                 </option>
               ))}
             </select>

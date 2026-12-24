@@ -6,6 +6,7 @@ import type { KimiPart } from "@/lib/brain/kimi";
 import type { ClauseVerdict } from "@/lib/bible-photo-check";
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
 import { allowedPropPrompt, SHORT_PROP_CHECK } from "@/lib/short-props";
+import { findTheme, occasionRule } from "@/lib/shorts-scenes";
 import { PRODUCT_FRAMING_RULE, PRODUCT_LOGO_RULE } from "@/lib/shorts-set";
 
 /** 按顺序尝试：Google 下线旧模型时返回 404，繁忙时 503，换下一个 */
@@ -395,7 +396,9 @@ const SCRIPTED_LOOK = /微笑|露出笑容|咧嘴笑|笑看|大笑|笑着|(?:看
 const scriptedLook = (text: string) =>
   SCRIPTED_LOOK.test(text.replace(/(?:不要|别|不许|不可|不得|不能|没有|不再|不)[^，。；,.;\n]*|\b(?:no|not|never|without|avoid)\b[^,.;!?\n]*/gi, ""));
 
-type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; closeUp?: boolean; skipPresentation?: boolean; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
+type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; occasionText?: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; closeUp?: boolean; skipPresentation?: boolean; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
+
+const checkOccasion = (holiday?: string, custom?: string) => `${occasionRule(holiday, custom)} Fail for visible decorations or celebration props that this occasion rule forbids, even when present in the script, approved set dressing or reference. Prefix the issue "未安排的道具：".`;
 
 export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): string {
   const name = o.productName || "product";
@@ -408,6 +411,7 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
         SCRIPTED_ACTION_RULE,
         SHORT_PROP_CHECK,
         allowedPropPrompt(o.setDressing || "parked car interior"),
+        checkOccasion(o.holiday, o.occasionText),
         "Checklist:",
         `1. Exactly one person: ${o.car.person}. They sit in the driver's seat of a parked car, looking into a mounted phone. Nobody else, nobody duplicated.`,
         "2. Their age, gender, hair and clothes match that description.",
@@ -424,7 +428,7 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
     SCRIPTED_ACTION_RULE,
     SHORT_PROP_CHECK,
     allowedPropPrompt(o.setDressing),
-    `Holiday: ${o.holiday}.`,
+    checkOccasion(o.holiday, o.occasionText),
     "Checklist:",
     "1. People: the number of people and who they are (adult/child, boy/girl) match the 3D blocking; nobody extra, nobody missing, nobody duplicated.",
     `2. Poses: anyone riding sits on the saddle with both hands on the handlebar grips, unless the 3D blocking gives that rider's hands another action (reaching out, touching, pointing, waving): then the hands do that${o.facts3d.includes("pedal") ? " and both feet on the pedals at opposite ends of the crank (180° apart; both pedals at the same spot is wrong; seen from straight in front or behind, both at the same height is fine)" : ""}; standing, crouching or pointing people do what the blocking says; a hand the blocking puts on a handlebar grip visibly holds that grip at the very end of the crossbar (a hand on the bare tube between the grips, with a grip left empty, is an issue). A still frame cannot show motion: clapping, waving, walking or riding forward only needs to be plausible as the start of that action, so never report someone "not clapping / not waving". Showing more of a person than the blocking (a full head where the blocking crops it) is fine, not an issue.`,
@@ -447,7 +451,7 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
           `4d. The image right after the still is a rough gray 3D model of the ${name} from this shot's camera angle: ignore its part shapes, but the handlebar in the still must sit like this one: the stem meets the crossbar at the same place and the crossbar has the same angle (parallel to the rear axle). A handlebar turned or offset compared with it is an issue for the product.`,
         ]
       : []),
-    o.holiday === "none" ? "5. No holiday decorations, Christmas trees or holiday outfits. Gifts, gift bows or wrapping only where the shot text above asks for them (e.g. a red bow tied on the product for a gift is correct)." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
+    findTheme(o.holiday).id === "none" ? "5. No holiday outfits." : "5. Occasion decorations do not cover the product.",
     `6. Must not appear: the person filming. ${FILMER_HAND_CHECK} ${o.selfie ? PRESENTER_HAND_CHECK : ""}${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
     o.closeUp || o.skipPresentation ? "" : `8. Measure the product's visible bounds against the frame. ${PRODUCT_FRAMING_RULE} Prefix any crop, edge clearance, product size or ground issue with "构图展示：".`,
@@ -484,7 +488,7 @@ export async function reviewShortFrame(o: ShortFrameReview): Promise<VisionRevie
   return { pass: (perPart || data.pass === true) && issues.length === 0, issues, product };
 }
 
-type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; closeUp?: boolean; skipPresentation?: boolean; hasPeople?: boolean; directAddress?: boolean; physics?: string; shotText?: string; setDressing?: string; cameraMove?: string };
+type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; closeUp?: boolean; skipPresentation?: boolean; hasPeople?: boolean; directAddress?: boolean; physics?: string; shotText?: string; setDressing?: string; cameraMove?: string; holiday?: string; occasionText?: string };
 
 export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "productRef">): string {
   const name = o.productName || "product";
@@ -513,6 +517,7 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
     o.hasPeople !== false ? 'Check visible subject motion across the frames; camera drift and changing light are not real interaction. Flag near-identical held poses where a visible scripted action should occur, or people frozen like a still photograph throughout the clip; do not flag a genuinely still product with no people or natural brief pauses. Prefix "人物动作：" and give the time.' : "",
     SHORT_PROP_CHECK,
     allowedPropPrompt(o.setDressing),
+    checkOccasion(o.holiday, o.occasionText),
     SCRIPTED_ACTION_RULE,
     FILMER_HAND_CHECK,
     o.productAbsent || o.directAddress ? PRESENTER_HAND_CHECK : "",

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frameProductIssues, shortFrameCheckPrompt, shortVideoCheckPrompt, withFilmerHandIssue } from "./vision-qa";
 import { allowedPropPrompt, isUnscriptedPropIssue, SHORT_PROP_RULE } from "./short-props";
-import { boxItem, scenePropAllowList } from "./shorts-scenes";
+import { boxItem, scenePropAllowList, sceneText } from "./shorts-scenes";
 import { frameFixPlan } from "./frame-fix";
 import { PRODUCT_FRAMING_RULE } from "./shorts-set";
 import { afterLogoLock, trimAdvice } from "./video-trim";
@@ -10,7 +10,7 @@ import { afterLogoLock, trimAdvice } from "./video-trim";
 test("unscripted props require a redo, but approved set dressing remains allowed", () => {
   const room = { id: "room", projectId: "p", name: "儿童房", description: "framed wall art", special: "", outdoor: false, versions: [], updatedAt: "" };
   const items = ["bed", "shelf", "window", "plant", "garland", "box", "tree"].map((type) =>
-    boxItem({ lo: [0, 0, 0], hi: [1, 1, 1], rgb: [0, 0, 0] }, type, type === "tree" ? "christmas" : undefined),
+    boxItem({ lo: [0, 0, 0], hi: [1, 1, 1], rgb: [0, 0, 0] }, type, type === "tree" ? "christmas" : type === "garland" ? "birthday" : undefined),
   );
   const setDressing = scenePropAllowList(room, { v: 1, items, refJobId: null, note: "", createdAt: "" }, { id: room.id, v: 1, theme: "birthday" });
   assert.match(setDressing, /bed; bookshelf; window; potted plant; garland; framed wall art/);
@@ -28,6 +28,31 @@ test("unscripted props require a redo, but approved set dressing remains allowed
   }
   assert.ok(isUnscriptedPropIssue(issue));
   assert.deepEqual(frameFixPlan({ issues: [issue] }), { ignore: [], redo: [issue] });
+});
+
+test("no-occasion generation and QA reject decorations from room notes and references", () => {
+  const room = { id: "room", projectId: "p", name: "客厅", description: "HAPPY BIRTHDAY banner", special: "Add gift boxes and bunting", outdoor: false, versions: [], updatedAt: "" };
+  const items = ["sofa", "balloon", "garland", "cake", "gift", "xmas_tree"].map((type) =>
+    boxItem({ lo: [0, 0, 0], hi: [1, 1, 1], rgb: [0, 0, 0] }, type, type === "cake" ? "birthday" : type === "xmas_tree" ? "christmas" : undefined));
+  const version = { v: 1, items, refJobId: null, note: "", createdAt: "" };
+  const shot = { id: room.id, v: 1, theme: "none" };
+  const setDressing = scenePropAllowList(room, version, shot);
+  assert.match(setDressing, /sofa/);
+  assert.doesNotMatch(setDressing, /balloon|bunting|banner|gift|cake|Christmas/i);
+  assert.match(sceneText(room, version, shot), /No holiday decorations/);
+  const birthday = scenePropAllowList(room, version, { ...shot, theme: "birthday" });
+  assert.match(birthday, /birthday cake/);
+  assert.doesNotMatch(birthday, /Christmas tree|gift boxes/);
+  const frame = { productName: "bike", productFacts: "", framePrompt: "", description: "", facts3d: "", holiday: "none", noBox: false, setDressing };
+  for (const prompt of [
+    shortFrameCheckPrompt(frame),
+    shortFrameCheckPrompt({ ...frame, car: { person: "Zoe" } }),
+    shortVideoCheckPrompt({ productName: "bike", productFacts: "", productAbsent: false, setDressing, holiday: "none" }),
+  ]) {
+    assert.match(prompt, /Occasion rule \(none\):.*balloons, bunting, banners, birthday cake, wrapped gifts, gift boxes/);
+    assert.match(prompt, /Remove them from all references/);
+    assert.match(prompt, /even when present in the script, approved set dressing or reference/);
+  }
 });
 
 test("首帧和视频质检认可分镜写明的表情和视线，不豁免遮挡或物理问题", () => {

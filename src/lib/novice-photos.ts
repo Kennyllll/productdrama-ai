@@ -5,7 +5,7 @@ import type { Scene } from "./shorts-scenes";
 import type { AssetRecord } from "./types";
 
 export type ChoicePhoto = { id: string; label: string; src?: string; note?: string };
-export type PhotoChoice = { id: string; label: string; aliases?: string[]; photos?: ChoicePhoto[] };
+export type PhotoChoice = { id: string; label: string; aliases?: string[]; photos?: ChoicePhoto[]; occasionPhotos?: Record<string, ChoicePhoto> };
 
 export function familyPhotoChoice(family: Family, available: (file: string) => boolean = () => true, frame?: (memberId: string) => string | undefined): PhotoChoice {
   return {
@@ -34,8 +34,8 @@ export function frameMember(video: Pick<ShortVideo, "families">, shot: Pick<Shor
     ? { familyId, memberId } : undefined;
 }
 
-export function scenePhotoChoices(scenes: Scene[], reference: (id: string) => string | undefined, frame: (sceneId: string) => string | undefined,
-  preview: (sceneId: string) => string | undefined = () => undefined): PhotoChoice[] {
+export function scenePhotoChoices(scenes: Scene[], reference: (id: string, theme: string) => string | undefined,
+  frame: (sceneId: string, theme: string) => string | undefined, themes: string[] = []): PhotoChoice[] {
   const names = new Set(scenes.map((scene) => scene.name.trim()));
   const groups = new Map<string, Scene[]>();
   for (const scene of scenes) {
@@ -48,22 +48,27 @@ export function scenePhotoChoices(scenes: Scene[], reference: (id: string) => st
     related.push(scene);
     groups.set(label, related);
   }
-  const ownPhoto = (scene: Scene) => {
+  const ownPhoto = (scene: Scene, theme: string) => {
     for (const version of [...scene.versions].reverse()) {
-      const src = version.refJobId && reference(version.refJobId);
+      const src = version.refJobId && reference(version.refJobId, theme);
       if (src) return src;
     }
   };
   return Array.from(groups, ([label, related]) => {
     const main = related.find((scene) => scene.name.trim() === label) ?? related[0];
     const variants = related.filter((scene) => scene !== main);
-    const ownRef = ownPhoto(main);
-    const ownFrame = !ownRef ? frame(main.id) : undefined;
-    const other = !ownRef && !ownFrame ? variants.map((scene) => ownPhoto(scene) ?? frame(scene.id)).find(Boolean) : undefined;
-    const layout = !ownRef && !ownFrame && !other ? preview(main.id) : undefined;
-    const note = ownFrame ? "已有镜头画面" : other ? "同类场地参考" : layout ? "3D 构图预览" : undefined;
-    return { id: main.id, label, aliases: variants.map((scene) => scene.id),
-      photos: [{ id: main.id, label, src: ownRef ?? ownFrame ?? other ?? layout, ...(note ? { note } : {}) }] };
+    const photo = (theme: string): ChoicePhoto => {
+      const ownRef = ownPhoto(main, theme);
+      const ownFrame = !ownRef ? frame(main.id, theme) : undefined;
+      const other = !ownRef && !ownFrame ? variants.map((scene) => ownPhoto(scene, theme) ?? frame(scene.id, theme)).find(Boolean) : undefined;
+      const note = ownFrame ? "已有镜头画面" : other ? "同类场地参考" : undefined;
+      return { id: main.id, label, src: ownRef ?? ownFrame ?? other, ...(note ? { note } : {}) };
+    };
+    const occasionPhotos = Object.fromEntries(themes.flatMap((theme) => {
+      const variant = photo(theme);
+      return variant.src ? [[theme, variant]] : [];
+    }));
+    return { id: main.id, label, aliases: variants.map((scene) => scene.id), photos: [photo("none")], occasionPhotos };
   });
 }
 

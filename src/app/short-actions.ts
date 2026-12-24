@@ -31,7 +31,7 @@ import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleTex
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
 import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
 import { hasChineseSpeech, hasHan, migrateSpokenQuotes, shotHasChineseSpeech, SPEECH_BLOCK, SPOKEN_LANGUAGE_RULE } from "@/lib/short-speech";
-import { allowedPropPrompt } from "@/lib/short-props";
+import { allowedPropPrompt, isUnscriptedPropIssue } from "@/lib/short-props";
 import { PRODUCT_FRAMING_RULE, PRODUCT_LOGO_RULE, PRODUCT_MOTION_RULE, productGroundBlock, productPresentation } from "@/lib/shorts-set";
 import { noviceProductDimensions } from "@/lib/novice-framing";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
@@ -73,7 +73,7 @@ import { MUSIC_MODEL, musicPrompt, musicSeconds, musicUsd } from "@/lib/short-mu
 import { composeMusic, speak } from "@/lib/elevenlabs";
 import { ctaKeyword, maxWords, VOICE_MODEL, voiceLabel, VOICES, voiceSlots, voiceUsd } from "@/lib/short-voice";
 import { cleanLayout, dropCameraMoves, guessRoom, keepPrevFrame, layoutText, mirrorAngle, sceneLayoutTxt, sceneRefText, missingSidePhoto, moveText, nearestPhoto, photoAngle, photoFacingNote, photoUsable, extraPhotoOk, PRODUCT_REF_VIEWS, productView, rideDirText, T_BAR_RE, handlebarSource, handlebarRefText, camKind } from "@/lib/shorts-set";
-import { activeItems, findTheme, scenePropAllowList, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
+import { activeItems, findTheme, occasionRule, scenePropAllowList, sceneRefVersion, sceneText } from "@/lib/shorts-scenes";
 import { cleanCanvas, orderFromChain, seqChains } from "@/lib/shorts-canvas";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
@@ -1256,6 +1256,11 @@ function shotScene(v: ShortVideo, s: ShortShot) {
   return sc ? { sc, ver: versionOf(sc, sh.v), sh } : null;
 }
 
+function shotOccasion(v: ShortVideo, s: ShortShot) {
+  const { theme, themeText } = s.scene ?? videoTheme(v);
+  return { theme: findTheme(theme).id, themeText };
+}
+
 /** 这一镜实际用的家庭位：模板照抄来的第 2 家没选，就跟 castOf 一样算第 1 家 */
 const famOf = (s: ShortShot, v: Pick<ShortVideo, "families">) => {
   const k = s.family ?? 1;
@@ -1627,7 +1632,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
   if (!visionReady()) res = { jobId, pass: false, failed: true, issues: ["没做：设置里还没填 Gemini 或 Kimi Key"], at };
   else
     try {
-      const th = videoTheme(v0);
+      const th = shotOccasion(v0, s0);
       const r = await reviewShortFrame({
         image: bytes,
         productName: getProduct(v0.projectId)?.name ?? "",
@@ -1638,7 +1643,8 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         closeUp: /特写|近景|close/i.test(s0.camera),
         skipPresentation: !showsProduct(s0),
         facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0), true)].join("\n") : "没有 3D 摆位",
-        holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
+        holiday: th.theme,
+        occasionText: th.themeText,
         noBox: Boolean(s0.hook && s0.hook.entry !== "unbox"),
         selfie: s0.hook?.selfie,
         car: s0.hook?.scene === "car" ? { person: carPersonText(v0, s0) } : undefined,
@@ -1812,7 +1818,8 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       const move = layout?.move;
       const hasMove = layout?.cameraPath ? cameraPathMotion(layout.cameraPath).length > 0 : move && move.amount > 0 && move.kind !== "static" && move.kind !== "handheld";
       const cameraMove = !s0.hook?.selfie && hasMove ? moveText(layout) : undefined;
-      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, closeUp: !fullProductShot(s0), skipPresentation: !showsProduct(s0), hasPeople: shotHasPeople(s0), setDressing: shotSetDressing(v0, s0), directAddress: s0.hook?.selfie, cameraMove, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
+      const th = shotOccasion(v0, s0);
+      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, closeUp: !fullProductShot(s0), skipPresentation: !showsProduct(s0), hasPeople: shotHasPeople(s0), setDressing: shotSetDressing(v0, s0), holiday: th.theme, occasionText: th.themeText, directAddress: s0.hook?.selfie, cameraMove, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at, ...(r.slow ? { slow: r.slow } : {}) };
@@ -1909,7 +1916,9 @@ function selfieMe(v: ShortVideo, s: ShortShot, crew: HookPerson[]): HookPerson {
 }
 
 function framePromptOf(v: ShortVideo, s: ShortShot): string {
-  if (s.hook?.scene === "car") return `${carFramePrompt(v, s)}\n${SPOKEN_LANGUAGE_RULE}`;
+  const th = shotOccasion(v, s);
+  const decor = occasionRule(th.theme, th.themeText);
+  if (s.hook?.scene === "car") return `${carFramePrompt(v, s)}\n${SPOKEN_LANGUAGE_RULE}\n${decor}`;
   const p = getProduct(v.projectId);
   const look = findTemplate(v.templateId).look;
   const me = shotScene(v, s);
@@ -1919,6 +1928,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const otherFamily = prior.some((x) => famOf(x, v) !== famOf(s, v)) && !prior.some((x) => famOf(x, v) === famOf(s, v));
     const NOTES = "@@NOTES@@";
   const parts = [
+    decor,
     allowedPropPrompt(shotSetDressing(v, s)),
     SPOKEN_LANGUAGE_RULE,
     fullProductShot(s) ? PRODUCT_FRAMING_RULE : "",
@@ -2068,6 +2078,7 @@ function sceneComp(v: ShortVideo, s: ShortShot): string | null {
 
 function scenePromptOf(me: NonNullable<ReturnType<typeof shotScene>>, withLayout = false): string {
   return [
+    occasionRule(me.sh.theme, me.sh.themeText),
     withLayout ? sceneLayoutTxt(me.sc.outdoor) : "",
     me.sc.outdoor
       ? "Vertical 9:16 ordinary smartphone photo of this empty outdoor place, taken at adult eye level, natural everyday daylight, real lived-in neighborhood, not a showroom or 3D render."
@@ -2093,7 +2104,9 @@ function soundPrompt(v: ShortVideo, s: ShortShot, filmer: string): string {
 }
 
 function videoPromptOf(v: ShortVideo, s: ShortShot, followsGreybox = false): string {
+  const th = shotOccasion(v, s);
   return [
+    occasionRule(th.theme, th.themeText),
     videoDirection(v, s, followsGreybox),
     SPOKEN_LANGUAGE_RULE,
     allowedPropPrompt(shotSetDressing(v, s)),
@@ -2206,8 +2219,11 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const base = s.frameJobId ? getJob(s.frameJobId) : null;
     const file = base ? jobFilePath(base) : null;
     const fc = s.frameCheck?.jobId === s.frameJobId ? s.frameCheck : undefined;
+    const th = shotOccasion(v, s);
+    const decor = occasionRule(th.theme, th.themeText);
     if (fc?.issues.some(isFilmerHandIssue) || (base && (typeof base.input.prompt !== "string" || !base.input.prompt.includes(OFF_CAMERA_RULE)))) throw new Error("请用新规则重出整张首帧；只修车把不能保证手和胳膊不入镜。");
     if (!base || !file || !fs.existsSync(file)) throw new Error("这一镜还没有首帧");
+    if (typeof base.input.prompt !== "string" || !base.input.prompt.includes(decor) || fc?.issues.some(isUnscriptedPropIssue)) throw new Error("请按当前节日或场合重新生成整张首帧；只修车把不会移除装饰或道具。");
     if (!fc?.bar) throw new Error("还没量过车把：先点「用最新规则重新检查」");
     await ensureHandlebar(v.projectId);
     const ref = handlebarRef(v.projectId);
@@ -2215,7 +2231,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const { width = 0, height = 0 } = await sharp(file).metadata();
     const plan = barPatchPlan(width, height, fc.bar.points, fc.bar.expected, fc.bar.seen);
     if (!plan) throw new Error("车把标的点不清楚，裁不出车把这一块：只能整张重出");
-    const prompt = `${barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "")} ${OFF_CAMERA_RULE} ${SPOKEN_LANGUAGE_RULE} ${allowedPropPrompt(shotSetDressing(v, s))}`;
+    const prompt = `${barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "")} ${OFF_CAMERA_RULE} ${SPOKEN_LANGUAGE_RULE} ${allowedPropPrompt(shotSetDressing(v, s))} ${decor}`;
     const hash = paramsKey("frame", { prompt, resolution: BAR_PATCH_MODEL, frameJobId: base.id });
     const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: BAR_PATCH_USD, seconds: 0, reason, overLimit, ...checks });
     quote.model = BAR_PATCH_MODEL;

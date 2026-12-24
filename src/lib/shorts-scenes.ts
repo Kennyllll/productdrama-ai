@@ -141,6 +141,24 @@ export const THEMES: ThemePreset[] = [
 
 export const findTheme = (id: string | undefined) => THEMES.find((t) => t.id === id) ?? THEMES[0];
 
+export function scenePhotoTheme(prompt: unknown): string | undefined {
+  if (typeof prompt !== "string") return;
+  const rule = THEMES.find((theme) => prompt.includes(`Occasion rule (${theme.id}):`));
+  if (rule) return rule.id;
+  const occasion = THEMES.find((theme) => theme.mood && prompt.includes(`Occasion: ${theme.mood}.`));
+  if (occasion) return occasion.id;
+  if (prompt.includes("Seasonal decoration:")) return "custom";
+  if (prompt.includes("No holiday decorations.")) return "none";
+}
+
+export function occasionRule(theme: string | undefined, custom?: string): string {
+  const t = findTheme(theme);
+  const selected = t.mood || (t.id === "custom" ? custom?.trim() : "");
+  return selected
+    ? `Occasion rule (${t.id}): Use only decor for ${selected}. Remove unrelated celebrations' decorations even if shown in references or mentioned in room or shot notes.`
+    : "Occasion rule (none): No celebration props or decor: no balloons, bunting, banners, birthday cake, wrapped gifts, gift boxes, festive signs or seasonal decorations. Remove them from all references; keep ordinary furniture and room details. This overrides any conflicting shot or room notes.";
+}
+
 let seq = 0;
 export const itemId = () => `i${Date.now().toString(36)}${(seq++).toString(36)}`;
 
@@ -167,12 +185,17 @@ export function boxItem(p: SetProp, type = "box", theme?: string): SceneItem {
 }
 
 /** 本镜可见的物件：基础层 + 所选主题的装饰层 */
-export const activeItems = (items: SceneItem[], theme: string) => items.filter((i) => !i.theme || i.theme === theme);
+const occasionItems = new Set(["xmas_tree", "gift", "stocking", "lantern", "couplet", "pumpkin", "garland", "balloon", "cake", "egg"]);
+export const isOccasionItem = (type: string) => occasionItems.has(type);
+const occasionText = /balloons?|bunting|banners?|cakes?|gift|party|birthday|christmas|holiday|celebrat|festiv|garlands?|wreaths?|easter|halloween|thanksgiving|chinese new year|lantern|气球|彩旗|彩带|横幅|挂饰|蛋糕|礼物|礼盒|生日|节日|派对|圣诞|万圣|复活节|感恩节|春节|灯笼|春联/i;
+export const activeItems = (items: SceneItem[], theme: string) => items.filter((i) =>
+  i.theme && i.theme !== "none" ? i.theme === theme : !isOccasionItem(i.type) && !occasionText.test(i.note ?? ""));
 
 export function scenePropAllowList(scene: Scene, ver: SceneVersion, sh: ShotScene): string {
   const names = activeItems(ver.items, sh.theme).filter((i) => i.type !== "box").map((i) => findItemType(i.type).en);
   const roomDetails = scene.outdoor ? "" : "ordinary fixed room details and background decor: windows, framed wall art and small houseplants";
-  return [...new Set([...names, scene.description.trim(), scene.special.trim(), roomDetails].filter(Boolean))].join("; ");
+  const neutralText = [scene.description.trim(), scene.special.trim()].filter((value) => !occasionText.test(value));
+  return [...new Set([...names, ...neutralText, roomDetails].filter(Boolean))].join("; ");
 }
 
 /** 物件 → 轴对齐方块（旧的长剧地图 / Blender 灰盒兜底用） */

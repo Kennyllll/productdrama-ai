@@ -94,13 +94,16 @@ export function NoviceCreate({ product, styles, families, scenes, colors, readin
         <p className="nv-sub">可以不选家庭；想让谁出镜，也可以在「每一镜拍什么？」里写进镜头说明。拍摄者不出镜。</p>
       </> : null}
       {step === 2 ? <>
-        {copy ? <p>拍摄场地：沿用模板场地</p> : <>
-          <PhotoChoices name="scene" title="拍摄场地"
-            choices={[{ id: "", label: "不指定场地" }, ...scenes]} value={form.scene} onChange={(scene) => update({ scene })} />
-          <p className="nv-sub">同类场地合为一张卡。模板和其它场地版本可在专家模式查看。</p>
-        </>}
         <label>节日或场合 <select value={form.theme} onChange={(e) => update({ theme: e.target.value })}>{options(THEMES)}</select></label>
         {form.theme === "custom" ? <label>写明自定义场合 <input required maxLength={300} value={form.themeText} onChange={(e) => update({ themeText: e.target.value })} /></label> : null}
+        {copy ? <p>拍摄场地：沿用模板场地</p> : <>
+          <PhotoChoices name="scene" title="拍摄场地"
+            choices={[{ id: "", label: "不指定场地" }, ...scenes.map((scene) => {
+              const photo = scene.occasionPhotos?.[form.theme];
+              return photo ? { ...scene, photos: [photo] } : scene;
+            })]} value={form.scene} onChange={(scene) => update({ scene })} />
+          <p className="nv-sub">默认显示日常场地。选了节日或场合才显示对应装饰照片（如果已有）。</p>
+        </>}
       </> : null}
       {step === 3 ? <>
         <label>整条短片想强调什么（可选） <textarea rows={2} maxLength={1000} value={form.brief} onChange={(e) => update({ brief: e.target.value })} /></label>
