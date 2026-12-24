@@ -7,6 +7,7 @@ import { productPts, project } from "@/lib/brain-camera";
 import { itemAt, wallBetween } from "@/lib/stage-rules";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { cameraPathMotion, cleanCameraPath } from "@/lib/camera-path";
+import { cleanSceneMotion } from "@/lib/scene-motion";
 
 type V3 = [number, number, number];
 const box = (lo: V3, hi: V3, rgb: V3): SetProp => ({ lo, hi, rgb });
@@ -499,8 +500,9 @@ export function cleanLayout(l: unknown): SetLayout | null {
   const bike = Array.isArray(x.bike) && x.bike.length === 2 && x.bike.every((k) => num(k, -1e3, 1e3) !== null) ? (x.bike as [number, number]) : undefined;
   const kind = MOVES.find((m) => m.id === x.move?.kind)?.id ?? "static";
   const cameraPath = cleanCameraPath(x.cameraPath);
-  if (x.cameraPath !== undefined && !cameraPath) return null;
-  return { lens, camPos, lookAt, bike, bikeYaw: num(x.bikeYaw, -720, 720) ?? 0, bikeLift: num(x.bikeLift, 0, 3) ?? 0, bikeGround: num(x.bikeGround, 0, 3) ?? 0, bikePitch: num(x.bikePitch, -90, 90) ?? 0, bikeRoll: num(x.bikeRoll, -180, 180) ?? 0, figure: Boolean(x.figure), figures: cleanFigures(x.figures), aspect: num(x.aspect, 1 / 4, 4) ?? 9 / 16, source: typeof x.source === "string" ? x.source.slice(0, 120) : "", move: { kind, amount: num(x.move?.amount, 0, 1) ?? 0 }, ...(cameraPath ? { cameraPath } : {}) };
+  const sceneMotion = cleanSceneMotion(x.sceneMotion);
+  if ((x.cameraPath !== undefined && !cameraPath) || (x.sceneMotion !== undefined && !sceneMotion)) return null;
+  return { lens, camPos, lookAt, bike, bikeYaw: num(x.bikeYaw, -720, 720) ?? 0, bikeLift: num(x.bikeLift, 0, 3) ?? 0, bikeGround: num(x.bikeGround, 0, 3) ?? 0, bikePitch: num(x.bikePitch, -90, 90) ?? 0, bikeRoll: num(x.bikeRoll, -180, 180) ?? 0, figure: Boolean(x.figure), figures: cleanFigures(x.figures), aspect: num(x.aspect, 1 / 4, 4) ?? 9 / 16, source: typeof x.source === "string" ? x.source.slice(0, 120) : "", move: { kind, amount: num(x.move?.amount, 0, 1) ?? 0 }, ...(cameraPath ? { cameraPath } : {}), ...(sceneMotion ? { sceneMotion } : {}) };
 }
 
 /** 没有产品照时用的 3 张模型参考图（浏览器 3D 渲染）。角度沿用原 Blender 约定：azimuth 0° = 相机在模型 +z 方向 */

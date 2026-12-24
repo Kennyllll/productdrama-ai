@@ -1,5 +1,6 @@
 import { figuresOf, figureDims, KB002_RIG, presetPose, rideOf } from "./figures";
 import type { SetLayout, SetMove } from "./production-repo";
+import { sampleMotion } from "./scene-motion";
 
 export type CameraPose = Pick<SetLayout, "camPos" | "lookAt" | "lens">;
 /** 0–1 of the shot's length. */
@@ -34,18 +35,19 @@ export function cleanCameraPath(value: unknown): CameraPath | undefined {
   return { keys: sorted, feel: clamp(feel!) };
 }
 
-export function restrictSelfie<T extends CameraPose>(pose: T, l: SetLayout, selfie: boolean): T {
+export function restrictSelfie<T extends CameraPose>(pose: T, l: SetLayout, selfie: boolean, time?: number): T {
   if (!selfie) return pose;
   const f = figuresOf(l).find((figure) => figure.id === "self");
   const dims = figureDims(f?.kind ?? "adult", f?.h);
   let anchor = l.camPos;
   if (f) {
     const p = { ...presetPose(f.kind, f.pose === "ride" && !f.onProduct ? "stand" : f.pose, rideOf(KB002_RIG), f.h), ...f.custom };
-    const yaw = f.yaw * Math.PI / 180;
+    const motion = sampleMotion(time === undefined ? undefined : l.sceneMotion?.find((track) => track.target === "figure:self")?.keys, time ?? 0);
+    const yaw = (f.yaw + motion.yaw) * Math.PI / 180;
     anchor = [
-      (l.bike?.[0] ?? 0) + f.dx - p.hip[0] * Math.cos(yaw) + p.hip[2] * Math.sin(yaw),
-      (l.bike?.[1] ?? 0) + f.dy + p.hip[0] * Math.sin(yaw) + p.hip[2] * Math.cos(yaw),
-      p.hip[1] + (dims.torso - 0.03 * dims.H) * Math.cos(p.lean),
+      (l.bike?.[0] ?? 0) + f.dx + motion.x - p.hip[0] * Math.cos(yaw) + p.hip[2] * Math.sin(yaw),
+      (l.bike?.[1] ?? 0) + f.dy + motion.y + p.hip[0] * Math.sin(yaw) + p.hip[2] * Math.cos(yaw),
+      p.hip[1] + motion.z + (dims.torso - 0.03 * dims.H) * Math.cos(p.lean),
     ];
   }
   const reach = f ? dims.ua + dims.fa + 0.10 * dims.H : 0.20;
@@ -85,7 +87,7 @@ export function cameraPreset(l: SetLayout, move: SetMove = l.move ?? { kind: "st
 
 export function cameraStart(l: SetLayout, selfie: boolean): SetLayout {
   if (!l.cameraPath) return l;
-  const keys = l.cameraPath.keys.map((key) => restrictSelfie(key, l, selfie));
+  const keys = l.cameraPath.keys.map((key) => restrictSelfie(key, l, selfie, key.time));
   return { ...l, ...cameraPose(keys[0]), cameraPath: { ...l.cameraPath, keys } };
 }
 
@@ -99,6 +101,10 @@ export function rebaseCameraPath(l: SetLayout, previous: SetLayout, selfie: bool
     lens: clamp(l.lens * key.lens / start.lens, 8, 400),
   }));
   return cameraStart({ ...l, cameraPath: { ...previous.cameraPath, keys } }, selfie);
+}
+
+export function alignCameraStart(layout: SetLayout, path: CameraPath, composition: CameraPose, selfie: boolean): SetLayout {
+  return rebaseCameraPath({ ...layout, ...cameraPose(composition) }, { ...layout, cameraPath: path }, selfie);
 }
 
 export function scaleCameraPose<T extends CameraPose>(pose: T, scale: number): T {
@@ -136,10 +142,10 @@ export function sampleCamera(l: SetLayout, path: CameraPath, time: number, secon
     const phase = (Math.imul(s, 109 + i * 38) >>> 0) / 2 ** 32 * TAU;
     return 0.20 * Math.sin(sec * 0.63 + phase) + 0.54 * Math.sin(sec * hz + phase + 0.4 * Math.sin(sec * 1.9 + phase)) + 0.26 * Math.sin(sec * hz * 2.17 + phase * 1.6);
   };
-  const feel = shake ? path.feel : 0;
+  const feel = shake ? path.feel * clamp(sec / 0.25) : 0;
   const camPos = map3(pose.camPos, (n, i) => n + feel * (i === 2 ? 0.055 : 0.032) * wave(i, 5.1 + i * 0.8));
   const lookAt = map3(pose.lookAt, (n, i) => n + feel * 0.022 * wave(i + 3, 4.3 + i * 0.5));
-  const bounded = restrictSelfie({ camPos, lookAt, lens: pose.lens, roll: feel * 0.035 * wave(6, 4.8) }, l, selfie);
+  const bounded = restrictSelfie({ camPos, lookAt, lens: pose.lens, roll: feel ? feel * 0.035 * wave(6, 4.8) : 0 }, l, selfie, t);
   return distance(bounded.camPos, bounded.lookAt) > 0.001 ? bounded : { ...bounded, lookAt: map3(bounded.camPos, (n, i) => n + (i === 1 ? 1 : 0)) };
 }
 

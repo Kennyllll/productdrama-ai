@@ -155,6 +155,7 @@ interface Pending {
   quoteErr?: string;
   /** bar = 只重画首帧里的车把 */
   fix?: "bar";
+  useReferenceVideo?: boolean;
 }
 
 interface AutopilotQuoteView {
@@ -851,7 +852,7 @@ export function ShortStudio({
   };
 
   // 审批框：参数变化时重新估价（免费）
-  const quoteMissing = pending ? !pending.quote && !pending.quoteErr : false;
+  const quoteMissing = pending && !pending.useReferenceVideo ? !pending.quote && !pending.quoteErr : false;
   useEffect(() => {
     if (!pending) return;
     let stale = false;
@@ -864,6 +865,7 @@ export function ShortStudio({
         pending.reason,
         pending.overLimit,
         pending.fix ?? "",
+        pending.useReferenceVideo === true,
       );
       if (stale) return;
       if (r.error) setMsg({ tone: "err", text: r.error });
@@ -881,6 +883,7 @@ export function ShortStudio({
     pending?.reason,
     pending?.overLimit,
     pending?.fix,
+    pending?.useReferenceVideo,
     quoteMissing,
     v.id,
   ]);
@@ -3164,6 +3167,7 @@ export function ShortStudio({
                   p.overLimit,
                   p.quote!.approvalUsd,
                   p.fix ?? "",
+                  p.useReferenceVideo === true,
                 ),
               `#${shots.findIndex((s) => s.id === p.shotId) + 1} ${kindName(p.kind)}已开始生成，进度看这一镜和右下角`,
             );
@@ -3289,7 +3293,15 @@ function Approval({
             新的{kindName(pending.kind)}出来后替换现在这张（现在这张花了 {usd(loss)}），旧的进回收站，可以恢复。
           </p>
         ) : null}
-        {pending.kind === "video" ? (
+        {pending.kind === "video" ? <>
+          <label className="flex items-center justify-between gap-2 text-neutral-400">
+            生成方式
+            <select className={input} value={pending.useReferenceVideo ? "greybox" : "default"} onChange={(e) => { setAck(false); onChange({ useReferenceVideo: e.target.value === "greybox" }); }}>
+              <option value="default">原有方式</option>
+              <option value="greybox">灰模动作参考 · Higgsfield</option>
+            </select>
+          </label>
+          {pending.useReferenceVideo ? <p className="text-xs text-neutral-400">480p。估价会把首帧和灰模上传给 Higgsfield，不会生成视频。还没导出？<a className="underline" href={`/projects/${projectId}/shorts/${videoId}/set?shot=${pending.shotId}&camera=1`}>打开 3D 运镜时间轴</a>。</p> : null}
           <label className="flex items-center justify-between text-neutral-400">
             生成时长（秒）
             <input
@@ -3301,7 +3313,7 @@ function Approval({
               className={`${input} w-20`}
             />
           </label>
-        ) : null}
+        </> : null}
         {!q && pending.quoteErr ? (
           <p role="alert" className="rounded-md bg-red-500/10 px-3 py-2 text-red-300">还不能生成：{pending.quoteErr}</p>
         ) : !q ? (
@@ -3319,6 +3331,7 @@ function Approval({
             )}
             {row("本次费用预估（含检查）", usd(q.approvalUsd), "text-amber-300 font-semibold")}
             {row("生成", usd(q.costUsd))}
+            {q.pricing ? <p className="text-neutral-400">{q.pricing}</p> : null}
             {q.visualCheckUsd > 0 ? row("生成后检查画面", usd(q.visualCheckUsd)) : null}
             {q.storyCheckUsd > 0 ? row("生成前检查剧本（未通过则不生成）", usd(q.storyCheckUsd)) : null}
             {row("这是本镜第几次", q.total > q.attempt ? `第 ${q.total} 次（这一版构图第 ${q.attempt} 次）` : `第 ${q.attempt} 次`)}

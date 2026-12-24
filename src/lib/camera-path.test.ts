@@ -1,10 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cameraFrameCount, cameraFrameSize, cameraPreset, cameraStart, cleanCameraPath, rebaseCameraPath, restrictSelfie, sampleCamera, scaleCameraPose } from "./camera-path";
+import { alignCameraStart, cameraFrameCount, cameraFrameSize, cameraPreset, cameraStart, cleanCameraPath, rebaseCameraPath, restrictSelfie, sampleCamera, scaleCameraPose } from "./camera-path";
 import type { SetLayout } from "./production-repo";
 import { cleanLayout, moveText, MOVES } from "./shorts-set";
 
 const base: SetLayout = { camPos: [0, -3, 1.3], lookAt: [0, 0, 1.1], lens: 26, aspect: 9 / 16, source: "test" };
+
+test("composition alignment matches the saved first-frame camera without discarding path or handheld feel", () => {
+  const path = cameraPreset(base, { kind: "rise", amount: 1 });
+  const reference = { ...base, camPos: [2, -4, 1] as const, lookAt: [0.5, 0, 1] as const, lens: 36 };
+  const camPos: SetLayout["camPos"] = [...reference.camPos];
+  const lookAt: SetLayout["lookAt"] = [...reference.lookAt];
+  const fitted = alignCameraStart(base, path, { camPos, lookAt, lens: reference.lens }, false);
+  assert.deepEqual(sampleCamera(fitted, fitted.cameraPath!, 0, 4, "shot", false), { camPos, lookAt, lens: 36, roll: 0 });
+  assert.deepEqual(fitted.cameraPath?.keys[1].camPos, [2, -4, 2.5]);
+  assert.equal(fitted.cameraPath?.feel, path.feel);
+  assert.notDeepEqual(sampleCamera(fitted, fitted.cameraPath!, 0.3, 4, "shot", false), sampleCamera(fitted, fitted.cameraPath!, 0.3, 4, "shot", false, false));
+});
 
 test("all presets have editable keys; orbit follows an arc rather than an end-to-end chord", () => {
   for (const { id } of MOVES) assert.ok(cameraPreset(base, { kind: id, amount: 0.5 }).keys.length);

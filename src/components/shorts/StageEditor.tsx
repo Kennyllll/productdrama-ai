@@ -16,6 +16,7 @@ import { saveProductRigAction, saveSceneVersionAction, sceneConflictsAction } fr
 import { saveShortLayoutAction } from "@/app/short-actions";
 import { camProblems, checkCam, fitProduct, fitHeads, dodgeProps, moveProps, unstackCam } from "@/lib/brain-camera";
 import { awayFromCam, clearOfProduct } from "@/lib/auto-cast";
+import { productProxySize } from "@/lib/scene-motion";
 import { brainStageAction, type StageProposal } from "@/app/brain-stage-actions";
 import { buildFigure, presetPose, shape, clampReach } from "@/components/shorts/scene-mesh";
 import { carryBlock, carrierOf, figName, freeSpot, isStructure, itemLabel, liftOf, needsGripper, needsHolder, needsPusher, normalizeStage, rideBlock, ridersOf, relSpot } from "@/lib/stage-rules";
@@ -93,6 +94,8 @@ export function StageEditor({
   scene,
   items,
   glbUrl,
+  productSize,
+  productLengthCm,
   modelId,
   rig,
   initialSel,
@@ -151,6 +154,8 @@ export function StageEditor({
   scene: { id: string; name: string; v: number; theme: string; themeLabel: string };
   items: SceneItem[];
   glbUrl: string | null;
+  productSize?: string;
+  productLengthCm?: number | null;
   modelId: string | null;
   rig: ProductRig | null;
   initialSel?: string;
@@ -353,8 +358,9 @@ export function StageEditor({
     s3.add(world);
     const bike = new THREE.Group();
     bike.userData.key = "product";
-    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.4), new THREE.MeshStandardMaterial({ color: 0xffffff }));
-    stand.position.y = 0.25;
+    const size = productSize === undefined ? [0.8, 0.5, 0.4] as const : productProxySize(productSize, productLengthCm);
+    const stand = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    stand.position.y = size[1] / 2;
     bike.add(stand);
     s3.add(bike);
     bikeRef.current = bike;

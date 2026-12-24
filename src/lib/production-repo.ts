@@ -139,6 +139,7 @@ export interface SetMove {
 export interface SetLayout {
   move?: SetMove;
   cameraPath?: import("@/lib/camera-path").CameraPath;
+  sceneMotion?: import("@/lib/scene-motion").MotionTrack[];
   /** 人偶（每镜）；没有时看旧字段 figure */
   figures?: import("@/lib/figures").FigureSpec[];
   lens: number;

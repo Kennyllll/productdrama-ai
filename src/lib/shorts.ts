@@ -1,6 +1,8 @@
 // 产品短视频：模板、数据结构、花钱关卡（纯函数，客户端和服务端共用）。
 import type { SetLayout } from "@/lib/production-repo";
 import type { CameraPath } from "@/lib/camera-path";
+import type { MotionTrack } from "@/lib/scene-motion";
+import { REFERENCE_VIDEO_MODEL } from "@/lib/reference-video";
 import type { ShotScene } from "@/lib/shorts-scenes";
 import type { ShotBasis } from "@/lib/shorts-sync";
 import type { CanvasState } from "@/lib/shorts-canvas";
@@ -36,7 +38,7 @@ export function shotHasPeople(s: Pick<ShortShot, "hook" | "layout">): boolean {
 export const videoModelOf = (s: Pick<ShortShot, "hook" | "layout">) => (shotHasPeople(s) ? HF_VIDEO_MODEL : VIDEO_MODEL);
 export const videoUsdPerSec = (s: Pick<ShortShot, "hook" | "layout">, r: VideoResolution) => (shotHasPeople(s) ? HF_VIDEO_USD_PER_SEC : VIDEO_USD_PER_SEC)[r];
 export const videoModelLabel = (model: string) =>
-  model === BAR_PATCH_MODEL ? "FLUX Kontext 遮罩重画（fal）" : model === SHORT_FRAME_MODEL ? "Seedream 4.5（fal）" : model === FRAME_MODEL ? "Sunburst（Higgsfield）" : model === VIDEO_MODEL ? "火山方舟 Seedance 2.5（只拍产品）" : model === HF_VIDEO_MODEL ? "Higgsfield Seedance 2.5（画面有人：方舟不收真人脸）" : model;
+  model === REFERENCE_VIDEO_MODEL ? "Higgsfield Seedance 2.5（灰模动作参考）" : model === BAR_PATCH_MODEL ? "FLUX Kontext 遮罩重画（fal）" : model === SHORT_FRAME_MODEL ? "Seedream 4.5（fal）" : model === FRAME_MODEL ? "Sunburst（Higgsfield）" : model === VIDEO_MODEL ? "火山方舟 Seedance 2.5（只拍产品）" : model === HF_VIDEO_MODEL ? "Higgsfield Seedance 2.5（画面有人：方舟不收真人脸）" : model;
 export const VIDEO_MIN_SEC = 4;
 export const VIDEO_MAX_SEC = 12;
 /** Sunburst 首帧实测平均约 $0.10/张；估价接口能返回金额时以接口为准 */
@@ -179,7 +181,7 @@ export interface ShortShot {
   layout: SetLayout | null;
   /** 按机位截下来的 3D 构图图（视频目录里的文件名），确认构图前必须有 */
   compFile: string | null;
-  cameraGreybox?: { revision: string; video: string; start: string; end: string; cameraPath?: CameraPath };
+  cameraGreybox?: { revision: string; video: string; start: string; end: string; cameraPath?: CameraPath; sceneMotion?: MotionTrack[] };
   frameJobId: string | null;
   videoJobId: string | null;
   checkNote: string;
@@ -478,6 +480,7 @@ export interface Quote {
   seconds: number;
   resolution: string;
   unitUsd: number;
+  pricing?: string;
   costUsd: number;
   storyCheckUsd: number;
   visualCheckUsd: number;

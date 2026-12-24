@@ -54,6 +54,8 @@ export function ShortSet({
   scenes,
   sceneItems,
   glbUrl,
+  productSize,
+  productLengthCm,
   rig,
   initialCode,
   operators,
@@ -74,6 +76,8 @@ export function ShortSet({
   scenes: Scene[];
   sceneItems: Record<string, SceneItem[]>;
   glbUrl: string | null;
+  productSize?: string;
+  productLengthCm?: number | null;
   modelId: string | null;
   rig: ProductRig | null;
   initialCode: string;
@@ -266,9 +270,9 @@ export function ShortSet({
           ))}
         </div>
         <span className="ml-auto text-xs text-neutral-400">{lockedMsg || saveError ? "" : leaving ? "正在保存 3D 构图…" : dirty ? "有改动未保存" : canSave ? "这一镜的构图还没保存" : "已保存"}</span>
-        {canTrial ? (
+        {canTrial || (!lockedMsg && !backgroundCapture) ? (
           <button type="button" onClick={() => setCamSel(true)} className="rounded-lg border border-amber-400/50 px-3 py-1.5 text-sm text-amber-200">
-            打开试拍运镜时间轴
+            {canTrial ? "打开试拍运镜时间轴" : "打开动作与运镜时间轴"}
           </button>
         ) : null}
         <button type="button" disabled={!canSave || leaving} onClick={saveAll} className="rounded-lg bg-amber-400 px-5 py-1.5 text-sm font-medium text-black disabled:opacity-40">
@@ -380,6 +384,8 @@ export function ShortSet({
               closeUp={st.closeUp}
               backCam={st.backCam}
               glbUrl={glbUrl}
+              productSize={productSize}
+              productLengthCm={productLengthCm}
               modelId={modelId}
               rig={rig}
               initialSel={initialSel}
@@ -408,6 +414,8 @@ export function ShortSet({
             mapProps={[]}
             sceneItems={items}
             glbUrl={glbUrl}
+            productSize={productSize}
+            productLengthCm={productLengthCm}
             rig={rig}
             initialCode={code}
             codePrefix="#"

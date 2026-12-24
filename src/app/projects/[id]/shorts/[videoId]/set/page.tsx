@@ -6,7 +6,7 @@ import { ShortSet, type StageProps } from "@/components/shorts/ShortSet";
 import { Card } from "@/components/ui";
 import { getProductModel, modelFor } from "@/lib/model-repo";
 import { getRig } from "@/lib/product-rig-repo";
-import { findLocalProject } from "@/lib/repo";
+import { findLocalProject, getProduct } from "@/lib/repo";
 import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
 import { videoTheme } from "@/lib/shorts";
 import { autoLayout, BACK_CAM } from "@/lib/shorts-set";
@@ -45,6 +45,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       code: s.id,
       seconds: s.useSeconds,
       selfie: s.hook?.selfie,
+      firstFrameUrl: frame?.outputFile ? `/api/shorts/${frame.id}` : undefined,
       cameraExport: s.layout && s.compFile ? { url: `/api/shorts/${v.id}/camera-path?shot=${encodeURIComponent(s.id)}`, revision: cameraExportRevision(v, s), ready: Boolean(currentCameraExport(v, s)) } : undefined,
       label: labelOf(s, i),
       title: `${labelOf(s, i)} ${s.beat} · ${s.camera || "机位未写"} — ${s.description}`,
@@ -183,6 +184,8 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
           scenes={scenes}
           sceneItems={sceneItems}
           glbUrl={model ? `/api/models/${model.id}` : null}
+          productSize={getProduct(id)?.bible.find((field) => field.key === "size")?.value ?? ""}
+          productLengthCm={base?.lengthCm}
           modelId={base?.id ?? null}
           rig={base ? getRig(base.id) : null}
           initialCode={sp.shot ?? v.shots.find((s) => s.stage !== "accepted")?.id ?? ""}

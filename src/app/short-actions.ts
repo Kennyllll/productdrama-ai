@@ -46,6 +46,7 @@ import {
   paramsKey,
   quoteJob,
   VIDEO_MIN_SEC,
+  VIDEO_MAX_SEC,
   shotHasPeople,
   videoUsdPerSec,
   VIDEO_USD_PER_SEC,
@@ -74,6 +75,8 @@ import type { Scene } from "@/lib/shorts-scenes";
 import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision } from "@/lib/model-repo";
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { cameraPathMotion, cameraPose, cameraPreset, cameraStart, rebaseCameraPath, scaleCameraPose } from "@/lib/camera-path";
+import { currentCameraExport } from "@/lib/camera-greybox";
+import { REFERENCE_VIDEO_MODEL, REFERENCE_VIDEO_RESOLUTION, referenceVideoInput, referenceVideoPrice } from "@/lib/reference-video";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import { gripCount, gripsBoth, unsupportedBalanceBike, wantsGrip } from "@/lib/stage-rules";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
@@ -2080,7 +2083,7 @@ function soundPrompt(v: Pick<ShortVideo, "sound">, s: Pick<ShortShot, "hook" | "
   return shotSound(v, s) ? "Audio: only ambient sound and the sound effects of the actions on screen; nobody speaks, no music." : "";
 }
 
-function videoPromptOf(v: ShortVideo, s: ShortShot): string {
+function videoPromptOf(v: ShortVideo, s: ShortShot, followsGreybox = false): string {
   if (s.hook?.scene === "car")
     return `${dropCameraMoves(s.motionPrompt)}\nCamera: the phone is held at arm's length by the person in the driver's seat; held at this angle for the whole clip; the camera does not zoom, push in, pan or drift.\nThe product does not appear in this clip: no tricycle, bike, stroller or ride-on toy. Same person, wardrobe, car interior and light as the first frame throughout; nobody else appears. Looks like real phone footage for TikTok: natural speed, casual and unposed. No text overlays.\n${soundPrompt(v, s, selfieWho(v, s))}`;
   // 画面里没人：产品不能自己动（没人推它）
@@ -2090,7 +2093,7 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   const au = soundPrompt(v, s, s.hook?.selfie ? selfieWho(v, s) : filmerText(v, s));
   const sp = specialText(v, s);
   const riding = (s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct);
-  const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `The two pedals stay 180° apart${riding ? " and go round in opposite directions" : ""}.\n` : "";
+  const pedals = !followsGreybox && s.layout?.bike && rigOf(v)?.footY !== undefined ? `The two pedals stay 180° apart${riding ? " and go round in opposite directions" : ""}.\n` : "";
   const steer = `${s.layout?.bike && rigOf(v) && !still ? "The handlebar and front wheel turn together; the rear wheels never steer.\n" : ""}${s.layout?.bike && noPushBar(v.projectId) ? `${NO_PUSH_BAR} Nothing grows out of it.\n` : ""}`;
   // 骑向镜头时车越来越大、角度一直变，模型最容易画错结构：改成横着骑过画面
   const motion0 = dropSlow(dropGlare(s.motionPrompt.replace(/^English:\s*/i, "")));
@@ -2112,7 +2115,7 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
   const cast = !still && figs.length && names.length === figs.length
     ? ` Exactly ${figs.length} ${figs.length === 1 ? "person" : "people"} (${names.join(", ")}) from the first to the last frame: nobody walks in, steps out from behind anyone or appears later. ${footwearText(outdoor)}`
     : "";
-  const stay = still
+  const stay = followsGreybox ? "Keep the product's shape, parts and logo consistent from first to last frame. Follow the subjects' three-dimensional motion in the reference video.\n" : still
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
     : `The product keeps its exact shape, parts and logo in every frame.${s.hook?.scene === "car" ? "" : " It never stands upright by itself: whenever nobody rides it, a hand keeps gripping its handlebar or it leans on something it visibly touches."}${riding ? ` The rider is already seated and ${rigOf(v)?.footY !== undefined ? "pedals" : "pushes along with both feet"} forward at a normal kid's pace, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
 `;
@@ -2142,11 +2145,12 @@ interface Prepared {
   hash: string;
   unit: number;
   quote: Quote;
+  referenceInput?: ReturnType<typeof referenceVideoInput>;
   /** 只重画车把：原首帧、裁哪一块、放大到多大 */
   patch?: { base: string; box: PatchBox; size: { width: number; height: number }; mask: MaskRect; plan: import("@/lib/bar-patch").BarPatchPlan };
 }
 
-async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = ""): Promise<Prepared> {
+async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = "", useReferenceVideo = false): Promise<Prepared> {
   const v = load(videoId);
   const s = v.shots.find((x) => x.id === shotId);
   if (!s) throw new Error("镜头不存在");
@@ -2197,12 +2201,40 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const me = kind === "scene" ? shotScene(v, s) : null;
   if (kind === "scene" && !me) throw new Error("本镜还没有场地");
   if (kind === "frame") await ensureHandlebar(v.projectId);
-  const prompt = kind === "video" ? videoPromptOf(v, s) : kind === "scene" ? scenePromptOf(me!, !!sceneComp(v, s)) : framePromptOf(v, s);
+  const reference = kind === "video" && useReferenceVideo;
+  const greybox = reference ? currentCameraExport(v, s) : undefined;
+  const promptShot = greybox?.cameraPath && s.layout ? { ...s, layout: { ...s.layout, cameraPath: greybox.cameraPath } } : s;
+  let prompt = kind === "video" ? videoPromptOf(v, promptShot, reference) : kind === "scene" ? scenePromptOf(me!, !!sceneComp(v, s)) : framePromptOf(v, s);
+  if (reference) prompt += "\nUse the rendered reference video only for camera motion, subject movement and timing. Follow the whole motion path without copying the proxy geometry, materials or lighting. Preserve the first reference image's photorealistic appearance.";
   // 5000 字上限只有 Sunburst（首帧选 Sunburst、场地参考图）有；Seedream 不拦
   if ((kind === "scene" || (kind === "frame" && frameModelOf(s).id === "sunburst")) && prompt.length > 5000) throw new Error(`提示词 ${prompt.length} 字符，超过 Sunburst 的 5000 上限：首帧换成 Seedream 4.5 就能出`);
-  const hash = paramsKey(kind, { prompt, seconds: secs, resolution: kind === "video" ? v.resolution : kind === "frame" ? jobModelOf(kind, s) : "", frameJobId: kind === "video" ? s.frameJobId : kind === "scene" ? `${me!.sc.id}:v${me!.ver.v}` : s.compFile });
-  const unit = await unitPrice(kind, s, v, secs);
+  const hash = paramsKey(kind, { prompt, seconds: secs, resolution: reference ? `${REFERENCE_VIDEO_MODEL}:${REFERENCE_VIDEO_RESOLUTION}:${greybox?.video ?? ""}` : kind === "video" ? v.resolution : kind === "frame" ? jobModelOf(kind, s) : "", frameJobId: kind === "video" ? s.frameJobId : kind === "scene" ? `${me!.sc.id}:v${me!.ver.v}` : s.compFile });
+  let referenceInput: Prepared["referenceInput"];
+  let pricing: ReturnType<typeof referenceVideoPrice> | undefined;
+  if (reference) {
+    if (!greybox || !s.layout || !/^camera-[a-f0-9-]+-video\.mp4$/.test(greybox.video)) throw new Error("先到 3D 运镜时间轴导出这一镜的灰模 MP4");
+    if (s.stage !== "frame_ok" && s.stage !== "video_ready") throw new Error("请先通过首帧检查；已采用的镜头需要先退回返工");
+    if (!Number.isFinite(secs) || secs < VIDEO_MIN_SEC || secs > VIDEO_MAX_SEC) throw new Error(`生成时长必须在 ${VIDEO_MIN_SEC}–${VIDEO_MAX_SEC} 秒之间`);
+    const first = s.frameJobId ? getJob(s.frameJobId) : null;
+    const file = first && jobFilePath(first);
+    const greyFile = path.join(videoDir(v.projectId, v.id), greybox.video);
+    if (!first || first.videoId !== v.id || first.shotId !== s.id || !file || !fs.existsSync(file) || !fs.existsSync(greyFile)) throw new Error("首帧或灰模文件不存在，请重新选择首帧或导出灰模");
+    const creds = getHfCreds();
+    if (!creds.keyId || !creds.secret) throw new Error("请先在设置里配置 Higgsfield");
+    const [image, video] = await Promise.all([
+      uploadFile(await fs.promises.readFile(file), first.outputMime ?? "image/png", creds),
+      uploadFile(await fs.promises.readFile(greyFile), "video/mp4", creds),
+    ]);
+    referenceInput = referenceVideoInput(prompt, image, video, secs, s.layout.aspect < 1 ? "9:16" : "16:9", shotSound(v, s));
+    pricing = referenceVideoPrice((await estimate(REFERENCE_VIDEO_MODEL, referenceInput, creds)).usd, secs);
+  }
+  const unit = pricing?.unit ?? await unitPrice(kind, s, v, secs);
   const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: unit, seconds: secs, reason, overLimit, ...checks });
+  if (reference && pricing) {
+    quote.model = REFERENCE_VIDEO_MODEL;
+    quote.resolution = REFERENCE_VIDEO_RESOLUTION;
+    quote.pricing = pricing.label;
+  }
   if (blockedStory) quote.blocked.push(blockedStory);
   if (kind !== "scene") {
     const own = promptConflicts(s, rigOf(v));
@@ -2228,12 +2260,12 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   }
   const overTrial = trialBlock(quote.approvalUsd);
   if (overTrial) quote.blocked.push(overTrial);
-  return { v, s, kind, seconds: secs, prompt, hash, unit, quote };
+  return { v, s, kind, seconds: secs, prompt, hash, unit, quote, referenceInput };
 }
 
-export async function quoteJobAction(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = ""): Promise<Result<Quote>> {
+export async function quoteJobAction(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = "", useReferenceVideo = false): Promise<Result<Quote>> {
   try {
-    return { result: (await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix)).quote };
+    return { result: (await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix, useReferenceVideo)).quote };
   } catch (e) {
     return fail(e);
   }
@@ -2849,7 +2881,7 @@ const sendable = (i: Record<string, unknown>) => Object.fromEntries(Object.entri
 async function runInBackground(key: string, videoId: string, shotId: string, kind: JobKind, p: Prepared, reason: string) {
   try {
     const sent: SentRef[] = [];
-      const input: Record<string, unknown> = p.patch
+      const input: Record<string, unknown> = p.referenceInput ?? (p.patch
         ? await barPatchInput(p)
         : kind === "video"
           ? await (async () => {
@@ -2872,13 +2904,13 @@ async function runInBackground(key: string, videoId: string, shotId: string, kin
                 return frameModelOf(p.s).id === "sunburst"
                   ? { prompt: p.prompt, image_urls: refs, quality: "high", resolution: "2k", aspect_ratio: "9:16", enhance_prompt: false }
                   : { prompt: p.prompt, image_urls: refs, image_size: { width: 1440, height: 2560 }, num_images: 1, enable_safety_checker: true };
-              })();
+              })());
       const job = insertJob({
         projectId: p.v.projectId,
         videoId,
         shotId,
         kind,
-        model: p.patch ? BAR_PATCH_MODEL : jobModelOf(kind, p.s),
+        model: p.quote.model,
         input,
         paramsHash: p.hash,
         seconds: p.seconds,
@@ -2912,10 +2944,11 @@ export async function runJobAction(
   overLimit: boolean,
   approvedUsd: number,
   fix: "" | "bar" = "",
+  useReferenceVideo = false,
 ): Promise<Result<StudioState>> {
   try {
     const verifyQuote = async () => {
-      const p = await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix);
+      const p = await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix, useReferenceVideo);
       if (!approvedPriceMatches(approvedUsd, p.quote.approvalUsd))
         throw new Error("价格变了，请重新审批");
       if (p.quote.blocked.length) throw new Error(p.quote.blocked[0]);
@@ -2943,7 +2976,7 @@ export async function runJobAction(
             return;
           }
           if (runs.get(key) === info) runs.delete(key);
-          const r = await runJobAction(videoId, shotId, kind, seconds, reason, overLimit, afterCheckUsd, fix);
+          const r = await runJobAction(videoId, shotId, kind, seconds, reason, overLimit, afterCheckUsd, fix, useReferenceVideo);
           if (r.error) {
             runs.set(key, { ...info, error: r.error });
             void autopilotTick(videoId);
@@ -2968,7 +3001,7 @@ export async function runJobAction(
       runs.set(key, { kind, startedAt: Date.now(), step: "prep", usd: p.quote.costUsd });
       return { p, key, approval };
     });
-    await auditSubmit(p.v, p.s, kind, p.quote.costUsd, p.patch ? BAR_PATCH_MODEL : jobModelOf(kind, p.s), reason, approval);
+    await auditSubmit(p.v, p.s, kind, p.quote.costUsd, p.quote.model, reason, approval);
     void runInBackground(key, videoId, shotId, kind, p, reason);
     return { result: state(videoId) };
   } catch (e) {

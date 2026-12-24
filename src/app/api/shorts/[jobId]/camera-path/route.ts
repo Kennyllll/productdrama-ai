@@ -5,6 +5,7 @@ import sharp from "sharp";
 import { assembleCameraFrames, cameraExportRevision, currentCameraExport } from "@/lib/camera-greybox";
 import { cameraFrameCount, cameraFrameSize, cleanCameraPath, MAX_CAMERA_BATCH, MAX_CAMERA_UPLOAD, type CameraPath } from "@/lib/camera-path";
 import { fileResponse } from "@/lib/file-response";
+import { cleanSceneMotion, type MotionTrack } from "@/lib/scene-motion";
 import { getShortVideo, saveShortVideo, videoDir } from "@/lib/shorts-repo";
 
 export const runtime = "nodejs";
@@ -13,7 +14,7 @@ const inProgress = new Set<string>();
 const error = (message: string, status: number) => Response.json({ error: message }, { status });
 const batchPattern = /^\.camera-[a-f0-9-]{36}-[a-f0-9]{64}$/;
 const filePattern = /^camera-[a-f0-9-]+-(?:video\.mp4|start\.png|end\.png)$/;
-type BatchProgress = { next: number; bytes: number; cameraPath: CameraPath };
+type BatchProgress = { next: number; bytes: number; cameraPath: CameraPath; sceneMotion?: MotionTrack[] };
 
 async function lookup(req: Request, { params }: Context) {
   const { jobId } = await params;
@@ -70,14 +71,17 @@ export async function POST(req: Request, context: Context) {
     let previous: BatchProgress;
     if (offset === 0) {
       const rawPath = data?.get("cameraPath");
+      const rawMotion = data?.get("sceneMotion");
       let cameraPath: CameraPath | undefined;
+      let sceneMotion: MotionTrack[] | undefined;
       try {
         if (typeof rawPath === "string") cameraPath = cleanCameraPath(JSON.parse(rawPath));
+        if (typeof rawMotion === "string") sceneMotion = cleanSceneMotion(JSON.parse(rawMotion));
       } catch {
         return error("无效的灰模运镜路径", 400);
       }
-      if (!cameraPath) return error("无效的灰模运镜路径", 400);
-      previous = { next: 0, bytes: 0, cameraPath };
+      if (!cameraPath || (rawMotion != null && !sceneMotion)) return error("无效的灰模运镜或动作路径", 400);
+      previous = { next: 0, bytes: 0, cameraPath, sceneMotion };
       await mkdir(directory, { recursive: true });
       await Promise.allSettled((await readdir(directory)).filter((name) => batchPattern.test(name)).map(async (name) => {
         const old = path.join(directory, name);
@@ -113,7 +117,7 @@ export async function POST(req: Request, context: Context) {
     const latest = await lookup(req, context);
     if (!latest || cameraExportRevision(latest.v, latest.s) !== revision) return error("导出期间镜头已更新，请刷新后重试", 409);
     const old = latest.s.cameraGreybox;
-    latest.s.cameraGreybox = { revision, ...names, cameraPath: previous.cameraPath };
+    latest.s.cameraGreybox = { revision, ...names, cameraPath: previous.cameraPath, sceneMotion: previous.sceneMotion };
     saveShortVideo(latest.v);
     committed = true;
     if (old) await Promise.allSettled([old.video, old.start, old.end].filter((filename) => filePattern.test(filename)).map((filename) => rm(path.join(directory, filename), { force: true })));
