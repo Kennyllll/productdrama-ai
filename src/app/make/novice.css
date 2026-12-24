@@ -21,7 +21,8 @@
 .nv-sub { font-size: 13px; color: #526176; line-height: 1.65; }
 .nv-picker { max-width: 860px; margin: 38px auto 0; }
 .nv-upload { border: 1px dashed #bdcada; background: #f6f8fb; border-radius: 14px; padding: 26px; display: grid; justify-items: center; gap: 10px; text-align: center; margin-top: 22px; }
-.nv-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 14px; }
+.nv-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 14px; }
+.nv-tiles > .nv-tile { width: 100%; max-width: 240px; }
 .nv .nv-tile { position: relative; display: grid; align-content: start; gap: 8px; padding: 10px; border: 1px solid #dbe3ee; border-radius: 11px; }
 .nv .nv-tile > button { border: 0; background: transparent; text-align: left; flex: 1; }
 .nv .nv-tile > button:not(:disabled):active { transform: none; }
@@ -113,6 +114,18 @@
 .nv-stage :is(canvas, input[type=range]) { accent-color: #1558db; }
 .nv-result { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 .nv-result video, .nv-result img { max-height: 380px; width: 100%; object-fit: contain; background: #f3f6fa; border-radius: 8px; }
+@media (min-width: 901px) and (min-height: 480px) {
+  .nv:has(.nv-home) { height: 100dvh; }
+  .nv-inner:has(> .nv-home) { display: flex; flex-direction: column; height: 100%; }
+  .nv-home { flex: 1; min-height: 0; margin-inline: 0; }
+  .nv-home > :is(.nv-picker, .nv-library) {
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+  }
+  .nv-home > .nv-picker { padding: 3px; }
+}
 @media(max-width: 900px) {
   .nv-home { grid-template-columns: minmax(0, 1fr); max-width: 860px; }
 }

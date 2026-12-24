@@ -60,6 +60,15 @@ if (mode === "verify") {
   assert.ok(!listNoviceShortVideos(v.projectId).some((item) => item.video.id === v.id));
   assert.equal(fs.readFileSync(finalPath(v), "utf8"), "fixture");
   assert.deepEqual(getDb().prepare("SELECT usd FROM ledger WHERE short_video_id = ?").all(videoId), [{ usd: 0.1 }]);
+} else if (mode === "long-library") {
+  for (let i = 1; i <= 12; i++) {
+    const title = `骑行练习 · ${i}`;
+    const id = createShortVideo(videoId, title, "pov-gift");
+    const v = getShortVideo(id)!;
+    v.shots = draftNoviceShots([{ beat: "骑车", description: "骑车经过客厅。", useSeconds: 4, caption: "" }], () => "shot");
+    saveShortVideo(v);
+    createProject(`验收产品 ${i}`, "", "product");
+  }
 } else {
   const fixture = (color: string, bg: string) => sharp({ create: { width: 1600, height: 1100, channels: 3, background: bg } })
     .composite([{ input: Buffer.from(`<svg width="1600" height="1100"><circle cx="810" cy="500" r="330" fill="${color}"/><rect x="570" y="470" width="480" height="90" rx="45" fill="#fff"/></svg>`) }]).png().toBuffer();

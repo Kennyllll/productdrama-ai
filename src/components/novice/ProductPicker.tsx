@@ -31,8 +31,8 @@ export function ProductPicker({ products, product, limited }: { products: PickPr
       router.push(noviceHref(data.id));
     });
   };
-  return <section className="nv-picker">
-    <h1>先选一个产品</h1>
+  return <section className="nv-picker" aria-labelledby="nv-product-picker" tabIndex={0}>
+    <h1 id="nv-product-picker">先选一个产品</h1>
     <p className="nv-sub">{limited ? "这个试用入口只开放下方的产品。" : "上传你的产品，或选一个已有产品。产品种类不限。"}</p>
     {!limited ? <div className="nv-upload" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); upload(e.dataTransfer.files[0]); }}>
       <div className="nv-icon" aria-hidden="true">↑</div>

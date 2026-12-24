@@ -149,6 +149,8 @@ try {
     };
     await show("周末骑车|客厅试骑");
     await photo(".nv-tile .nv-photo-img");
+    assert.ok(await ev(`(()=>{const grid=document.querySelector(".nv-tiles"), tile=grid.firstElementChild;
+      return grid.children.length === 1 && tile.offsetWidth <= 240 && tile.offsetWidth < grid.clientWidth / 2})()`), "单个产品不应撑满选产品栏");
     await ev("window.scrollTo(0, 0)");
     const layout = (desktop) => ev(`(()=>{const a=document.querySelector(".nv-picker").getBoundingClientRect(), b=document.querySelector(".nv-library").getBoundingClientRect();
       return ${desktop ? "b.left > a.right && Math.abs(a.top - b.top) < 2 && b.bottom <= innerHeight" : "b.top > a.bottom && Math.abs(a.left - b.left) < 2"} && document.documentElement.scrollWidth <= innerWidth})()`);
@@ -321,6 +323,34 @@ try {
     await cdp("Page.reload");
     await has("这里还没有短片。");
     fixture("verify-delete", fixtureData.finished);
+  });
+  await check("桌面端两栏独立滚动；窄屏使用整页滚动", async () => {
+    fixture("long-library", fixtureData.project);
+    await viewport(1440, 900);
+    await cdp("Page.navigate", { url: base + "/make?product=" + fixtureData.project });
+    await has("骑行练习 · 12");
+    const sides = [".nv-picker", ".nv-library"];
+    const scrolls = () => ev(`[... ${q(sides)}.map(s=>document.querySelector(s).scrollTop), window.scrollY]`);
+    const wheel = async (selector) => {
+      const { x, y } = await ev(`(()=>{const r=document.querySelector(${q(selector)}).getBoundingClientRect(); return {x:Math.round(r.left+r.width/2), y:Math.round(r.top+r.height/2)}})()`);
+      await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: 400 });
+    };
+    assert.ok(await ev(`${q(sides)}.every(s=>{const el=document.querySelector(s);return el.scrollHeight > el.clientHeight && el.getBoundingClientRect().bottom <= innerHeight})`));
+    assert.deepEqual(await scrolls(), [0, 0, 0]);
+    await wheel(sides[0]);
+    const left = await until(async () => (await scrolls())[0], "左栏可以单独滚动");
+    assert.deepEqual(await scrolls(), [left, 0, 0]);
+    await wheel(sides[1]);
+    const right = await until(async () => (await scrolls())[1], "右栏可以单独滚动");
+    assert.deepEqual(await scrolls(), [left, right, 0]);
+    await ev(`${q(sides)}.forEach(s=>document.querySelector(s).scrollTop=0)`);
+    await until(() => ev(`[...document.querySelectorAll(".nv-short-card img")].some(img=>img.complete && img.naturalWidth)`), "长列表缩略图");
+    await picture("11-已有短片独立滚动.png");
+    await viewport(390, 844);
+    await until(() => ev(`${q(sides)}.every(s=>{const el=document.querySelector(s);return getComputedStyle(el).overflowY==="visible" && el.scrollHeight===el.clientHeight})`), "窄屏无内部滚动条");
+    await ev("window.scrollTo(0, document.querySelector('.nv-library').offsetTop)");
+    assert.deepEqual((await scrolls()).slice(0, 2), [0, 0]);
+    assert.ok((await scrolls())[2] > 0);
   });
 } catch (error) {
   console.error(error);

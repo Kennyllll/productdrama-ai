@@ -46,7 +46,7 @@ export function ExistingShorts({ cards, selectedProduct, filter }: { cards: Shor
     } catch (e) { setNotice(noviceError(e, "没能更新短片，请再试一次。")); }
     finally { setPending(""); }
   }
-  return <section className="nv-library" aria-labelledby="nv-short-library">
+  return <section className="nv-library" aria-labelledby="nv-short-library" tabIndex={0}>
     <header className="nv-library-header">
       <div><h2 id="nv-short-library">已有短片</h2><p className="nv-sub">最近更新在前。归档只隐藏短片，不删除素材。</p></div>
       <nav aria-label="短片筛选" className="nv-library-filters">{filters.map(({ id, name }) =>
