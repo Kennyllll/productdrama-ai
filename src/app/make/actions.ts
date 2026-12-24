@@ -2,17 +2,49 @@
 
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
-import { findLocalProject, listAssets } from "@/lib/repo";
+import { findLocalProject, getProduct, listAssets } from "@/lib/repo";
 import { getColor, listProductModels } from "@/lib/model-repo";
 import { trialProject } from "@/lib/trial";
-import { createShortVideo, getShortVideo, saveShortVideo } from "@/lib/shorts-repo";
+import { createShortVideo, getShortVideo, listShortVideos, saveShortVideo } from "@/lib/shorts-repo";
 import { MODE_COOKIE } from "@/lib/novice-flow";
 import { getFamily } from "@/lib/families-repo";
-import { getScene, themedScene } from "@/lib/shorts-scenes-repo";
+import { ensureScenes, getScene, themedScene } from "@/lib/shorts-scenes-repo";
 import { findTheme } from "@/lib/shorts-scenes";
-import { findTemplate, VIDEO_USD_PER_SEC, type VideoResolution } from "@/lib/shorts";
+import { findTemplate, VIDEO_USD_PER_SEC, type ShortVideo, type VideoResolution } from "@/lib/shorts";
 import { createFromTemplateAction, saveShortVideoAction } from "@/app/short-actions";
-import { draftNoviceShots, type NoviceShot } from "@/lib/novice-draft";
+import { draftNoviceShots, noviceStory, type NoviceShot } from "@/lib/novice-draft";
+import { memberKind } from "@/lib/families";
+import { rideKindOf } from "@/lib/figures";
+import { noviceStageConfig, stageNoviceShot } from "@/lib/novice-stage-repo";
+
+function stageNewShots(video: ShortVideo) {
+  const scenes = ensureScenes(video.projectId, listShortVideos(video.projectId));
+  const config = noviceStageConfig(video);
+  video.shots.forEach((shot, index) => {
+    if (!shot.layout) shot.layout = stageNoviceShot(video, shot, index, scenes, config);
+  });
+  saveShortVideo(video);
+}
+
+export async function generateNoviceStory(projectId: string, input: {
+  style: string; family: string; scene: string; theme: string; themeText: string; brief: string; alternate: boolean;
+}) {
+  const only = trialProject();
+  const project = (!only || only === projectId) && findLocalProject(projectId);
+  if (!project) return { error: "找不到这个产品，请重新选择。" };
+  const family = input.family && getFamily(input.family);
+  const scene = input.scene && getScene(input.scene);
+  if (input.family && !family || input.scene && !scene) return { error: "请重新选择家庭或场地。" };
+  const actor = family ? family.members.find((m) => memberKind(m) === "child") ?? family.members[0] : undefined;
+  const product = getProduct(projectId);
+  const theme = findTheme(input.theme);
+  return { shots: noviceStory({
+    style: input.style, product: project.name, place: scene ? scene.name : undefined,
+    occasion: theme.id === "custom" ? input.themeText.trim().slice(0, 300) : theme.id === "none" ? undefined : theme.label,
+    actor: actor?.name, rides: Boolean(actor && memberKind(actor) === "child" && rideKindOf(product?.rideKind, product?.category) !== "other"),
+    brief: input.brief, alternate: input.alternate,
+  }) };
+}
 
 export async function rememberWorkbench(expert: boolean) {
   (await cookies()).set(MODE_COOKIE, expert ? "expert" : "novice", { path: "/", sameSite: "lax", httpOnly: true, maxAge: 31_536_000 });
@@ -46,6 +78,8 @@ export async function createNoviceDraft(projectId: string, form: {
     const copied = await createFromTemplateAction(projectId, form.style.slice(4), title, theme, themeText, families);
     if (!copied.result) return { error: copied.error ?? "模板没能复制，请重新选择。" };
     const updated = await saveShortVideoAction(copied.result, { colorId: color?.id, resolution, sound: form.sound, brief: form.brief });
+    const video = !updated.error && getShortVideo(copied.result);
+    if (video) stageNewShots(video);
     return { id: copied.result, error: updated.error };
   }
   let shots;
@@ -69,6 +103,6 @@ export async function createNoviceDraft(projectId: string, form: {
       shot.scenePinned = true;
     }
   }
-  saveShortVideo(video);
+  stageNewShots(video);
   return { id };
 }

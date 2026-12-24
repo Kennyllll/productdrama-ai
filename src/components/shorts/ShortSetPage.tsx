@@ -11,7 +11,7 @@ import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
 import { STAGE_LABELS, videoTheme } from "@/lib/shorts";
 import { autoLayout, BACK_CAM, lowerProductFrame } from "@/lib/shorts-set";
 import { autoStage, normLayout } from "@/lib/auto-stage";
-import { KB002_RIG, rideKindOf } from "@/lib/figures";
+import { KB002_RIG } from "@/lib/figures";
 import { castLayout, fillActions, seatsOf } from "@/lib/auto-cast";
 import { basisOf, shotChecks } from "@/lib/shorts-sync";
 import { activeItems, findTheme, type SceneItem } from "@/lib/shorts-scenes";
@@ -24,7 +24,8 @@ import { parseOp } from "@/lib/shorts-operator";
 import { cameraExportRevision, currentCameraExport } from "@/lib/camera-greybox";
 import { rebaseCameraPath } from "@/lib/camera-path";
 import { NoviceStage } from "@/components/novice/NoviceStage";
-import { autoFrameNovice, noviceProductDimensions, restNoviceBalanceBike } from "@/lib/novice-framing";
+import { NOVICE_AUTO_STAGE } from "@/lib/novice-stage";
+import { noviceStageConfig, stageNoviceShot } from "@/lib/novice-stage-repo";
 
 export interface ShortSetPageProps {
   params: Promise<{ id: string; videoId: string }>;
@@ -103,7 +104,7 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
     // 人偶「动作」栏空着就按分镜填好（没确认构图的镜头）
     if (s.stage === "draft") stage[s.id].layout = fillActions(stage[s.id].layout, s.description, stage[s.id].members ?? [], others);
     // 没保存过的镜头：平台按固定顺序一次摆好（人 → 机位 → 拍头 → 挪道具），3D 页打开时直接用，不再各自改
-    if (!s.layout && s.stage === "draft" && !carIds.has(s.id)) {
+    if ((!novice || s.hook?.selfie) && !s.layout && s.stage === "draft" && !carIds.has(s.id)) {
       const a = autoStage(stage[s.id].layout, { rig: (base ? getRig(base.id) : null) ?? KB002_RIG, items: sceneItems[s.id], members: stage[s.id].members ?? [], len: stage[s.id].productLen ?? 0.8, width: stage[s.id].productWidth, height: stage[s.id].productHeight, close: Boolean(stage[s.id].closeUp), backCam: Boolean(stage[s.id].backCam), noProduct: Boolean(stage[s.id].noProduct) });
       stage[s.id].layout = a.layout;
       stage[s.id].auto = { moves: a.moves, note: a.notes.join("；") };
@@ -159,30 +160,25 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
     }),
   );
   if (novice) {
-    const product = getProduct(id);
-    const size = product?.bible.find((field) => field.key === "size")?.value;
-    const rig = base ? getRig(base.id) : null;
-    const { width, height, length } = noviceProductDimensions(size, model, (rig ?? KB002_RIG).gripY);
+    const config = noviceStageConfig(v);
     const eligible = shots.filter((s) => !carIds.has(s.code));
     const selected = shots.find((s) => s.code === sp.shot) ?? eligible.find((s) => !s.locked && s.needsCapture)
       ?? eligible.find((s) => !s.locked) ?? eligible[0] ?? shots[0];
     if (!selected) return <p className="nv-card">还没有分镜，请在专家工作台补好分镜再回来。</p>;
-    const original = v.studioProductOnly && rideKindOf(product?.rideKind, product?.category) === "balance"
-      ? restNoviceBalanceBike(selected.original, width)
-      : selected.original;
+    const index = shots.indexOf(selected);
+    const auto = stageNoviceShot(v, v.shots[index], index, scenes, config);
     const items = v.studioProductOnly ? {} : sceneItems;
-    const keepGround = !v.studioProductOnly || Boolean(original.figure || original.figures?.length || selected.edited?.figures?.length);
+    const keepGround = !v.studioProductOnly || Boolean((selected.edited ?? auto)?.figures?.length);
     return <NoviceStage key={selected.code} projectId={id} videoId={videoId} selected={selected.code}
-      shot={carIds.has(selected.code) ? undefined : { ...selected, original: !selected.edited && !selected.locked && !selected.selfie && !stage[selected.code].closeUp
-        ? autoFrameNovice(original, length, height, width, items[selected.code] ?? [], keepGround) : original }}
+      shot={carIds.has(selected.code) ? undefined : { ...selected, original: auto ?? selected.original, noviceAuto: auto ?? undefined }}
       shots={v.shots.map((s, i) => ({ code: s.id, label: `第 ${i + 1} 镜 · ${s.beat}`,
         status: carIds.has(s.id) ? "不用摆位" : s.stage !== "draft" ? STAGE_LABELS[s.stage] :
-          shots[i].needsCapture ? (s.layout ? "待保存" : "待摆位") : "已保存" }))}
+          !shots[i].needsCapture ? "已保存" : !s.layout || s.layout.source === NOVICE_AUTO_STAGE ? NOVICE_AUTO_STAGE : "待保存" }))}
       sceneItems={items} noviceKeepGround={keepGround}
       glbUrl={model ? `/api/models/${model.id}` : null}
-      productSize={size} productLengthCm={base?.lengthCm}
-      productLen={length} productWidth={width} productHeight={height}
-      rig={rig} />;
+      productSize={config.size} productLengthCm={base?.lengthCm} rideKind={config.rideKind}
+      productLen={config.length} productWidth={config.width} productHeight={config.height}
+      rig={config.rig} />;
   }
   return (
     <>

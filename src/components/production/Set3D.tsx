@@ -15,7 +15,7 @@ import { alignCameraStart, cameraDuration, cameraFrameCount, cameraFrameSize, ca
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { itemAt, itemLabel, roomBox, wallBetween } from "@/lib/stage-rules";
 import { buildFigure, buildScene } from "@/components/shorts/scene-mesh";
-import { estimateRig, figuresOf, KB002_RIG, rideOf, type FigureSpec, type ProductRig } from "@/lib/figures";
+import { estimateRig, figuresOf, KB002_RIG, rideOf, type FigureSpec, type ProductRig, type RideKind } from "@/lib/figures";
 import { OP_POSES, parseOp } from "@/lib/shorts-operator";
 import { short3dSave } from "@/lib/short-3d-save";
 import { MAX_MOTION_KEYS, productProxySize, sampleMotion, type MotionKey, type MotionPose } from "@/lib/scene-motion";
@@ -38,6 +38,7 @@ export interface SetShot {
   title: string;
   original: SetLayout;
   edited: SetLayout | null;
+  noviceAuto?: SetLayout;
   refs: { label: string; fileId: string; video: boolean; url?: string }[];
   /** 有值时本镜只能看不能保存，值是原因 */
   locked?: string;
@@ -113,9 +114,11 @@ export function Set3D({
   controlsSlot,
   novice = false,
   noviceKeepGround = true,
+  rideKind,
 }: {
   novice?: boolean;
   noviceKeepGround?: boolean;
+  rideKind?: RideKind;
   /** 三栏 3D 页：机位设置渲染到右边属性栏 */
   controlsSlot?: HTMLElement | null;
   projectId: string;
@@ -392,10 +395,46 @@ export function Set3D({
 
     const bike = new THREE.Group();
     scene.add(bike);
-    const dimensions = productProxySize(productSize, productLengthCm);
-    const proxy = novice ? new THREE.CylinderGeometry(0.5, 0.5, 1, 32).scale(...dimensions) : new THREE.BoxGeometry(...dimensions);
-    const bikeStandIn = new THREE.Mesh(proxy, new THREE.MeshLambertMaterial({ color: novice ? "#6196ed" : "#f4f4f2" }));
-    bikeStandIn.position.y = dimensions[1] / 2;
+    const dimensions = novice && productLen && productHeight && productWidth
+      ? [productLen, productHeight, productWidth] as const : productProxySize(productSize, productLengthCm);
+    const [length, height, width] = dimensions;
+    const material = new THREE.MeshLambertMaterial({ color: novice ? "#466783" : "#f4f4f2" });
+    const bikeStandIn = new THREE.Group();
+    const part = (geometry: THREE.BufferGeometry, x: number, y: number, z: number, surface = material) => {
+      const mesh = new THREE.Mesh(geometry, surface);
+      mesh.position.set(x, y, z);
+      bikeStandIn.add(mesh);
+      return mesh;
+    };
+    if (novice && (rideKind === "balance" || rideKind === "tricycle")) {
+      const rubber = new THREE.MeshLambertMaterial({ color: "#28323c" });
+      const radius = Math.min(length * 0.19, height * 0.27);
+      const edge = length / 2 - radius, middle = height * 0.53;
+      const wheel = (x: number, z: number) => {
+        part(new THREE.CylinderGeometry(radius, radius, width * 0.14, 24), x, radius, z, rubber).rotation.x = Math.PI / 2;
+      };
+      wheel(edge, 0);
+      if (rideKind === "tricycle") {
+        wheel(-edge, width * 0.43);
+        wheel(-edge, -width * 0.43);
+      } else wheel(-edge, 0);
+      const tube = (ax: number, ay: number, bx: number, by: number) => {
+        const thickness = Math.min(width, height) * 0.065;
+        const mesh = part(new THREE.CylinderGeometry(thickness, thickness, Math.hypot(bx - ax, by - ay), 12),
+          (ax + bx) / 2, (ay + by) / 2, 0);
+        mesh.rotation.z = Math.atan2(ax - bx, by - ay);
+      };
+      const grip = rigRef.current;
+      const barHeight = Math.min(height * 0.96, grip.gripY);
+      tube(-edge, radius, grip.gripFwd, middle);
+      tube(edge, radius, grip.gripFwd, barHeight);
+      tube(-grip.seatBack, middle * 0.66, -grip.seatBack, grip.seatY);
+      part(new THREE.BoxGeometry(length * 0.2, height * 0.06, width * 0.55), -grip.seatBack, grip.seatY, 0, rubber);
+      part(new THREE.BoxGeometry(length * 0.08, height * 0.07, width), grip.gripFwd, barHeight, 0, rubber);
+    } else {
+      const proxy = novice ? new THREE.CylinderGeometry(0.5, 0.5, 1, 32).scale(...dimensions) : new THREE.BoxGeometry(...dimensions);
+      part(proxy, 0, height / 2, 0);
+    }
     bike.add(bikeStandIn);
     let disposed = false;
     if (glbUrl) {
@@ -851,7 +890,7 @@ export function Set3D({
       drawRef.current = null;
       renderFramesRef.current = null;
     };
-  }, [captureOnly, glbUrl, productSize, productLengthCm, novice]);
+  }, [captureOnly, glbUrl, productSize, productLengthCm, novice, productLen, productHeight, productWidth, rideKind]);
 
   useEffect(() => {
     const g = propsRef.current;
@@ -1060,6 +1099,14 @@ export function Set3D({
   };
   const dims = [productLen ?? 0.8, productHeight ?? 0.6, productWidth ?? 0.36] as const;
   const autoFrame = () => {
+    if (shot.noviceAuto) {
+      setLayout(shot.noviceAuto);
+      setDirty(true);
+      recenter(shot.noviceAuto);
+      scrub(0);
+      setMsg("已按故事恢复人物、产品和相机。满意后点「保存这一镜」。");
+      return;
+    }
     const fitted = autoFrameNovice(layout, ...dims, shotItems ?? [], noviceKeepGround);
     if (fitted === layout) {
       scrub(0);
@@ -1080,6 +1127,7 @@ export function Set3D({
     scrub(0);
   };
   const currentAction = noviceActionOf(motionKeys);
+  const productPose = target === "product" && (figuresOf(layout).some((f) => f.onProduct) ? "骑行" : figuresOf(layout).some((f) => f.pose === "hold") ? "扶住产品" : "");
   const selectedFigure = figuresOf(layout).find((f) => `figure:${f.id}` === selectedObject);
   const selectedLabel = selectedObject === "camera" ? "相机" : selectedObject === "product" ? "产品" : selectedFigure?.kind === "adult" ? "大人" : "小孩";
   const applyActionPreset = async (action: keyof typeof NOVICE_ACTIONS) => {
@@ -1357,8 +1405,8 @@ export function Set3D({
       {novice ? <>
         <div className="nv-row flex-wrap">
           <label>动作{target ? ` · ${motionTargets.find((item) => item.id === target)?.label ?? ""}` : ""} <select value={currentAction} disabled={!target || Boolean(shot.locked) || pending} onChange={(e) => void applyActionPreset(e.target.value as keyof typeof NOVICE_ACTIONS)}>
-            {currentAction === "custom" ? <option value="custom" disabled>自定义动作</option> : null}
-            {Object.entries(NOVICE_ACTIONS).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+            {currentAction === "custom" ? <option value="custom" disabled>{productPose || "自定义动作"}</option> : null}
+            {Object.entries(NOVICE_ACTIONS).map(([id, label]) => <option value={id} key={id}>{id === "still" && currentAction === "still" && productPose ? productPose : label}</option>)}
           </select></label>
           <label>运镜 <select value="" disabled={Boolean(shot.locked || shot.selfie) || pending} onChange={(e) => void applyCameraPreset(e.target.value as SetMove["kind"])}>
             <option value="">{shot.selfie ? "固定（对镜讲解）" : MOVES.find((m) => m.id === layout.move?.kind)?.label ?? "选择镜头移动方式"}</option>

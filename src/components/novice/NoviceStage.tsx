@@ -9,7 +9,7 @@ import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
 import { askConfirm } from "@/components/ConfirmHost";
 
-type SetProps = Pick<ComponentProps<typeof Set3D>, "sceneItems" | "glbUrl" | "productSize" | "productLengthCm" | "productLen" | "productWidth" | "productHeight" | "rig" | "noviceKeepGround">;
+type SetProps = Pick<ComponentProps<typeof Set3D>, "sceneItems" | "glbUrl" | "productSize" | "productLengthCm" | "productLen" | "productWidth" | "productHeight" | "rig" | "noviceKeepGround" | "rideKind">;
 
 export function NoviceStage({ projectId, videoId, shot, shots, selected, ...props }: SetProps & {
   projectId: string; videoId: string; shot?: SetShot; selected: string; shots: { code: string; label: string; status: string }[];
@@ -35,7 +35,7 @@ export function NoviceStage({ projectId, videoId, shot, shots, selected, ...prop
   };
   return <section className="nv-stage space-y-3">
     <h1>三维摆位和运镜</h1>
-    <p className="nv-sub">点一个镜头来调整。保存后可以继续摆下一镜，不用先生成视频。</p>
+    <p className="nv-sub">已按故事摆好人物、产品和相机。逐镜查看，满意就保存构图，也可以直接拖动调整。</p>
     <nav aria-label="选择镜头" className="flex gap-2 overflow-x-auto pb-2">
       {shots.map((s) => <button key={s.code} type="button" className="nv-button nv-shot" aria-current={s.code === selected ? "true" : undefined}
         disabled={busy} onClick={() => { if (s.code !== selected) void go(2, s.code); }}>
@@ -56,11 +56,11 @@ export function NoviceStage({ projectId, videoId, shot, shots, selected, ...prop
         if (!err) router.refresh();
       }} /> : <p className="nv-card">这一镜是在车内自拍，不用三维摆位，可以直接到第 3 步。</p>}
     <div className="flex items-center justify-end gap-3">
-      {dirty || shot?.needsCapture && !shot.locked ? <span className="nv-sub">摆好后点「保存这一镜」。</span> :
+      {dirty || shot?.needsCapture && !shot.locked ? <span className="nv-sub">确认画面后点「保存这一镜」。</span> :
         <button type="button" className="nv-button" onClick={() => {
-          const next = shots.slice(shots.findIndex((s) => s.code === selected) + 1).find((s) => s.status === "待摆位" || s.status === "待保存");
+          const next = shots.slice(shots.findIndex((s) => s.code === selected) + 1).find((s) => s.status === "已自动摆好" || s.status === "待保存");
           void go(next ? 2 : 3, next?.code ?? selected);
-        }}>{shots.slice(shots.findIndex((s) => s.code === selected) + 1).some((s) => s.status === "待摆位" || s.status === "待保存") ? "继续摆下一镜 →" : "下一步，看成片 →"}</button>}
+        }}>{shots.slice(shots.findIndex((s) => s.code === selected) + 1).some((s) => s.status === "已自动摆好" || s.status === "待保存") ? "查看下一镜 →" : "下一步，看成片 →"}</button>}
     </div>
   </section>;
 }

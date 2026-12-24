@@ -63,6 +63,7 @@ export function autoFrameNovice(layout: SetLayout, length: number, height: numbe
   const scale = Math.max(layout.bike ? Math.max(length, width, height) : 0, ...range.map(([lo, hi]) => hi - lo)) * layout.lens / 28;
   const poses = [aim[2], aim[2] - scale * 0.12, aim[2] - scale * 0.25, aim[2] - scale * 0.4, aim[2] - scale * 0.6];
   let best: { layout: SetLayout; score: number } | undefined;
+  let centered: { layout: SetLayout; score: number } | undefined;
   const consider = (candidate: SetLayout) => {
     const at: [number, number] = [candidate.camPos[0], candidate.camPos[1]];
     if (items.length && (wallBetween(at, candidate.camPos[2], items) || itemAt(at, candidate.camPos[2], items))) return;
@@ -70,9 +71,11 @@ export function autoFrameNovice(layout: SetLayout, length: number, height: numbe
     if (pts.some((p) => !p || p.some((v) => Math.abs(v) > 0.92))) return;
     if (candidate.bike) {
       const fit = productPresentation(candidate, length, height, width);
-      if (!fit.safe || !fit.large || (keepGround && (productGroundPct(candidate, length) ?? Infinity) > MAX_GROUND_PCT)) return;
+      if (!fit.safe || !fit.large) return;
     }
     const score = Math.hypot(candidate.camPos[0] - aim[0], candidate.camPos[1] - aim[1]) + Math.abs(candidate.lookAt[2] - aim[2]);
+    if (!centered || score < centered.score) centered = { layout: candidate, score };
+    if (candidate.bike && keepGround && (productGroundPct(candidate, length) ?? Infinity) > MAX_GROUND_PCT) return;
     if (!best || score < best.score) best = { layout: candidate, score };
   };
   for (const angle of [0, 25, -25, 55, -55]) {
@@ -88,7 +91,14 @@ export function autoFrameNovice(layout: SetLayout, length: number, height: numbe
   }
   if (best) return rebaseCameraPath(best.layout, layout, false);
   const fallback = people.length && layout.bike ? fitPeople({ ...layout, figures: figuresOf(layout) }, length, items) : layout;
-  return rebaseCameraPath(frameNoviceLayout(fallback, length, height, width), layout, false);
+  const fitted = frameNoviceLayout(fallback, length, height, width);
+  if (centered) {
+    const fit = productPresentation(fitted, length, height, width);
+    if (!fit.safe || !fit.large || (productGroundPct(fitted, length) ?? Infinity) > MAX_GROUND_PCT) {
+      return rebaseCameraPath(centered.layout, layout, false);
+    }
+  }
+  return rebaseCameraPath(fitted, layout, false);
 }
 
 export const NOVICE_ACTIONS = { still: "保持不动", slide: "向侧边移动一点", turn: "轻轻转向" } as const;
