@@ -416,7 +416,7 @@ export function lowerProductFrame(l: SetLayout, len = 0.8, height = 0.6, width =
   const faces: V3[] = (l.figures ?? []).map((f) => {
     const h = f.h ?? (f.kind === "adult" ? 1.7 : 1);
     const z = f.onProduct ? 0.75 * h + bottom : h * (f.pose === "sit" ? 0.55 : f.pose === "crouch" ? 0.6 : 0.92);
-    return f.onProduct ? [x, y, z] : [x + f.dx, y + f.dy, z];
+    return f.onProduct ? [x, y, z] : [x + f.dx, y + f.dy, z + (f.lift ?? 0)];
   });
   const protectedFaces = faces.filter((p) => visible(l, p, 0.98));
   const dx = l.camPos[0] - x, dy = l.camPos[1] - y;

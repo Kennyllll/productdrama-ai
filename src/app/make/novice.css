@@ -45,6 +45,24 @@
 .nv-view-pair figure:first-child { order: 1; border-left: 1px solid #dbe3ee; background: #f8fafc; }
 .nv-view-pair canvas[data-world] { display: block; height: 330px; aspect-ratio: auto; }
 .nv-view-pair canvas[data-camera] { max-height: 330px; width: auto; max-width: 100%; justify-self: center; }
+.nv-handle-pin {
+  position: absolute; top: 0; left: 0; margin: -7px; width: 14px; height: 14px;
+  border: 2px solid #fff; border-radius: 50%; background: #174eb6; box-shadow: 0 0 0 2px #174eb6;
+  pointer-events: none;
+}
+.nv-handles {
+  position: absolute; top: 0; left: 0; display: grid; grid-template-columns: repeat(3, minmax(44px, 1fr));
+  gap: 4px; padding: 4px; border: 1px solid #9bb6e3; border-radius: 10px;
+  background: #f4f8ff; box-shadow: 0 3px 12px #203e6550;
+}
+.nv-handles button {
+  display: grid; place-content: center; min-width: 44px; min-height: 44px; padding: 2px 5px;
+  border: 1px solid #b6c9e8; border-radius: 6px; background: #fff; color: #123e8e;
+  cursor: grab; touch-action: none; user-select: none; font-size: 11px; line-height: 1.15;
+}
+.nv-handles button span { font-size: 16px; }
+.nv-handles button:is(:hover, :focus-visible, :active) { background: #dceaff; }
+.nv-handles button:active { cursor: grabbing; }
 .nv-stage .nv-shot { display: grid; flex: 0 0 auto; gap: 2px; text-align: left; }
 .nv-shot span { font-size: 12px; color: #526176; }
 .nv-stage .nv-shot[aria-current] { border-color: #1558db; background: #eaf2ff; }

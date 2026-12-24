@@ -114,7 +114,7 @@ const effPose = (f: FigureSpec) => (f.pose === "ride" ? "stand" : f.pose);
 const jointsOf = (f: FigureSpec, rig: ProductRig | null | undefined) => ({ ...presetPose(f.kind, effPose(f), rig ? rideOf(rig) : undefined, f.h), ...f.custom });
 
 /** 人偶本地点（+z 朝前，+x 人偶左边，y 向上）→ three.js 坐标；和 Set3D 摆人偶的方式一致 */
-function toThree(f: Pick<FigureSpec, "onProduct" | "dx" | "dy" | "yaw">, l: SetLayout, rig: ProductRig, p: P3): V3 {
+function toThree(f: Pick<FigureSpec, "onProduct" | "dx" | "dy" | "yaw" | "lift">, l: SetLayout, rig: ProductRig, p: P3): V3 {
   const yawR = ((l.bikeYaw ?? 0) * Math.PI) / 180;
   const bx = l.bike?.[0] ?? 0;
   const by = l.bike?.[1] ?? 0;
@@ -124,7 +124,7 @@ function toThree(f: Pick<FigureSpec, "onProduct" | "dx" | "dy" | "yaw">, l: SetL
   const pz = ride ? -by + Math.cos(yawR) * rig.seatBack : -(by + f.dy);
   const c = Math.cos(th);
   const s = Math.sin(th);
-  return [p[0] * c + p[2] * s + px, p[1], -p[0] * s + p[2] * c + pz];
+  return [p[0] * c + p[2] * s + px, p[1] + (ride ? 0 : (f.lift ?? 0)), -p[0] * s + p[2] * c + pz];
 }
 
 /** 车把在这一镜画面里的位置（0–1，左上为 0）：两个握把和横杆正中间（T 形车把立管接在这里） */
@@ -169,11 +169,11 @@ function bodyFacts(f: FigureSpec, l: SetLayout, rig: ProductRig | null | undefin
   const pose = effPose(f);
   const j = jointsOf(f, rig);
   const lift = figureDims(f.kind, f.h).ankle + 0.08;
-  const up = [j.footL, j.footR].filter((q) => q[1] > lift).length;
+  const up = [j.footL, j.footR].filter((q) => q[1] + (f.lift ?? 0) > lift).length;
   // 站着却把手伸到很低的地方（比如扶矮靠背）：写明弯腰，不然生图会让人站直、给车加一根推杆够手
   const H = figureDims(f.kind, f.h).H;
   const low = !!rig && !!l.bike && (["handL", "handR"] as const).some((k) => f.custom?.[k] && toThree(f, l, rig, j[k])[1] < 0.42 * H);
-  const base = pose === "sit" ? "sitting on the ground" : pose === "crouch" ? "crouching" : low ? "bending down (knees bent)" : "standing";
+  const base = pose === "sit" ? (f.lift ? "sitting above the ground" : "sitting on the ground") : pose === "crouch" ? "crouching" : low ? "bending down (knees bent)" : "standing";
   const feet = pose === "sit" ? "" : up === 0 ? " with both feet on the ground" : up === 1 ? " with one foot lifted off the ground" : " with both feet off the ground";
   const hands = handContacts(f, l, rig);
   const g = hands.filter((h) => h === "grip").length;
@@ -186,6 +186,8 @@ function figPos(f: FigureSpec, l: SetLayout): [number, number] {
   const by = l.bike?.[1] ?? 0;
   return f.onProduct && l.bike ? [bx, by] : [bx + f.dx, by + f.dy];
 }
+
+const figureBase = (f: FigureSpec, l: SetLayout) => f.onProduct && l.bike ? (l.bikeLift ?? 0) : (f.lift ?? 0);
 
 /** 面朝：相对镜头（北 = 0°）；骑在产品上的跟车头 */
 function facingWord(f: FigureSpec, l: SetLayout): string {
@@ -203,8 +205,9 @@ function facingWord(f: FigureSpec, l: SetLayout): string {
 export function figureInFrame(f: FigureSpec, l: SetLayout): boolean {
   const proj = projector(l);
   const [x, y] = figPos(f, l);
-  const head = proj([x, y, figureDims(f.kind, f.h).H * 0.9]);
-  const feet = proj([x, y, 0]);
+  const z = figureBase(f, l);
+  const head = proj([x, y, z + figureDims(f.kind, f.h).H * 0.9]);
+  const feet = proj([x, y, z]);
   return Number.isFinite(feet.nx) && (Math.abs(feet.nx) <= 1.1 || Math.abs(head.nx) <= 1.1);
 }
 
@@ -230,8 +233,9 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
   if (!figs.length) out.push("No people are in the frame except what is described for the person filming.");
   figs.forEach((f, k) => {
     const [x, y] = figPos(f, l);
-    const head = proj([x, y, figureDims(f.kind, f.h).H * 0.9]);
-    const feet = proj([x, y, 0]);
+    const z = figureBase(f, l);
+    const head = proj([x, y, z + figureDims(f.kind, f.h).H * 0.9]);
+    const feet = proj([x, y, z]);
     const who = f.kind === "adult" ? "an adult" : "a small child";
     if (!figureInFrame(f, l)) {
       // 特写里人在画面外、手扶着车：只有手伸进画面，不算画面里的人

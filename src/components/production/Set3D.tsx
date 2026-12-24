@@ -3,13 +3,14 @@
 import { askConfirm } from "@/components/ConfirmHost";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type PointerEvent as ReactPointerEvent } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { saveSetLayoutAction } from "@/app/production-actions";
 import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
 import { frameShot, MOVES } from "@/lib/shorts-set";
 import { autoFrameNovice, frameNoviceLayout, NOVICE_ACTIONS, noviceActionKeys, noviceActionOf, noviceCameraPreset } from "@/lib/novice-framing";
+import { dragSceneObject, type HandleObject, type SceneHandle } from "@/lib/novice-handles";
 import { alignCameraStart, cameraDuration, cameraFrameCount, cameraFrameSize, cameraPose, cameraPreset, cameraStart, cleanCameraPath, MAX_CAMERA_BATCH, MAX_CAMERA_KEYS, MAX_CAMERA_UPLOAD, rebaseCameraPath, sampleCamera, type CameraPath, type CameraPose } from "@/lib/camera-path";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { itemAt, itemLabel, roomBox, wallBetween } from "@/lib/stage-rules";
@@ -20,6 +21,15 @@ import { short3dSave } from "@/lib/short-3d-save";
 import { MAX_MOTION_KEYS, productProxySize, sampleMotion, type MotionKey, type MotionPose } from "@/lib/scene-motion";
 import { fitProductFraming, framingError, projectProduct, toThree as toV, verticalFov } from "@/lib/product-framing";
 import { FirstFrameFraming } from "./FirstFrameFraming";
+
+const SCENE_HANDLES: { id: SceneHandle; label: string; icon: string }[] = [
+  { id: "move", label: "平移", icon: "✥" },
+  { id: "turn", label: "转向", icon: "↻" },
+  { id: "height", label: "升降", icon: "↕" },
+  { id: "distance", label: "距离", icon: "↔" },
+  { id: "zoom", label: "变焦", icon: "±" },
+  { id: "aim", label: "看向", icon: "◎" },
+];
 
 export interface SetShot {
   code: string;
@@ -187,6 +197,12 @@ export function Set3D({
   const frameTimeRef = useRef(0);
   frameTimeRef.current = timelineTime;
   const [motionTarget, setMotionTarget] = useState("product");
+  const [selectedObject, setSelectedObject] = useState<HandleObject | null>(null);
+  const selection = useRef<HandleObject | null>(null);
+  const handleBox = useRef<HTMLDivElement>(null);
+  const handleAnchor = useRef<HTMLSpanElement>(null);
+  const screenToFloor = useRef<((e: { clientX: number; clientY: number }) => THREE.Vector3 | null) | null>(null);
+  const handleDrag = useRef<{ pointer: number; object: HandleObject; action: SceneHandle; layout: SetLayout; x: number; y: number; scale: number; ground: THREE.Vector3 } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [exportState, setExportState] = useState<{ code: string; status: string; busy?: boolean; ready?: boolean } | null>(null);
   const previewRef = useRef<number | null>(null);
@@ -210,6 +226,32 @@ export function Set3D({
   const canRecordMotion = motionKeys.length < MAX_MOTION_KEYS || motionKeys.some((k) => k.time === motionTime);
   const shotProps = useMemo(() => (shot.original.props?.length ? shot.original.props : mapProps), [shot, mapProps]);
   const shotItems = sceneItems?.[shot.code] ?? null;
+
+  const dragHandleStart = (e: ReactPointerEvent<HTMLButtonElement>, action: SceneHandle) => {
+    if (e.button !== 0 || shot.locked || pending || !selectedObject) return;
+    const ground = screenToFloor.current?.(e);
+    if (!ground) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    handleDrag.current = { pointer: e.pointerId, object: selectedObject, action, layout: layoutRef.current,
+      x: e.clientX, y: e.clientY, scale: viewRef.current.span / Math.max(1, mapCanvas.current?.clientHeight ?? 1), ground };
+  };
+  const dragHandleMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const d = handleDrag.current;
+    if (!d || d.pointer !== e.pointerId || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const point = screenToFloor.current?.(e);
+    if (!point || Math.hypot(e.clientX - d.x, e.clientY - d.y) < 2) return;
+    const next = dragSceneObject(d.layout, d.object, d.action, {
+      x: point.x - d.ground.x, y: d.ground.z - point.z, across: (e.clientX - d.x) * d.scale, up: (d.y - e.clientY) * d.scale,
+    });
+    previewRef.current = null;
+    setTimelineTime(0);
+    setPlaying(false);
+    setLayout(next);
+    setDirty(true);
+  };
+  const dragHandleEnd = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (handleDrag.current?.pointer === e.pointerId) handleDrag.current = null;
+  };
 
   useEffect(() => {
     layoutRef.current = layout;
@@ -570,7 +612,7 @@ export function Set3D({
           mount.rotation.copy(bike.rotation);
         } else {
           const m = subject(`figure:${f.id}`);
-          mount.position.set((l.bike?.[0] ?? 0) + f.dx + m.x, m.z, -((l.bike?.[1] ?? 0) + f.dy + m.y));
+          mount.position.set((l.bike?.[0] ?? 0) + f.dx + m.x, (f.lift ?? 0) + m.z, -((l.bike?.[1] ?? 0) + f.dy + m.y));
           mount.rotation.y = Math.PI - ((f.yaw + m.yaw) * Math.PI) / 180;
         }
       });
@@ -617,6 +659,24 @@ export function Set3D({
       mapCam.updateMatrixWorld();
 
       mapR.render(scene, mapCam);
+      if (selection.current && handleBox.current && handleAnchor.current) {
+        const w = mapEl.clientWidth, h = mapEl.clientHeight;
+        const obj = selection.current;
+        const mount = obj.startsWith("figure:") ? figGroup.children[figs.findIndex((f) => `figure:${f.id}` === obj)] : undefined;
+        const at = obj === "camera" ? cam.clone() : obj === "product"
+          ? bike.localToWorld(new THREE.Vector3(0, dimensions[1] / 2, 0))
+          : mount?.children[0]?.localToWorld(new THREE.Vector3(0, 0.55, 0));
+        const box = handleBox.current;
+        const pin = handleAnchor.current;
+        if (at) {
+          at.project(mapCam);
+          const x = (at.x + 1) * w / 2, y = (1 - at.y) * h / 2;
+          const bw = box.offsetWidth, bh = box.offsetHeight;
+          const px = x + bw + 18 < w ? x + 14 : x - bw - 14;
+          box.style.transform = `translate(${Math.max(5, Math.min(w - bw - 5, px))}px,${Math.max(5, Math.min(h - bh - 5, y - bh / 2))}px)`;
+          pin.style.transform = `translate(${Math.max(4, Math.min(w - 4, x))}px,${Math.max(4, Math.min(h - 4, y))}px)`;
+        }
+      }
     };
     const frame = () => {
       draw();
@@ -657,15 +717,17 @@ export function Set3D({
       }
     };
 
-    const ground3 = (e: PointerEvent | WheelEvent) => {
+    const ground3 = (e: { clientX: number; clientY: number }) => {
       const r = mapEl.getBoundingClientRect();
       const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       const ray = new THREE.Raycaster();
       ray.setFromCamera(ndc, mapCam);
       return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
     };
-    let drag: { handle: Handle | "pan" | `figure:${string}`; x: number; z: number; pointerX: number; offsetX: number; offsetY: number } | null = null;
+    screenToFloor.current = ground3;
+    let drag: { handle: Handle | "pan" | "select-camera" | `figure:${string}`; x: number; z: number; pointerX: number; layout: SetLayout } | null = null;
     const down = (e: PointerEvent) => {
+      if (e.button !== 0) return;
       const p = ground3(e);
       if (!p) return;
       const l = layoutRef.current;
@@ -685,29 +747,33 @@ export function Set3D({
       const rect = mapEl.getBoundingClientRect();
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height), mapCam);
+      if (novice) ray.layers.enable(MARKER_LAYER);
       const figures = figuresOf(l);
       const hit = novice && !timelineShot.current.locked
-        ? ray.intersectObjects(l.bike ? [bike, figGroup] : [figGroup], true)[0]?.object
+        ? ray.intersectObjects([...(l.bike ? [bike] : []), figGroup, ...(!timelineShot.current.selfie ? [camMark] : [])], true)[0]?.object
         : undefined;
       let root = hit;
-      while (root?.parent && root.parent !== figGroup && root !== bike) root = root.parent;
+      while (root?.parent && root.parent !== figGroup && root !== bike && root !== camMark) root = root.parent;
       const figure = root?.parent === figGroup ? figures[figGroup.children.indexOf(root)] : undefined;
-      const modelHandle = figure ? (figure.onProduct && l.bike ? "bike" : `figure:${figure.id}` as const) : root === bike ? "bike" : undefined;
+      const modelHandle = figure ? `figure:${figure.id}` as const : root === bike ? "bike" : root === camMark ? "select-camera" : undefined;
       const best = cands.sort((a, b) => a[1] - b[1])[0];
       const handle = modelHandle ?? (best && best[1] < near ? best[0] : "pan");
-      if (novice && handle === "bike") setMotionTarget("product");
-      if (novice && handle.startsWith("figure:")) setMotionTarget(handle);
-      const movingFigure = figures.find((f) => handle === `figure:${f.id}`);
-      const center = novice && (handle === "bike" || movingFigure) ? [(l.bike?.[0] ?? 0) + (movingFigure?.dx ?? 0), (l.bike?.[1] ?? 0) + (movingFigure?.dy ?? 0)] : null;
-      drag = { handle, x: p.x, z: p.z, pointerX: e.clientX, offsetX: center ? center[0] - p.x : 0, offsetY: center ? center[1] + p.z : 0 };
+      if (novice) {
+        const object = handle === "bike" ? "product" : handle === "select-camera" ? "camera" : handle.startsWith("figure:") ? handle as HandleObject : null;
+        selection.current = object;
+        setSelectedObject(object);
+        if (object && object !== "camera") setMotionTarget(object);
+      }
+      drag = { handle, x: p.x, z: p.z, pointerX: e.clientX, layout: l };
       mapEl.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
       if (!drag) return;
       const p = ground3(e);
       if (!p) return;
-      const bx = Math.round((p.x + drag.offsetX) * 100) / 100;
-      const by = Math.round((-p.z + drag.offsetY) * 100) / 100;
+      const bx = Math.round(p.x * 100) / 100;
+      const by = Math.round(-p.z * 100) / 100;
+      if (drag.handle === "select-camera") return;
       if (drag.handle === "pan") {
         if (novice) {
           azimuth += (e.clientX - drag.pointerX) * 0.009;
@@ -722,6 +788,16 @@ export function Set3D({
       const trial = trialRef.current;
       const active = timelineShot.current;
       if (active.locked && (!trial || h === "bike")) return;
+      if (novice && (h === "bike" || h.startsWith("figure:"))) {
+        const dx = p.x - drag.x, dy = drag.z - p.z;
+        if (Math.hypot(dx, dy) < 0.005) return;
+        previewRef.current = null;
+        setTimelineTime(0);
+        setPlaying(false);
+        setLayout(dragSceneObject(drag.layout, h === "bike" ? "product" : h as HandleObject, "move", { x: dx, y: dy, across: 0, up: 0 }));
+        setDirty(true);
+        return;
+      }
       previewRef.current = null;
       setPlaying(false);
       setLayout((l) => {
@@ -750,6 +826,7 @@ export function Set3D({
     mapEl.addEventListener("pointerdown", down);
     mapEl.addEventListener("pointermove", move);
     mapEl.addEventListener("pointerup", up);
+    mapEl.addEventListener("pointercancel", up);
     mapEl.addEventListener("wheel", wheel, { passive: false });
     mapEl.addEventListener("pointerdown", arm);
     mapEl.addEventListener("pointerleave", disarm);
@@ -759,6 +836,7 @@ export function Set3D({
       mapEl.removeEventListener("pointerdown", down);
       mapEl.removeEventListener("pointermove", move);
       mapEl.removeEventListener("pointerup", up);
+      mapEl.removeEventListener("pointercancel", up);
       mapEl.removeEventListener("wheel", wheel);
       mapEl.removeEventListener("pointerdown", arm);
       mapEl.removeEventListener("pointerleave", disarm);
@@ -769,6 +847,7 @@ export function Set3D({
       propsRef.current = null;
       productShotRef.current = null;
       productPointsRef.current = null;
+      screenToFloor.current = null;
       drawRef.current = null;
       renderFramesRef.current = null;
     };
@@ -1001,6 +1080,8 @@ export function Set3D({
     scrub(0);
   };
   const currentAction = noviceActionOf(motionKeys);
+  const selectedFigure = figuresOf(layout).find((f) => `figure:${f.id}` === selectedObject);
+  const selectedLabel = selectedObject === "camera" ? "相机" : selectedObject === "product" ? "产品" : selectedFigure?.kind === "adult" ? "大人" : "小孩";
   const applyActionPreset = async (action: keyof typeof NOVICE_ACTIONS) => {
     if (!Object.hasOwn(NOVICE_ACTIONS, action) || action === currentAction || !target) return;
     if (motionKeys.length && !await askConfirm("会替换这个模型原来的动作，继续吗？")) return;
@@ -1215,11 +1296,31 @@ export function Set3D({
           const map = (
         <figure>
           <figcaption className="mb-1 text-xs text-neutral-400">
-            {novice ? (shot.locked ? "3D 摆位 · 拖空白处转视角。" : "3D 摆位 · 直接拖动产品或人物，点模型可以选择谁做动作。拖空白处转视角。") : <>俯视地图：拖<span className="text-amber-300">黄点</span>挪机位，拖<span className="text-sky-300">蓝点</span>改看向哪里
+            {novice ? (shot.locked ? "3D 摆位 · 拖空白处转视角。" : selectedObject === "camera" ? "已选相机 · 拖手柄调整，右边即时预览。" : selectedFigure?.onProduct && layout.bike ? `已选${selectedLabel} · 拖人物手柄会把人物从产品上移开。` : selectedObject ? `已选${selectedLabel} · 拖手柄平移、转向或升降。` : "点人物、产品或相机，就能拖手柄调整。拖空白处转视角。") : <>俯视地图：拖<span className="text-amber-300">黄点</span>挪机位，拖<span className="text-sky-300">蓝点</span>改看向哪里
             {layout.bike && !shot.locked ? <>，拖<span className="text-rose-300">红点</span>挪车</> : null}；拖空白处平移。缩放：按住 Ctrl 滚轮，或点右上角 + / −。上方是北</>}
           </figcaption>
           <div className="relative">
             <canvas ref={mapCanvas} data-world={novice || undefined} className={`aspect-[2.33] w-full cursor-crosshair touch-none rounded-lg border bg-black ${camOut ? "border-rose-500" : "border-white/10"}`} />
+            {novice && selectedObject && !shot.locked ? <>
+              <span ref={handleAnchor} className="nv-handle-pin" aria-hidden="true" />
+              <div ref={handleBox} className="nv-handles" role="group" aria-label={`${selectedLabel}调整手柄`}>
+                {SCENE_HANDLES.slice(0, selectedObject === "camera" ? 6 : 3).map(({ id, label, icon }) => <button
+                  key={id} type="button" data-handle={id} aria-label={`${selectedLabel}：${label}`} disabled={pending}
+                  onPointerDown={(e) => dragHandleStart(e, id)} onPointerMove={dragHandleMove}
+                  onPointerUp={dragHandleEnd} onPointerCancel={dragHandleEnd} onLostPointerCapture={dragHandleEnd}
+                  onKeyDown={(e) => {
+                    const x = e.key === "ArrowRight" ? 0.08 : e.key === "ArrowLeft" ? -0.08 : 0;
+                    const y = e.key === "ArrowUp" ? 0.08 : e.key === "ArrowDown" ? -0.08 : 0;
+                    if (!x && !y) return;
+                    e.preventDefault();
+                    const next = dragSceneObject(layout, selectedObject, id, { x, y, across: x, up: y });
+                    update(next);
+                    setTimelineTime(0);
+                  }}>
+                  <span aria-hidden="true">{icon}</span>{label}
+                </button>)}
+              </div>
+            </> : null}
             <div className="absolute right-2 top-2 flex gap-1 text-xs">
               <button type="button" aria-label="放大地图" className="rounded bg-black/70 px-2 py-1 text-white hover:bg-black" onClick={() => (viewRef.current.span = Math.max(3, viewRef.current.span / 1.25))}>
                 +

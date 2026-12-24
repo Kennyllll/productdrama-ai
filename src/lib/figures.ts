@@ -49,6 +49,7 @@ export interface FigureSpec {
   /** 不在产品上时：相对产品位置的偏移（地图坐标，x 东、y 北，米）；没有产品时相对原点 */
   dx: number;
   dy: number;
+  lift?: number;
   /** 面朝方向：北 = 0°，东 = 90° */
   yaw: number;
   custom?: PoseTargets;
@@ -177,6 +178,7 @@ export function cleanFigures(v: unknown): FigureSpec[] | undefined {
         onProduct: Boolean(x.onProduct),
         dx: num(x.dx, -50, 50, 0),
         dy: num(x.dy, -50, 50, 0),
+        ...(typeof x.lift === "number" && Number.isFinite(x.lift) ? { lift: num(x.lift, 0, 3, 0) } : {}),
         yaw: num(x.yaw, -360, 360, 0),
         ...(Object.keys(custom).length ? { custom } : {}),
         ...(typeof x.action === "string" && x.action.trim()

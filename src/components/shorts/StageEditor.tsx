@@ -437,7 +437,7 @@ export function StageEditor({
           root.position.set(rg.seatBack, 0, 0);
         } else {
           root.rotation.y = Math.PI - rad(f.yaw);
-          root.position.set(bx + f.dx, 0, -(by + f.dy));
+          root.position.set(bx + f.dx, f.lift ?? 0, -(by + f.dy));
         }
         mount.add(root);
         byKey.set(root.userData.key, root);

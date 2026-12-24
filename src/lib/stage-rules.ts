@@ -180,17 +180,17 @@ export function attachCarried(d: StagePose, rig: ProductRig): StagePose {
   const { along, up } = holdPoint(rig);
   const seat: [number, number] = [along * Math.cos(phi), along * Math.sin(phi)];
   const bike: [number, number] = [r3(hand[0] - seat[0]), r3(hand[1] - seat[1])];
-  const bikeLift = r3(Math.max(0.02, hy - up));
+  const bikeLift = r3(Math.max(0.02, hy + (c.lift ?? 0) - up));
   const shift = (f: FigureSpec) => ({ ...f, dx: r3(d.bike![0] + f.dx - bike[0]), dy: r3(d.bike![1] + f.dy - bike[1]) });
   return { ...d, bike, bikeYaw, bikeLift, bikePitch: 0, bikeRoll: 0, bikeGround: 0, figures: d.figures.map(shift) };
 }
 
 /** 人物本地点 → three 坐标（和 Set3D / shorts-blocking 的 toThree 一致；人不在车上） */
-function figWorld(f: Pick<FigureSpec, "dx" | "dy" | "yaw">, d: StagePose, p: P3): P3 {
+function figWorld(f: Pick<FigureSpec, "dx" | "dy" | "yaw" | "lift">, d: StagePose, p: P3): P3 {
   const th = Math.PI - rad(f.yaw);
   const px = (d.bike?.[0] ?? 0) + f.dx;
   const pz = -((d.bike?.[1] ?? 0) + f.dy);
-  return [p[0] * Math.cos(th) + p[2] * Math.sin(th) + px, p[1], -p[0] * Math.sin(th) + p[2] * Math.cos(th) + pz];
+  return [p[0] * Math.cos(th) + p[2] * Math.sin(th) + px, p[1] + (f.lift ?? 0), -p[0] * Math.sin(th) + p[2] * Math.cos(th) + pz];
 }
 /** 两个握把的 three 坐标 */
 function gripsOf(d: StagePose, rig: ProductRig): [P3, P3] {

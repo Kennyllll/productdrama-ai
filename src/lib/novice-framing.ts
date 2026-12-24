@@ -48,9 +48,10 @@ export function autoFrameNovice(layout: SetLayout, length: number, height: numbe
     const half = h * 0.14;
     const riding = f.onProduct && !!layout.bike;
     const px = x + (riding ? 0 : f.dx), py = y + (riding ? 0 : f.dy);
-    const head = riding ? Math.max(height, (layout.bikeLift ?? 0) + h * 0.9) : h * (f.pose === "sit" ? 0.62 : f.pose === "crouch" ? 0.72 : 1);
+    const foot = riding ? (layout.bikeLift ?? 0) : (f.lift ?? 0);
+    const head = riding ? Math.max(height, foot + h * 0.9) : foot + h * (f.pose === "sit" ? 0.62 : f.pose === "crouch" ? 0.72 : 1);
     return [-half, half].flatMap((dx) => [-half, half].flatMap((dy): P3[] =>
-      [[px + dx, py + dy, riding ? (layout.bikeLift ?? 0) : 0], [px + dx, py + dy, head]]));
+      [[px + dx, py + dy, foot], [px + dx, py + dy, head]]));
   });
   if (!layout.bike && !people.length) return layout;
   const [cx, cz, ny] = productPoint({ ...layout, bikeLift: layout.bikeLift ?? layout.bikeGround }, [0, height / 2, 0]);
