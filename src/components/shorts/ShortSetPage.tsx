@@ -24,7 +24,7 @@ import { parseOp } from "@/lib/shorts-operator";
 import { cameraExportRevision, currentCameraExport } from "@/lib/camera-greybox";
 import { rebaseCameraPath } from "@/lib/camera-path";
 import { NoviceStage } from "@/components/novice/NoviceStage";
-import { NOVICE_AUTO_STAGE } from "@/lib/novice-stage";
+import { NOVICE_AUTO_STAGE, noviceStageItems } from "@/lib/novice-stage";
 import { noviceStageConfig, stageNoviceShot } from "@/lib/novice-stage-repo";
 
 export interface ShortSetPageProps {
@@ -77,7 +77,7 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
     const sc = scenes.find((x) => x.id === sh.id) ?? scenes[0];
     outdoorOf[s.id] = sc.outdoor;
     const ver = versionOf(sc, sh.v);
-    sceneItems[s.id] = activeItems(ver.items, sh.theme);
+    sceneItems[s.id] = novice ? noviceStageItems(ver.items, sh.theme, s.description) : activeItems(ver.items, sh.theme);
     stage[s.id] = {
       locked: s.stage !== "draft" ? "构图已确认：要改人偶和产品位置，先回镜头点“退回构图”" : undefined,
       accepted: s.stage === "accepted",

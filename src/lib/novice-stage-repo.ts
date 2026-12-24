@@ -3,10 +3,10 @@ import { filmerId, memberKind } from "@/lib/families";
 import { estimateRig, rideKindOf } from "@/lib/figures";
 import { getProductModel, modelFor } from "@/lib/model-repo";
 import { noviceProductDimensions } from "@/lib/novice-framing";
-import { noviceStageLayout } from "@/lib/novice-stage";
+import { noviceStageItems, noviceStageLayout } from "@/lib/novice-stage";
 import { getRig } from "@/lib/product-rig-repo";
 import { getProduct } from "@/lib/repo";
-import { activeItems, type Scene } from "@/lib/shorts-scenes";
+import type { Scene } from "@/lib/shorts-scenes";
 import { legacyShotScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { videoTheme, type ShortShot, type ShortVideo } from "@/lib/shorts";
 
@@ -30,6 +30,6 @@ export function stageNoviceShot(v: ShortVideo, shot: ShortShot, index: number, s
   const cast = members.filter((m) => m.id !== filming).map((m) => ({ ...m, kind: memberKind(m), h: m.heightCm / 100 }));
   const sh = shot.scene ?? legacyShotScene(scenes, v.room, videoTheme(v).theme);
   const sc = scenes.find((s) => s.id === sh.id) ?? scenes[0];
-  const items = v.studioProductOnly ? [] : activeItems(versionOf(sc, sh.v).items, sh.theme);
+  const items = v.studioProductOnly ? [] : noviceStageItems(versionOf(sc, sh.v).items, sh.theme, shot.description);
   return noviceStageLayout(shot, index, { ...config, items, cast, offCamera, studio: Boolean(v.studioProductOnly) });
 }

@@ -6,9 +6,15 @@ import { autoFrameNovice, noviceCameraPreset, restNoviceBalanceBike } from "@/li
 import { autoLayout, BACK_CAM, productPresentation } from "@/lib/shorts-set";
 import type { ShortShot } from "@/lib/shorts";
 import type { ProductRig, RideKind } from "@/lib/figures";
-import type { SceneItem } from "@/lib/shorts-scenes";
+import { activeItems, type SceneItem } from "@/lib/shorts-scenes";
 
 export const NOVICE_AUTO_STAGE = "已自动摆好";
+
+export function noviceStageItems(items: SceneItem[], theme: string, description: string) {
+  const includesToys = /玩具|皮球|\btoys?\b/i.test(description);
+  return activeItems(items, theme).filter((item) => item.type !== "toy" || Boolean(item.note?.trim()) ||
+    Boolean(item.theme && item.theme !== "none") || includesToys);
+}
 
 export function noviceStageLayout(shot: ShortShot, index: number, {
   cast, offCamera, items, rig, rideKind, length, width, height, studio,
