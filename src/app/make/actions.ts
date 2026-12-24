@@ -2,10 +2,11 @@
 
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { findLocalProject, getProduct, listAssets } from "@/lib/repo";
 import { getColor, listProductModels } from "@/lib/model-repo";
 import { trialProject } from "@/lib/trial";
-import { createShortVideo, getShortVideo, listShortVideos, saveShortVideo } from "@/lib/shorts-repo";
+import { archiveShortVideo, createShortVideo, getShortVideo, listShortVideos, saveShortVideo } from "@/lib/shorts-repo";
 import { MODE_COOKIE } from "@/lib/novice-flow";
 import { getFamily } from "@/lib/families-repo";
 import { ensureScenes, getScene, themedScene } from "@/lib/shorts-scenes-repo";
@@ -48,6 +49,13 @@ export async function generateNoviceStory(projectId: string, input: {
 
 export async function rememberWorkbench(expert: boolean) {
   (await cookies()).set(MODE_COOKIE, expert ? "expert" : "novice", { path: "/", sameSite: "lax", httpOnly: true, maxAge: 31_536_000 });
+}
+
+export async function setNoviceShortArchived(projectId: string, id: string, archived: boolean) {
+  const only = trialProject();
+  if (typeof archived !== "boolean" || (only && only !== projectId) || !archiveShortVideo(projectId, id, archived))
+    return { error: "找不到这个短片，请刷新后重试。" };
+  revalidatePath("/make");
 }
 
 export async function createNoviceDraft(projectId: string, form: {

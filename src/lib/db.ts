@@ -239,7 +239,9 @@ CREATE TABLE IF NOT EXISTS short_videos (
   title TEXT NOT NULL,
   data TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  record_kind TEXT NOT NULL DEFAULT 'user',
+  archived_at TEXT
 );
 CREATE INDEX IF NOT EXISTS short_videos_project ON short_videos(project_id, updated_at);
 CREATE TABLE IF NOT EXISTS gen_jobs (
@@ -405,6 +407,21 @@ function migrate(db: Database.Database) {
   add("remote_url", "TEXT");
   const vcols = db.prepare("PRAGMA table_info(short_videos)").all() as { name: string }[];
   if (!vcols.some((c) => c.name === "deleted_at")) db.exec("ALTER TABLE short_videos ADD COLUMN deleted_at TEXT");
+  if (!vcols.some((c) => c.name === "archived_at")) db.exec("ALTER TABLE short_videos ADD COLUMN archived_at TEXT");
+  if (!vcols.some((c) => c.name === "record_kind")) db.transaction(() => {
+    db.exec("ALTER TABLE short_videos ADD COLUMN record_kind TEXT NOT NULL DEFAULT 'user'");
+    db.exec(`
+      UPDATE short_videos SET record_kind = 'scene_asset'
+      WHERE instr(title, '场地补图 · ') = 1
+        AND EXISTS (SELECT 1 FROM gen_jobs j WHERE j.video_id = short_videos.id AND j.kind = 'scene'
+          AND j.reason = '补齐空场地参考图 · venue-backfill-ui13')
+        AND NOT EXISTS (SELECT 1 FROM gen_jobs j WHERE j.video_id = short_videos.id AND j.kind <> 'scene');
+      UPDATE short_videos SET record_kind = 'test'
+      WHERE title = '验收场地素材'
+        AND EXISTS (SELECT 1 FROM gen_jobs j WHERE j.video_id = short_videos.id AND j.model = 'fixture')
+        AND NOT EXISTS (SELECT 1 FROM gen_jobs j WHERE j.video_id = short_videos.id AND j.model <> 'fixture');
+    `);
+  })();
   const lcols = db.prepare("PRAGMA table_info(ledger)").all() as { name: string }[];
   if (!lcols.some((c) => c.name === "short_video_id")) db.exec("ALTER TABLE ledger ADD COLUMN short_video_id TEXT");
   if (!lcols.some((c) => c.name === "short_shot_id")) db.exec("ALTER TABLE ledger ADD COLUMN short_shot_id TEXT");

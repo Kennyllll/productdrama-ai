@@ -8,9 +8,8 @@ import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
 
 export type PickProduct = { id: string; name: string; photo?: string; model: boolean };
-export type PickVideo = { id: string; title: string; finished: boolean; editable: boolean };
 
-export function ProductPicker({ products, product, videos, limited }: { products: PickProduct[]; product?: string; videos: PickVideo[]; limited: boolean }) {
+export function ProductPicker({ products, product, limited }: { products: PickProduct[]; product?: string; limited: boolean }) {
   const router = useRouter();
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -51,17 +50,6 @@ export function ProductPicker({ products, product, videos, limited }: { products
         </button>
       </div>)}</div>
     </> : null}
-    {videos.length ? <div className="mt-6">
-      <h2>已有短片</h2>
-      <ul className="mt-2 space-y-2">{videos.map((item) => <li key={item.id} className="nv-row">
-        <span>{item.title}</span>
-        <span className="flex flex-wrap gap-2">
-          {item.editable ? <Link className="nv-button" href={noviceHref(product, item.id, 2)}>继续排动作</Link> :
-            <Link className="nv-button" href={`/projects/${product}/shorts/${item.id}`}>继续写分镜（专家模式）</Link>}
-          {item.finished ? <a className="nv-button" href={noviceHref(product, item.id, 3)}>看成片</a> : null}
-        </span>
-      </li>)}</ul>
-    </div> : null}
     {notice ? <p className="nv-error mt-4" role="status">{notice}</p> : null}
     <div className="mt-6 flex justify-end">
       {selected && (selected.photo || selected.model) ? <Link className="nv-primary" href={`${noviceHref(selected.id)}&new=1`}>新建短片 →</Link> : null}

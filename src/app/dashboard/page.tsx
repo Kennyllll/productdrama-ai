@@ -6,7 +6,7 @@ import { getProductModel } from "@/lib/model-repo";
 import { listFamilyLedger } from "@/lib/families-repo";
 import { listLedger } from "@/lib/production-repo";
 import { countAssets, getProduct, listLocalProjects } from "@/lib/repo";
-import { listShortVideos } from "@/lib/shorts-repo";
+import { listNoviceShortVideos } from "@/lib/shorts-repo";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +47,7 @@ export default function DashboardPage() {
             const filled = bible.filter((f) => f.value.trim()).length;
             const photos = countAssets(p.id, "product_photo") + countAssets(p.id, "white_photo");
             const model = getProductModel(p.id);
-            const shorts = listShortVideos(p.id).length;
+            const shorts = listNoviceShortVideos(p.id).filter((v) => !v.archived).length;
             const spent = listLedger(p.id).reduce((s, e) => s + e.usd, 0);
             const base = `/projects/${p.id}`;
             const shortFirst = p.kind === "product" || shorts > 0;

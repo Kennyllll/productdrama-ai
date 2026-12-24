@@ -137,6 +137,37 @@ try {
   await cdp("Page.enable");
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await cdp("Page.navigate", { url: base + "/make?product=" + fixtureData.project });
+  await check("已有短片排除场地补图、测试和空草稿；可筛选、归档和还原", async () => {
+    await has("已有短片");
+    fixture("library", fixtureData.project);
+    const cards = () => ev(`[...document.querySelectorAll(".nv-short-card h3")].map(el=>el.innerText).join("|")`);
+    const show = (titles) => until(async () => await cards() === titles, "短片列表：" + titles);
+    const filter = async (name) => {
+      await until(() => ev(`(()=>{const el=[...document.querySelectorAll('.nv-library-filters a')].find(el=>el.innerText.startsWith(${q(name)})); if (!el || !Object.keys(el).some(k=>k.startsWith('__reactProps'))) return false; el.click(); return true})()`), name);
+      await until(() => ev(`document.querySelector('.nv-library-filters [aria-current]')?.innerText.startsWith(${q(name)})`), name + "筛选已选");
+    };
+    await show("周末骑车|客厅试骑");
+    await photo(".nv-tile .nv-photo-img");
+    await ev(`document.querySelector(".nv-library").scrollIntoView({block:"center"})`);
+    await until(() => ev(`[...document.querySelectorAll(".nv-short-card img")].every(i=>i.complete&&i.naturalWidth)`), "短片缩略图");
+    await picture("10-已有短片.png");
+    await filter("已完成");
+    await show("客厅试骑");
+    await filter("进行中");
+    await show("周末骑车");
+    await click("归档");
+    await show("");
+    await filter("已归档");
+    await show("周末骑车");
+    await cdp("Page.reload", { ignoreCache: true });
+    await has("还原");
+    await show("周末骑车");
+    await click("还原");
+    await show("");
+    await filter("全部");
+    await show("周末骑车|客厅试骑");
+    fixture("library", fixtureData.project);
+  });
   await check("选产品与颜色照片；缩略图尺寸、格式、不溢出", async () => {
     await has("先选一个产品");
     await photo(".nv-photo-img");

@@ -1,5 +1,6 @@
 // 产品短视频与生成任务的本机存储。
 import "server-only";
+import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
@@ -62,6 +63,33 @@ export function listShortVideos(projectId: string): ShortVideo[] {
   return (getDb().prepare("SELECT * FROM short_videos WHERE project_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC").all(projectId) as VideoRow[]).map(toVideo);
 }
 
+export function listNoviceShortVideos(projectId: string) {
+  if (!ID_RE.test(projectId)) return [];
+  const rows = getDb().prepare(`
+    SELECT v.*, EXISTS (SELECT 1 FROM gen_jobs j WHERE j.video_id = v.id) AS has_jobs,
+      EXISTS (SELECT 1 FROM gen_jobs j WHERE j.video_id = v.id AND j.is_test = 0) AS has_real_jobs
+    FROM short_videos v WHERE v.project_id = ? AND v.deleted_at IS NULL AND v.record_kind = 'user'
+    ORDER BY v.updated_at DESC, v.id
+  `).all(projectId) as (VideoRow & { archived_at: string | null; has_jobs: number; has_real_jobs: number })[];
+  return rows.flatMap((row) => {
+    const video = toVideo(row);
+    const exported = fs.existsSync(finalPath(video));
+    const hasWork = video.shots.length || video.brief?.trim() || video.concepts?.length;
+    const testOnly = row.has_jobs && !row.has_real_jobs && !video.brief?.trim() && !video.shots.some((s) => s.compFile);
+    if (!exported && ((!hasWork && !row.has_real_jobs) || testOnly)) return [];
+    return [{ video, exported, archived: Boolean(row.archived_at) }];
+  });
+}
+
+export function isUserShortVideo(projectId: string, id: string) {
+  return Boolean(getDb().prepare("SELECT 1 FROM short_videos WHERE project_id = ? AND id = ? AND deleted_at IS NULL AND record_kind = 'user'").get(projectId, id));
+}
+
+export function archiveShortVideo(projectId: string, id: string, archived: boolean) {
+  return getDb().prepare("UPDATE short_videos SET archived_at = ? WHERE project_id = ? AND id = ? AND deleted_at IS NULL AND record_kind = 'user'")
+    .run(archived ? now() : null, projectId, id).changes > 0;
+}
+
 export function getShortVideo(id: string): ShortVideo | null {
   if (!ID_RE.test(id)) return null;
   const r = getDb().prepare("SELECT * FROM short_videos WHERE id = ? AND deleted_at IS NULL").get(id) as VideoRow | undefined;
@@ -75,12 +103,12 @@ export function getShortVideoAny(id: string): ShortVideo | null {
   return r ? toVideo(r) : null;
 }
 
-export function createShortVideo(projectId: string, title: string, templateId: string, theme?: { theme: string; themeText?: string }): string {
+export function createShortVideo(projectId: string, title: string, templateId: string, theme?: { theme: string; themeText?: string }, recordKind: "user" | "scene_asset" | "test" = "user"): string {
   const id = randomUUID();
   const t = now();
   getDb()
-    .prepare("INSERT INTO short_videos (id, project_id, title, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(id, projectId, title, JSON.stringify(emptyShortData(templateId, theme)), t, t);
+    .prepare("INSERT INTO short_videos (id, project_id, title, data, created_at, updated_at, record_kind) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(id, projectId, title, JSON.stringify(emptyShortData(templateId, theme)), t, t, recordKind);
   getDb().prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(t, projectId);
   return id;
 }
