@@ -665,6 +665,8 @@ export function Set3D({
       const modelHandle = figure ? (figure.onProduct && l.bike ? "bike" : `figure:${figure.id}` as const) : root === bike ? "bike" : undefined;
       const best = cands.sort((a, b) => a[1] - b[1])[0];
       const handle = modelHandle ?? (best && best[1] < near ? best[0] : "pan");
+      if (novice && handle === "bike") setMotionTarget("product");
+      if (novice && handle.startsWith("figure:")) setMotionTarget(handle);
       const movingFigure = figures.find((f) => handle === `figure:${f.id}`);
       const center = novice && (handle === "bike" || movingFigure) ? [(l.bike?.[0] ?? 0) + (movingFigure?.dx ?? 0), (l.bike?.[1] ?? 0) + (movingFigure?.dy ?? 0)] : null;
       drag = { handle, x: p.x, z: p.z, pointerX: e.clientX, offsetX: center ? center[0] - p.x : 0, offsetY: center ? center[1] + p.z : 0 };
@@ -690,6 +692,7 @@ export function Set3D({
       const trial = trialRef.current;
       const active = timelineShot.current;
       if (active.locked && (!trial || h === "bike")) return;
+      if (novice && (h === "cam" || h === "target")) return;
       previewRef.current = null;
       setPlaying(false);
       setLayout((l) => {
@@ -846,7 +849,7 @@ export function Set3D({
           composition: () => onCapture(code, png),
           angle: withAngle ? async () => product ? withAngle(code, product) : { error: "浏览器没截到产品图，请刷新页面再试" } : undefined,
         });
-        setMsg(error ?? "机位和 3D 构图都已保存。点左上「← 回到镜头」确认构图，或点上面的下一镜接着摆");
+        setMsg(error ?? (novice ? "这一镜的摆位已保存。" : "机位和 3D 构图都已保存。点左上「← 回到镜头」确认构图，或点上面的下一镜接着摆"));
         if (!error) setDirty(false);
         onCaptureFinished?.(code, error);
         return;
@@ -941,16 +944,67 @@ export function Set3D({
     </>
   );
   const cameraButton = "rounded border border-white/15 px-2 py-1 text-neutral-200 hover:border-amber-400/60 disabled:opacity-40";
+  const togglePlayback = () => {
+    if (playing) return setPlaying(false);
+    if (timelineTime >= 1) scrub(0);
+    else previewRef.current = timelineTime;
+    setPlaying(true);
+  };
+  const applyCameraPreset = async (kind: SetMove["kind"]) => {
+    if (!kind || (layout.cameraPath && !await askConfirm("套用预设会替换已有关键帧，继续吗？"))) return;
+    const start = cameraStart(layout, Boolean(shot.selfie));
+    const move = { kind, amount: kind === "static" ? 0 : 0.5 };
+    const fit = novice && start.bike && !trial && !shot.selfie;
+    const dims = [productLen ?? 0.8, productHeight ?? 0.6, productWidth ?? 0.36] as const;
+    const base = fit ? frameNoviceLayout(start, ...dims) : start;
+    update({ ...cameraPose(base), move, cameraPath: fit ? noviceCameraPreset(base, move, ...dims) : cameraPreset(base, move, shot.selfie) });
+    scrub(0);
+  };
+  const applyActionPreset = async (action: string) => {
+    if (!action || !target) return;
+    if (motionKeys.length && !await askConfirm("会替换这个模型原来的动作，继续吗？")) return;
+    const tracks = (layout.sceneMotion ?? []).filter((track) => track.target !== target);
+    const start = { time: 0, x: 0, y: 0, z: 0, yaw: 0 };
+    if (action !== "still") tracks.push({ target, keys: [start, { ...start, time: 1, x: action === "slide" ? 0.15 : 0, yaw: action === "turn" ? 15 : 0 }] });
+    update({ sceneMotion: tracks.length ? tracks : undefined });
+    scrub(0);
+  };
+  const alignment = (
+    shot.firstFrameUrl && layout.bike ? <FirstFrameFraming key={shot.firstFrameUrl} url={shot.firstFrameUrl}
+      disabled={!modelReady || Boolean(modelError || drawError || exportState?.busy)}
+      onFit={(box) => {
+        const points = productPointsRef.current?.(layout) ?? [];
+        const pose = fitProductFraming(points, path.keys[0], layout.aspect, box);
+        if (!pose) return "没能算出这个构图，请重新框选产品。";
+        const selfie = Boolean(shot.selfie);
+        const fitted = alignCameraStart(layout, path, pose, selfie);
+        if (!cleanCameraPath(fitted.cameraPath)) return "框选的位置超出了可用的机位范围。";
+        const projected = projectProduct(points, sampleCamera(fitted, fitted.cameraPath!, 0, seconds, code, false), layout.aspect);
+        if (!projected || framingError(projected, box) > 0.035) return "这个框与模型能拍到的形状差别太大，请重新框选或手动调整机位。";
+        setLayout(fitted);
+        if (!trial) setDirty(true);
+        scrub(0);
+        return "已对齐镜头开头。可以预览或微调。";
+      }} /> : null
+  );
+  const greybox = (
+    <div className="space-y-1 border-t border-white/10 pt-2">
+      <button type="button" className={cameraButton} onClick={exportGreybox} disabled={!shot.cameraExport || shot.needsCapture || dirty || otherDirty || pending || Boolean(exportState?.busy) || Boolean(drawError) || Boolean(layout.bike && (!modelReady || modelError))}>导出 3D 预览视频（灰色模型）和首尾图片</button>
+      {!shot.cameraExport || shot.needsCapture || dirty || otherDirty ? <p>请先保存 3D 构图，再导出。</p> : null}
+      {exportState?.code === code ? <p role="status">{exportState.status}</p> : null}
+      {shot.cameraExport && !dirty && !otherDirty && (shot.cameraExport.ready || (exportState?.code === code && exportState.ready)) ? (
+        <div className="flex flex-wrap gap-2 text-amber-300">
+          {([["video", "下载 MP4"], ["start", "下载开头图片"], ["end", "下载结尾图片"]] as const).map(([file, label]) => <a key={file} href={`${shot.cameraExport!.url}&file=${file}`} download className="hover:underline">{label}</a>)}
+        </div>
+      ) : null}
+    </div>
+  );
   const controls = (
     <>
-        <fieldset disabled={Boolean(compact && shot.locked && !trial)} className={`min-w-0 space-y-3 rounded-xl border border-white/10 bg-neutral-900/70 p-4 ${novice ? "nv-camera-settings" : ""} ${compact && shot.locked && !trial ? "opacity-60" : ""}`}>
+        <fieldset disabled={Boolean(compact && shot.locked && !trial)} className={`min-w-0 space-y-3 rounded-xl border border-white/10 bg-neutral-900/70 p-4 ${compact && shot.locked && !trial ? "opacity-60" : ""}`}>
           {compact ? <p className="text-sm font-medium text-white">相机</p> : null}
           <Slider label="焦段" value={layout.lens} min={12} max={200} step={1} unit="mm" onChange={(v) => update({ lens: v })} />
           <Slider label="机位高度" value={camHeight} min={0.05} max={Math.max(4, Math.ceil(camHeight))} step={0.05} unit="米" onChange={(v) => update({ camPos: [layout.camPos[0], layout.camPos[1], v] })} />
-          {novice && layout.bike ? <button type="button" disabled={pending || Boolean(shot.locked)} onClick={() => {
-            update(frameNoviceLayout(layout, productLen ?? 0.8, productHeight ?? 0.6, productWidth ?? 0.36, shot.selfie));
-            scrub(0);
-          }}>按构图规则对准</button> : null}
           {compact ? (
             <>
               <Slider label="看向点高度" value={layout.lookAt[2]} min={-2} max={20} step={0.05} unit="米" onChange={(v) => update({ lookAt: [layout.lookAt[0], layout.lookAt[1], v] })} />
@@ -1007,48 +1061,18 @@ export function Set3D({
             {shot.selfie ? <p>对镜讲解用架好的手机，机位固定。</p> : null}
             <Slider label="预览时间" value={timelineTime * seconds} min={0} max={seconds} step={0.001} unit="秒" onChange={(v) => scrub(v / seconds)} />
             <div className="flex flex-wrap gap-1">
-              <button type="button" className={cameraButton} onClick={() => {
-                if (playing) return setPlaying(false);
-                if (timelineTime >= 1) scrub(0);
-                else previewRef.current = timelineTime;
-                setPlaying(true);
-              }}>{playing ? "暂停" : "▶ 预览镜头移动"}</button>
+              <button type="button" className={cameraButton} onClick={togglePlayback}>{playing ? "暂停" : "▶ 预览镜头移动"}</button>
               {(!shot.locked || trial) && !shot.selfie ? <>
                 <button type="button" className={cameraButton} onClick={() => editAt(timelineTime)}>调整此刻机位</button>
                 <button type="button" className={cameraButton} onClick={recordKey} disabled={path.keys.length >= MAX_CAMERA_KEYS && !path.keys.some((k) => k.time === Math.round(timelineTime * 1000) / 1000)}>记一个关键帧</button>
               </> : null}
             </div>
             {!shot.locked || trial ? <>
-              {shot.firstFrameUrl && layout.bike ? <FirstFrameFraming key={shot.firstFrameUrl} url={shot.firstFrameUrl}
-                disabled={!modelReady || Boolean(modelError || drawError || exportState?.busy)}
-                onFit={(box) => {
-                  const points = productPointsRef.current?.(layout) ?? [];
-                  const pose = fitProductFraming(points, path.keys[0], layout.aspect, box);
-                  if (!pose) return "没能算出这个构图，请重新框选产品。";
-                  const selfie = Boolean(shot.selfie);
-                  const fitted = alignCameraStart(layout, path, pose, selfie);
-                  if (!cleanCameraPath(fitted.cameraPath)) return "框选的位置超出了可用的机位范围。";
-                  const projected = projectProduct(points, sampleCamera(fitted, fitted.cameraPath!, 0, seconds, code, false), layout.aspect);
-                  if (!projected || framingError(projected, box) > 0.035) return "这个框与模型能拍到的形状差别太大，请重新框选或手动调整机位。";
-                  setLayout(fitted);
-                  if (!trial) setDirty(true);
-                  scrub(0);
-                  return "已对齐镜头开头。可以预览或微调。";
-                }} /> : null}
+              {alignment}
               {!shot.selfie ? <>
               <p>拖到想拍的时间，点「调整此刻机位」，再拖地图上的机位和看向点、调整焦段。点「记一个关键帧」才会记下这个机位；{trial ? "改完直接导出 3D 预览视频。" : "改完点页面顶部的保存。"}</p>
               <label className="flex flex-wrap items-center gap-2">镜头移动方式
-                <select value="" onChange={async (e) => {
-                  const kind = e.target.value as SetMove["kind"];
-                  if (!kind || (layout.cameraPath && !await askConfirm("套用预设会替换已有关键帧，继续吗？"))) return;
-                  const start = cameraStart(layout, Boolean(shot.selfie));
-                  const move = { kind, amount: kind === "static" ? 0 : 0.5 };
-                  const fit = novice && start.bike && !trial && !shot.selfie;
-                  const dims = [productLen ?? 0.8, productHeight ?? 0.6, productWidth ?? 0.36] as const;
-                  const base = fit ? frameNoviceLayout(start, ...dims) : start;
-                  update({ ...cameraPose(base), move, cameraPath: fit ? noviceCameraPreset(base, move, ...dims) : cameraPreset(base, move, shot.selfie) });
-                  scrub(0);
-                }} className="rounded border border-white/10 bg-neutral-950 px-2 py-1 text-white">
+                <select value="" onChange={(e) => void applyCameraPreset(e.target.value as SetMove["kind"])} className="rounded border border-white/10 bg-neutral-950 px-2 py-1 text-white">
                   <option value="">选择后套用</option>
                   {MOVES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                 </select>
@@ -1112,16 +1136,7 @@ export function Set3D({
                 </li>)}
               </ol>
             </details> : null}
-            <div className="space-y-1 border-t border-white/10 pt-2">
-              <button type="button" className={cameraButton} onClick={exportGreybox} disabled={!shot.cameraExport || shot.needsCapture || dirty || otherDirty || pending || Boolean(exportState?.busy) || Boolean(drawError) || Boolean(layout.bike && (!modelReady || modelError))}>导出 3D 预览视频（灰色模型）和首尾图片</button>
-              {!shot.cameraExport || shot.needsCapture || dirty || otherDirty ? <p>请先保存 3D 构图，再导出。</p> : null}
-              {exportState?.code === code ? <p role="status">{exportState.status}</p> : null}
-              {shot.cameraExport && !dirty && !otherDirty && (shot.cameraExport.ready || (exportState?.code === code && exportState.ready)) ? (
-                <div className="flex flex-wrap gap-2 text-amber-300">
-                  {([["video", "下载 MP4"], ["start", "下载开头图片"], ["end", "下载结尾图片"]] as const).map(([file, label]) => <a key={file} href={`${shot.cameraExport!.url}&file=${file}`} download className="hover:underline">{label}</a>)}
-                </div>
-              ) : null}
-            </div>
+            {greybox}
             {moveExtra?.(code, Boolean(shot.locked), { layout, setCamH: (h) => update({ camPos: [layout.camPos[0], layout.camPos[1], h] }) })}
           </section>
         ) : null}
@@ -1159,7 +1174,7 @@ export function Set3D({
           const map = (
         <figure>
           <figcaption className="mb-1 text-xs text-neutral-400">
-            {novice ? "3D 摆位 · 拖动模型摆位置，拖空白处转视角。黄点是相机，蓝点是相机看向的位置。" : <>俯视地图：拖<span className="text-amber-300">黄点</span>挪机位，拖<span className="text-sky-300">蓝点</span>改看向哪里
+            {novice ? (shot.locked ? "3D 摆位 · 拖空白处转视角。" : "3D 摆位 · 直接拖动产品或人物，点模型可以选择谁做动作。拖空白处转视角。") : <>俯视地图：拖<span className="text-amber-300">黄点</span>挪机位，拖<span className="text-sky-300">蓝点</span>改看向哪里
             {layout.bike && !shot.locked ? <>，拖<span className="text-rose-300">红点</span>挪车</> : null}；拖空白处平移。缩放：按住 Ctrl 滚轮，或点右上角 + / −。上方是北</>}
           </figcaption>
           <div className="relative">
@@ -1197,7 +1212,28 @@ export function Set3D({
         })()}
       </div>
 
-      <div className={novice ? "nv-stage-controls" : compact ? "space-y-3" : "grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]"}>
+      {novice ? <>
+        <div className="nv-row flex-wrap">
+          <label>动作{target ? ` · ${motionTargets.find((item) => item.id === target)?.label ?? ""}` : ""} <select value="" disabled={!target || Boolean(shot.locked) || pending} onChange={(e) => void applyActionPreset(e.target.value)}>
+            <option value="">{motionKeys.length ? "已有动作 · 点击更改" : "保持不动"}</option>
+            <option value="still">保持不动</option>
+            <option value="slide">向侧边移动一点</option>
+            <option value="turn">轻轻转向</option>
+          </select></label>
+          <label>运镜 <select value="" disabled={Boolean(shot.locked || shot.selfie) || pending} onChange={(e) => void applyCameraPreset(e.target.value as SetMove["kind"])}>
+            <option value="">{shot.selfie ? "固定（对镜讲解）" : MOVES.find((m) => m.id === layout.move?.kind)?.label ?? "选择镜头移动方式"}</option>
+            {MOVES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select></label>
+          <button type="button" className="nv-button" onClick={togglePlayback}>{playing ? "暂停" : "▶ 播放预览"}</button>
+          {!shot.locked && (dirty || !shot.edited || shot.needsCapture) ? <button type="button" className="nv-primary" disabled={pending} onClick={() => save(layout)}>{pending ? "正在保存…" : "保存这一镜"}</button> : null}
+        </div>
+        {msg || drawError || modelError ? <p className="nv-sub" role="status">{drawError || modelError || msg}</p> : null}
+        {(!shot.locked && alignment) || shot.cameraExport ? <details className="nv-sub">
+          <summary>更多预览工具</summary>
+          {!shot.locked ? alignment : null}
+          {shot.cameraExport ? greybox : null}
+        </details> : null}
+      </> : <div className={compact ? "space-y-3" : "grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]"}>
         {controlsSlot ? createPortal(controls, controlsSlot) : controls}
         <details open={!compact && !novice} className="min-w-0">
           <summary className="mb-2 cursor-pointer select-none text-xs text-neutral-400">{compact ? "历史结果" : "当时按这个布景出来的结果（对照看 3D 数据怎么变成画面）"}</summary>
@@ -1218,7 +1254,7 @@ export function Set3D({
             )}
           </div>
         </details>
-      </div>
+      </div>}
     </div>
   );
 }

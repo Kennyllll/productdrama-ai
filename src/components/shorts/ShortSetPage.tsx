@@ -8,7 +8,7 @@ import { getProductModel, modelFor } from "@/lib/model-repo";
 import { getRig } from "@/lib/product-rig-repo";
 import { findLocalProject, getProduct } from "@/lib/repo";
 import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
-import { videoTheme } from "@/lib/shorts";
+import { STAGE_LABELS, videoTheme } from "@/lib/shorts";
 import { autoLayout, BACK_CAM, lowerProductFrame } from "@/lib/shorts-set";
 import { autoStage, normLayout } from "@/lib/auto-stage";
 import { KB002_RIG, rideKindOf } from "@/lib/figures";
@@ -164,15 +164,18 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
     const rig = base ? getRig(base.id) : null;
     const { width, height, length } = noviceProductDimensions(size, model, (rig ?? KB002_RIG).gripY);
     const eligible = shots.filter((s) => !carIds.has(s.code));
-    const selected = eligible.find((s) => s.code === sp.shot) ?? eligible.find((s) => !s.accepted) ?? eligible[0];
-    if (!selected) return <p className="nv-card">这条短片没有需要三维摆位的镜头。可以直接去第 3 步查看。</p>;
+    const selected = shots.find((s) => s.code === sp.shot) ?? eligible.find((s) => !s.locked && s.needsCapture)
+      ?? eligible.find((s) => !s.locked) ?? eligible[0] ?? shots[0];
+    if (!selected) return <p className="nv-card">还没有分镜，请在专家工作台补好分镜再回来。</p>;
     const original = v.studioProductOnly && rideKindOf(product?.rideKind, product?.category) === "balance"
       ? restNoviceBalanceBike(selected.original, width)
       : selected.original;
-    return <NoviceStage key={selected.code} projectId={id} videoId={videoId}
-      shot={{ ...selected, original: !selected.locked && !stage[selected.code].closeUp && !stage[selected.code].noProduct
+    return <NoviceStage key={selected.code} projectId={id} videoId={videoId} selected={selected.code}
+      shot={carIds.has(selected.code) ? undefined : { ...selected, original: !selected.locked && !stage[selected.code].closeUp && !stage[selected.code].noProduct
         ? frameNoviceLayout(original, length, height, width, selected.selfie) : original }}
-      shots={eligible.map((s) => ({ code: s.code, label: s.label ?? s.code }))}
+      shots={v.shots.map((s, i) => ({ code: s.id, label: `第 ${i + 1} 镜 · ${s.beat}`,
+        status: carIds.has(s.id) ? "不用摆位" : s.stage !== "draft" ? STAGE_LABELS[s.stage] :
+          shots[i].needsCapture ? (s.layout ? "待保存" : "待摆位") : "已保存" }))}
       sceneItems={v.studioProductOnly ? {} : sceneItems}
       glbUrl={model ? `/api/models/${model.id}` : null}
       productSize={size} productLengthCm={base?.lengthCm}

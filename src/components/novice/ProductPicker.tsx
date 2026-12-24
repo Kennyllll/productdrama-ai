@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RecoverableImage } from "@/components/RecoverableImage";
-import { createNoviceDraft } from "@/app/make/actions";
+import Link from "next/link";
 import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
 
@@ -56,20 +56,15 @@ export function ProductPicker({ products, product, videos, limited }: { products
       <ul className="mt-2 space-y-2">{videos.map((item) => <li key={item.id} className="nv-row">
         <span>{item.title}</span>
         <span className="flex flex-wrap gap-2">
-          {item.editable ? <a className="nv-button" href={noviceHref(product, item.id, 2)}>继续排动作</a> : null}
+          {item.editable ? <Link className="nv-button" href={noviceHref(product, item.id, 2)}>继续排动作</Link> :
+            <Link className="nv-button" href={`/projects/${product}/shorts/${item.id}`}>继续写分镜（专家模式）</Link>}
           {item.finished ? <a className="nv-button" href={noviceHref(product, item.id, 3)}>看成片</a> : null}
         </span>
       </li>)}</ul>
     </div> : null}
     {notice ? <p className="nv-error mt-4" role="status">{notice}</p> : null}
     <div className="mt-6 flex justify-end">
-      <button type="button" className="nv-primary" disabled={busy || !selected || (!selected.photo && !selected.model)}
-        onClick={() => void perform(async () => {
-          if (!selected) return;
-          const result = await createNoviceDraft(selected.id);
-          if (!result.id) throw new Error(result.error);
-          router.push(noviceHref(selected.id, result.id, 2));
-        })}>{busy ? "正在保存…" : "下一步，排动作 →"}</button>
+      {selected && (selected.photo || selected.model) ? <Link className="nv-primary" href={`${noviceHref(selected.id)}&new=1`}>新建短片 →</Link> : null}
     </div>
   </section>;
 }
