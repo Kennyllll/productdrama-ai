@@ -643,8 +643,10 @@ export function Set3D({
       const l = layoutRef.current;
       const near = viewRef.current.span * 0.05;
       const cands: [Handle | `figure:${string}`, number][] = timelineShot.current.locked && !trialRef.current ? [] : [
-        ["cam", Math.hypot(p.x - l.camPos[0], -p.z - l.camPos[1])],
-        ["target", Math.hypot(p.x - l.lookAt[0], -p.z - l.lookAt[1])],
+        ...(!novice ? ([
+          ["cam", Math.hypot(p.x - l.camPos[0], -p.z - l.camPos[1])],
+          ["target", Math.hypot(p.x - l.lookAt[0], -p.z - l.lookAt[1])],
+        ] as [Handle, number][]) : []),
         ...(l.bike && !timelineShot.current.locked ? ([["bike", Math.hypot(p.x - l.bike[0], -p.z - l.bike[1])]] as [Handle, number][]) : []),
       ];
       if (novice && !timelineShot.current.locked) {
@@ -692,7 +694,6 @@ export function Set3D({
       const trial = trialRef.current;
       const active = timelineShot.current;
       if (active.locked && (!trial || h === "bike")) return;
-      if (novice && (h === "cam" || h === "target")) return;
       previewRef.current = null;
       setPlaying(false);
       setLayout((l) => {
