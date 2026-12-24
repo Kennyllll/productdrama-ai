@@ -60,6 +60,7 @@ export function castConflicts(v: ShortVideo, s: ShortShot): string[] {
 }
 
 export function placeOf(v: ShortVideo, s: ShortShot): Place | null {
+  if (v.studioProductOnly && !s.scene) return null;
   const sh = s.scene ?? legacyShotScene(ensureScenes(v.projectId, listShortVideos(v.projectId)), v.room, videoTheme(v).theme);
   const sc = getScene(sh.id);
   const vt = videoTheme(v);

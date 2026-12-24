@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(root);
 const PORT = Number(process.env.PORT || 3000);
 const HOST = "127.0.0.1";
-const URL_ = `http://localhost:${PORT}/dashboard`;
+const URL_ = `http://localhost:${PORT}/`;
 const DIST = ".next-app";
 const env = { ...process.env, PD_DIST: DIST, NEXT_TELEMETRY_DISABLED: "1" };
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";

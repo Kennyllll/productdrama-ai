@@ -7,7 +7,16 @@ const CAD_GEN = /open ?cascade|solidworks|onshape|fusion ?360|inventor|\bcreo\b|
 interface GlbJson {
   asset?: { generator?: string };
   meshes?: unknown[];
-  images?: unknown[];
+  images?: { uri?: string }[];
+  buffers?: { uri?: string }[];
+}
+
+export function isEmbeddedGlb(buf: Buffer): boolean {
+  const json = glbJson(buf);
+  return Boolean(json && buf.readUInt32LE(4) === 2 && buf.readUInt32LE(8) === buf.length &&
+    Array.isArray(json.meshes) && json.meshes.length &&
+    [json.images, json.buffers].every((list) => list === undefined ||
+      (Array.isArray(list) && list.every((entry) => entry && (entry.uri === undefined || /^data:/i.test(entry.uri))))));
 }
 
 function glbJson(buf: Buffer): GlbJson | null {

@@ -33,6 +33,7 @@ import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/fil
 import { hasChineseSpeech, hasHan, migrateSpokenQuotes, shotHasChineseSpeech, SPEECH_BLOCK, SPOKEN_LANGUAGE_RULE } from "@/lib/short-speech";
 import { allowedPropPrompt } from "@/lib/short-props";
 import { PRODUCT_FRAMING_RULE, PRODUCT_LOGO_RULE, PRODUCT_MOTION_RULE, productGroundBlock, productPresentation } from "@/lib/shorts-set";
+import { productProxySize } from "@/lib/scene-motion";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
 import { uploadToFal as uploadToFalHost } from "@/lib/fal";
 import { falGetImage, falSubmitImage, isFalModel } from "@/lib/fal-image";
@@ -1248,6 +1249,7 @@ const SELFIE_STYLE = "Vertical 9:16 smartphone mounted camera photo with phone-v
 
 /** 本镜场地（旧数据没有就按 video.room 迁移到场地库 v1） */
 function shotScene(v: ShortVideo, s: ShortShot) {
+  if (v.studioProductOnly && !s.scene) return null;
   const scenes = ensureScenes(v.projectId, listShortVideos(v.projectId));
   const sh = s.scene ?? legacyShotScene(scenes, v.room, videoTheme(v).theme);
   const sc = getScene(sh.id);
@@ -2176,11 +2178,13 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     if (l?.bike && s.hook?.scene !== "car" && !s.endCard) {
       if (fullProductShot(s)) {
         const model = getProductModel(v.projectId);
-        const len = (model?.lengthCm || 80) / 100;
+        const [proxyWidth, proxyHeight, proxyLength] = productProxySize(getProduct(v.projectId)?.bible.find((f) => f.key === "size")?.value);
+        const proxy = v.studioProductOnly && !model;
+        const len = proxy ? proxyLength : (model?.lengthCm || 80) / 100;
         const cad = model?.cad?.ok ? model.cad : undefined;
-        const { safe, large } = productPresentation(l, len, cad?.heightCm ? cad.heightCm / 100 : rigOf(v)?.gripY, cad?.widthCm ? cad.widthCm / 100 : undefined);
+        const { safe, large } = productPresentation(l, len, proxy ? proxyHeight : cad?.heightCm ? cad.heightCm / 100 : rigOf(v)?.gripY, proxy ? proxyWidth : cad?.widthCm ? cad.widthCm / 100 : undefined);
         if (!safe || !large) throw new Error(`产品${safe ? "拍得太小" : "贴边或没拍全"}：退回构图，在 3D 点「按构图规则对准」，再保存并确认构图。`);
-        const groundBlock = productGroundBlock(l, len);
+        const groundBlock = v.studioProductOnly && !shotHasPeople(s) ? "" : productGroundBlock(l, len);
         if (groundBlock) throw new Error(groundBlock);
       }
       const pose = { ...l, figures: figuresOf(l), bikeYaw: l.bikeYaw ?? 0, bikeLift: l.bikeLift ?? 0, bikePitch: l.bikePitch ?? 0, bikeRoll: l.bikeRoll ?? 0, bikeGround: l.bikeGround ?? 0 };
@@ -2282,7 +2286,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   }
   // 拍得到车的左/右面却没有这一面的实物照：侧面零件只能靠猜，车会画变形
   // 工厂 3D 文件转的精确模型：同角度模型图已经画准了这一面的零件，不用再拦
-  if (kind === "frame" && s.layout?.bike && !(modelPrecision(modelFor(v.projectId, v.colorId)) === "exact" && (await angleRef(v, s)))) {
+  if (kind === "frame" && s.layout?.bike && !v.studioProductOnly && !(modelPrecision(modelFor(v.projectId, v.colorId)) === "exact" && (await angleRef(v, s)))) {
     await ensureMirrors(v.projectId);
     const angles = sidePhotos(v.projectId).map((a) => a.angle);
     const need = missingSidePhoto(productView(s.layout), angles);
@@ -2618,7 +2622,7 @@ async function frameRefs(v: ShortVideo, s: ShortShot, sent: SentRef[] = []): Pro
   const car = s.hook?.scene === "car";
   await ensureMirrors(v.projectId);
   const files = car ? [] : await productRefFiles(v.projectId, v.colorId);
-  if (!car && !files.length) throw new Error("没有产品参考图：先上传产品照，或在短视频列表页用 3D 模型渲染参考图（免费）");
+  if (!car && !files.length && !(v.studioProductOnly && await angleRef(v, s))) throw new Error("没有产品参考图：先上传产品照，或在短视频列表页用 3D 模型渲染参考图（免费）");
   const urls: string[] = [];
   const plan = refPlan(v, s);
   for (const r of plan) {

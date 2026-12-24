@@ -100,7 +100,9 @@ export function Set3D({
   compact = false,
   activeCode,
   controlsSlot,
+  novice = false,
 }: {
+  novice?: boolean;
   /** 三栏 3D 页：机位设置渲染到右边属性栏 */
   controlsSlot?: HTMLElement | null;
   projectId: string;
@@ -228,7 +230,7 @@ export function Set3D({
       return;
     }
     const dist = Math.min(c.distanceTo(t), 40);
-    viewRef.current = { cx: (c.x + t.x) / 2, cz: (c.z + t.z) / 2, span: Math.max(12, dist * 2.2) };
+    viewRef.current = { cx: (c.x + t.x) / 2, cz: (c.z + t.z) / 2, span: Math.max(novice ? 3 : 12, dist * (novice ? 1.35 : 2.2)) };
   };
 
   const outside = shotItems?.length ? wallBetween([layout.camPos[0], layout.camPos[1]], layout.camPos[2], shotItems) : null;
@@ -325,7 +327,7 @@ export function Set3D({
     const sun = new THREE.DirectionalLight("#fff1dc", 1.6);
     sun.position.set(-30, 40, 20);
     scene.add(sun);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshLambertMaterial({ color: "#5d6b44" }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshLambertMaterial({ color: novice ? "#e2e8f0" : "#5d6b44" }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.04;
     scene.add(ground);
@@ -336,7 +338,8 @@ export function Set3D({
     const bike = new THREE.Group();
     scene.add(bike);
     const dimensions = productProxySize(productSize, productLengthCm);
-    const bikeStandIn = new THREE.Mesh(new THREE.BoxGeometry(...dimensions), new THREE.MeshLambertMaterial({ color: "#f4f4f2" }));
+    const proxy = novice ? new THREE.CylinderGeometry(0.5, 0.5, 1, 32).scale(...dimensions) : new THREE.BoxGeometry(...dimensions);
+    const bikeStandIn = new THREE.Mesh(proxy, new THREE.MeshLambertMaterial({ color: novice ? "#6196ed" : "#f4f4f2" }));
     bikeStandIn.position.y = dimensions[1] / 2;
     bike.add(bikeStandIn);
     let disposed = false;
@@ -410,6 +413,7 @@ export function Set3D({
     const mapCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
     mapCam.layers.enable(MARKER_LAYER);
     mapCam.up.set(0, 0, -1);
+    let azimuth = 0.65;
     let camR: THREE.WebGLRenderer | null = null;
     let mapR: THREE.WebGLRenderer | null = null;
     try {
@@ -579,7 +583,7 @@ export function Set3D({
       mapCam.right = (v.span / 2) * mapAspect;
       mapCam.top = v.span / 2;
       mapCam.bottom = -v.span / 2;
-      mapCam.position.set(v.cx, 300, v.cz);
+      mapCam.position.set(v.cx + (novice ? 150 * Math.sin(azimuth) : 0), 300, v.cz + (novice ? 150 * Math.cos(azimuth) : 0));
       mapCam.lookAt(v.cx, 0, v.cz);
       mapCam.updateProjectionMatrix();
 
@@ -631,19 +635,29 @@ export function Set3D({
       ray.setFromCamera(ndc, mapCam);
       return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
     };
-    let drag: { handle: Handle | "pan"; x: number; z: number } | null = null;
+    let drag: { handle: Handle | "pan" | `figure:${string}`; x: number; z: number; pointerX: number } | null = null;
     const down = (e: PointerEvent) => {
       const p = ground3(e);
       if (!p) return;
       const l = layoutRef.current;
       const near = viewRef.current.span * 0.05;
-      const cands: [Handle, number][] = timelineShot.current.locked && !trialRef.current ? [] : [
+      const cands: [Handle | `figure:${string}`, number][] = timelineShot.current.locked && !trialRef.current ? [] : [
         ["cam", Math.hypot(p.x - l.camPos[0], -p.z - l.camPos[1])],
         ["target", Math.hypot(p.x - l.lookAt[0], -p.z - l.lookAt[1])],
         ...(l.bike && !timelineShot.current.locked ? ([["bike", Math.hypot(p.x - l.bike[0], -p.z - l.bike[1])]] as [Handle, number][]) : []),
       ];
+      if (novice && !timelineShot.current.locked) {
+        for (const figure of figuresOf(l)) {
+          if (!figure.onProduct || !l.bike) cands.push([`figure:${figure.id}`, Math.hypot(p.x - (l.bike?.[0] ?? 0) - figure.dx, -p.z - (l.bike?.[1] ?? 0) - figure.dy)]);
+        }
+      }
+      const rect = mapEl.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) * 2 / rect.width - 1, 1 - (e.clientY - rect.top) * 2 / rect.height), mapCam);
+      const productHit = novice && l.bike && !timelineShot.current.locked && ray.intersectObject(bike, true).length > 0;
       const best = cands.sort((a, b) => a[1] - b[1])[0];
-      drag = best && best[1] < near ? { handle: best[0], x: p.x, z: p.z } : { handle: "pan", x: p.x, z: p.z };
+      const handle = productHit ? "bike" : best && best[1] < near ? best[0] : "pan";
+      drag = { handle, x: p.x, z: p.z, pointerX: e.clientX };
       mapEl.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
@@ -653,6 +667,11 @@ export function Set3D({
       const bx = Math.round(p.x * 100) / 100;
       const by = Math.round(-p.z * 100) / 100;
       if (drag.handle === "pan") {
+        if (novice) {
+          azimuth += (e.clientX - drag.pointerX) * 0.009;
+          drag.pointerX = e.clientX;
+          return;
+        }
         viewRef.current.cx -= p.x - drag.x;
         viewRef.current.cz -= p.z - drag.z;
         return;
@@ -665,6 +684,7 @@ export function Set3D({
       setPlaying(false);
       setLayout((l) => {
         if (h === "bike") return { ...l, bike: [bx, by] };
+        if (h.startsWith("figure:")) return { ...l, figures: figuresOf(l).map((f) => h === `figure:${f.id}` ? { ...f, dx: bx - (l.bike?.[0] ?? 0), dy: by - (l.bike?.[1] ?? 0) } : f) };
         const pose = cameraPose(l);
         if (h === "cam") pose.camPos = [bx, by, l.camPos[2]];
         else pose.lookAt = [bx, by, l.lookAt[2]];
@@ -710,7 +730,7 @@ export function Set3D({
       drawRef.current = null;
       renderFramesRef.current = null;
     };
-  }, [captureOnly, glbUrl, productSize, productLengthCm]);
+  }, [captureOnly, glbUrl, productSize, productLengthCm, novice]);
 
   useEffect(() => {
     const g = propsRef.current;
@@ -913,7 +933,7 @@ export function Set3D({
   const cameraButton = "rounded border border-white/15 px-2 py-1 text-neutral-200 hover:border-amber-400/60 disabled:opacity-40";
   const controls = (
     <>
-        <fieldset disabled={Boolean(compact && shot.locked && !trial)} className={`min-w-0 space-y-3 rounded-xl border border-white/10 bg-neutral-900/70 p-4 ${compact && shot.locked && !trial ? "opacity-60" : ""}`}>
+        <fieldset disabled={Boolean(compact && shot.locked && !trial)} className={`min-w-0 space-y-3 rounded-xl border border-white/10 bg-neutral-900/70 p-4 ${novice ? "nv-camera-settings" : ""} ${compact && shot.locked && !trial ? "opacity-60" : ""}`}>
           {compact ? <p className="text-sm font-medium text-white">相机</p> : null}
           <Slider label="焦段" value={layout.lens} min={12} max={200} step={1} unit="mm" onChange={(v) => update({ lens: v })} />
           <Slider label="机位高度" value={camHeight} min={0.05} max={Math.max(4, Math.ceil(camHeight))} step={0.05} unit="米" onChange={(v) => update({ camPos: [layout.camPos[0], layout.camPos[1], v] })} />
@@ -1092,7 +1112,7 @@ export function Set3D({
   );
   return (
     <div className="space-y-4">
-      {compact ? null : (
+      {compact || novice ? null : (
         <>
       <div className="flex flex-wrap gap-2">
         {shots.map((s) => (
@@ -1113,20 +1133,20 @@ export function Set3D({
         </>
       )}
 
-      <div className={compact ? "grid items-start gap-3" : "grid gap-4 xl:grid-cols-2"}>
+      <div className={novice ? "nv-view-pair" : compact ? "grid items-start gap-3" : "grid gap-4 xl:grid-cols-2"}>
         <figure>
-          <figcaption className="mb-1 text-xs text-neutral-400">摄影机画面（按当时的机位、焦段实时算）</figcaption>
-          <canvas ref={camCanvas} className={`${layout.aspect < 1 ? "mx-auto max-w-sm" : ""} w-full rounded-lg border border-white/10 bg-black`} style={{ aspectRatio: String(layout.aspect) }} />
+          <figcaption className="mb-1 text-xs text-neutral-400">{novice ? "相机画面 · 实时预览" : "摄影机画面（按当时的机位、焦段实时算）"}</figcaption>
+          <canvas ref={camCanvas} data-camera={novice || undefined} className={`${layout.aspect < 1 ? "mx-auto max-w-sm" : ""} w-full rounded-lg border border-white/10 bg-black`} style={{ aspectRatio: String(layout.aspect) }} />
         </figure>
         {(() => {
           const map = (
         <figure>
           <figcaption className="mb-1 text-xs text-neutral-400">
-            俯视地图：拖<span className="text-amber-300">黄点</span>挪机位，拖<span className="text-sky-300">蓝点</span>改看向哪里
-            {layout.bike && !shot.locked ? <>，拖<span className="text-rose-300">红点</span>挪车</> : null}；拖空白处平移。缩放：按住 Ctrl 滚轮，或点右上角 + / −。上方是北
+            {novice ? "3D 摆位 · 拖动模型摆位置，拖空白处转视角。黄点是相机，蓝点是相机看向的位置。" : <>俯视地图：拖<span className="text-amber-300">黄点</span>挪机位，拖<span className="text-sky-300">蓝点</span>改看向哪里
+            {layout.bike && !shot.locked ? <>，拖<span className="text-rose-300">红点</span>挪车</> : null}；拖空白处平移。缩放：按住 Ctrl 滚轮，或点右上角 + / −。上方是北</>}
           </figcaption>
           <div className="relative">
-            <canvas ref={mapCanvas} className={`aspect-[2.33] w-full cursor-crosshair touch-none rounded-lg border bg-black ${camOut ? "border-rose-500" : "border-white/10"}`} />
+            <canvas ref={mapCanvas} data-world={novice || undefined} className={`aspect-[2.33] w-full cursor-crosshair touch-none rounded-lg border bg-black ${camOut ? "border-rose-500" : "border-white/10"}`} />
             <div className="absolute right-2 top-2 flex gap-1 text-xs">
               <button type="button" aria-label="放大地图" className="rounded bg-black/70 px-2 py-1 text-white hover:bg-black" onClick={() => (viewRef.current.span = Math.max(3, viewRef.current.span / 1.25))}>
                 +
@@ -1160,9 +1180,9 @@ export function Set3D({
         })()}
       </div>
 
-      <div className={compact ? "space-y-3" : "grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]"}>
+      <div className={novice ? "nv-stage-controls" : compact ? "space-y-3" : "grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]"}>
         {controlsSlot ? createPortal(controls, controlsSlot) : controls}
-        <details open={!compact} className="min-w-0">
+        <details open={!compact && !novice} className="min-w-0">
           <summary className="mb-2 cursor-pointer select-none text-xs text-neutral-400">{compact ? "历史结果" : "当时按这个布景出来的结果（对照看 3D 数据怎么变成画面）"}</summary>
           <div className="flex gap-3 overflow-x-auto pb-2">
             {shot.refs.map((r) =>

@@ -13,7 +13,7 @@ export function middleware(req: NextRequest) {
     if (url.searchParams.get("k") === key) {
       const to = url.clone();
       to.searchParams.delete("k");
-      if (project && !trialAllowed(to.pathname, project)) to.pathname = trialHome(project);
+      if (project && !trialAllowed(to.pathname, project)) to.pathname = trialHome();
       const res = NextResponse.redirect(to);
       res.cookies.set(TRIAL_COOKIE, key, { httpOnly: true, sameSite: "lax", secure: req.headers.get("x-forwarded-proto") === "https", maxAge: 90 * 24 * 3600, path: "/" });
       return res;
@@ -23,7 +23,7 @@ export function middleware(req: NextRequest) {
   if (project && !trialAllowed(url.pathname, project)) {
     if (url.pathname.startsWith("/api/") || req.method !== "GET") return new NextResponse("Not found", { status: 404 });
     const to = url.clone();
-    to.pathname = trialHome(project);
+    to.pathname = trialHome();
     to.search = "";
     return NextResponse.redirect(to);
   }

@@ -283,6 +283,7 @@ export interface StoryCheck {
 }
 
 export interface ShortVideoData {
+  studioProductOnly?: boolean;
   templateId: string;
   brief: string;
   concepts: ShortConcept[];

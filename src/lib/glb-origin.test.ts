@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { guessGlbOrigin } from "./glb-origin";
+import { guessGlbOrigin, isEmbeddedGlb } from "./glb-origin";
 
 function glb(json: object): Buffer {
   let s = JSON.stringify(json);
@@ -29,4 +29,11 @@ test("single textured mesh or AI generator counts as ai", () => {
 test("unclear files and non-GLB return null", () => {
   assert.equal(guessGlbOrigin(glb({ asset: { generator: "Khronos glTF Blender I/O" }, meshes: meshes(1) })), null);
   assert.equal(guessGlbOrigin(Buffer.from("not a glb file at all")), null);
+});
+
+test("novice model uploads must not fetch external textures or buffers", () => {
+  assert.equal(isEmbeddedGlb(glb({ meshes: meshes(1), images: [{ bufferView: 0 }], buffers: [{}] })), true);
+  assert.equal(isEmbeddedGlb(glb({ meshes: meshes(1), images: [{ uri: "texture.png" }] })), false);
+  assert.equal(isEmbeddedGlb(glb({ meshes: meshes(1), buffers: [{ uri: "https://example.com/model.bin" }] })), false);
+  assert.equal(isEmbeddedGlb(glb({ meshes: [] })), false);
 });

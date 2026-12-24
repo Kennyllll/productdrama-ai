@@ -9,6 +9,8 @@ import type { ProjectKind } from "@/lib/types";
 import { useActor } from "@/components/admin/AdminContext";
 import { GlobalRuns } from "@/components/GlobalRuns";
 import { watchTrialBudget, type TrialBudget } from "@/lib/trial-budget-poll";
+import { ModeLink } from "@/components/novice/ModeLink";
+import { noviceHref } from "@/lib/novice-flow";
 
 export interface ShellProject {
   id: string;
@@ -79,6 +81,7 @@ export function AppShell({ children, projects, trial: initialTrial }: { children
   const showLong = longOpen ?? onLong;
   const href = (k: string) => `/projects/${project?.id}/${k}`;
   const actor = useActor();
+  if (pathname === "/make") return <TrialCtx.Provider value={trial ?? null}>{children}</TrialCtx.Provider>;
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-200 lg:flex">
@@ -98,6 +101,7 @@ export function AppShell({ children, projects, trial: initialTrial }: { children
           </Link>
           )}
         </div>
+        <div className="px-6 pb-3"><ModeLink expert={false} href={noviceHref(project?.id)} /></div>
         <nav aria-label="主导航" className="flex gap-1 overflow-x-auto px-3 pb-4 lg:flex-col lg:overflow-visible">
           {!trial ? (
             <NavLink href="/dashboard" active={pathname === "/dashboard"}>
