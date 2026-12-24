@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { STALE_ACTION_EVENT } from "@/lib/stale-action";
 
-export function useUpdateDraft<T>(id: string, value: T | null, restore: (value: T) => void) {
+export function useUpdateDraft<T>(id: string, value: T | null, restore: (value: T) => void, keepOnRefresh = false) {
   const current = useRef({ value, restore });
   useEffect(() => {
     current.current = { value, restore };
@@ -28,6 +28,10 @@ export function useUpdateDraft<T>(id: string, value: T | null, restore: (value: 
       }
     };
     window.addEventListener(STALE_ACTION_EVENT, keep);
-    return () => window.removeEventListener(STALE_ACTION_EVENT, keep);
-  }, [id]);
+    if (keepOnRefresh) window.addEventListener("pagehide", keep);
+    return () => {
+      window.removeEventListener(STALE_ACTION_EVENT, keep);
+      if (keepOnRefresh) window.removeEventListener("pagehide", keep);
+    };
+  }, [id, keepOnRefresh]);
 }
