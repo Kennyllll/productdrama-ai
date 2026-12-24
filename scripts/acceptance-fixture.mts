@@ -34,6 +34,8 @@ if (mode === "verify") {
     assert.equal(hasChineseSpeech(shot.motionPrompt), false);
   }
   assert.ok(figuresOf(video.shots[1].layout!)[0].onProduct);
+  assert.equal(video.shots[2].camera, "全景，向左环绕");
+  assert.equal(video.shots[2].layout?.move?.kind, "orbitL");
   assert.ok(video.shots.some((s) => s.motionPrompt.includes("Want to see this?")));
 } else if (mode === "saved") {
   const v = getShortVideo(videoId)!;

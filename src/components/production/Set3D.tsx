@@ -9,7 +9,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { saveSetLayoutAction } from "@/app/production-actions";
 import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
 import { frameShot, MOVES } from "@/lib/shorts-set";
-import { autoFrameNovice, frameNoviceLayout, NOVICE_ACTIONS, noviceActionKeys, noviceActionOf, noviceCameraPreset } from "@/lib/novice-framing";
+import { autoFrameNovice, frameNoviceLayout, NOVICE_ACTIONS, NOVICE_MOVE_DESCRIPTIONS, noviceActionKeys, noviceActionOf, noviceCameraPreset } from "@/lib/novice-framing";
 import { dragSceneObject, type HandleObject, type SceneHandle } from "@/lib/novice-handles";
 import { alignCameraStart, cameraDuration, cameraFrameCount, cameraFrameSize, cameraPose, cameraPreset, cameraStart, cleanCameraPath, MAX_CAMERA_BATCH, MAX_CAMERA_KEYS, MAX_CAMERA_UPLOAD, rebaseCameraPath, sampleCamera, type CameraPath, type CameraPose } from "@/lib/camera-path";
 import type { SceneItem } from "@/lib/shorts-scenes";
@@ -207,6 +207,7 @@ export function Set3D({
   const screenToFloor = useRef<((e: { clientX: number; clientY: number }) => THREE.Vector3 | null) | null>(null);
   const handleDrag = useRef<{ pointer: number; object: HandleObject; action: SceneHandle; layout: SetLayout; x: number; y: number; scale: number; ground: THREE.Vector3 } | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [playbackId, setPlaybackId] = useState(0);
   const [exportState, setExportState] = useState<{ code: string; status: string; busy?: boolean; ready?: boolean } | null>(null);
   const previewRef = useRef<number | null>(null);
   const drawRef = useRef<((pose?: CameraPose) => void) | null>(null);
@@ -370,7 +371,7 @@ export function Set3D({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, seconds]);
+  }, [playing, seconds, playbackId]);
 
   const recenterRef = useRef(recenter);
   recenterRef.current = recenter;
@@ -1097,6 +1098,11 @@ export function Set3D({
     else previewRef.current = timelineTime;
     setPlaying(true);
   };
+  const previewOnce = () => {
+    scrub(0);
+    setPlaybackId((value) => value + 1);
+    setPlaying(true);
+  };
   const dims = [productLen ?? 0.8, productHeight ?? 0.6, productWidth ?? 0.36] as const;
   const autoFrame = () => {
     if (shot.noviceAuto) {
@@ -1118,26 +1124,27 @@ export function Set3D({
     setMsg("已调整相机画面。满意后点「保存这一镜」。");
   };
   const applyCameraPreset = async (kind: SetMove["kind"]) => {
-    if (!kind || (layout.cameraPath && !await askConfirm("套用预设会替换已有关键帧，继续吗？"))) return;
+    if (!kind || (!novice && layout.cameraPath && !await askConfirm("套用预设会替换已有关键帧，继续吗？"))) return;
     const start = cameraStart(layout, Boolean(shot.selfie));
     const move = { kind, amount: kind === "static" ? 0 : 0.5 };
     const fit = novice && start.bike && !trial && !shot.selfie;
     const base = fit ? frameNoviceLayout(start, ...dims) : start;
     update({ ...cameraPose(base), move, cameraPath: fit ? noviceCameraPreset(base, move, ...dims) : cameraPreset(base, move, shot.selfie) });
-    scrub(0);
+    if (novice) previewOnce();
+    else scrub(0);
   };
   const currentAction = noviceActionOf(motionKeys);
   const productPose = target === "product" && (figuresOf(layout).some((f) => f.onProduct) ? "骑行" : figuresOf(layout).some((f) => f.pose === "hold") ? "扶住产品" : "");
+  const currentMove = shot.selfie ? "static" : layout.move?.kind ?? "";
   const selectedFigure = figuresOf(layout).find((f) => `figure:${f.id}` === selectedObject);
   const selectedLabel = selectedObject === "camera" ? "相机" : selectedObject === "product" ? "产品" : selectedFigure?.kind === "adult" ? "大人" : "小孩";
-  const applyActionPreset = async (action: keyof typeof NOVICE_ACTIONS) => {
+  const applyActionPreset = (action: keyof typeof NOVICE_ACTIONS) => {
     if (!Object.hasOwn(NOVICE_ACTIONS, action) || action === currentAction || !target) return;
-    if (motionKeys.length && !await askConfirm("会替换这个模型原来的动作，继续吗？")) return;
     const tracks = (layout.sceneMotion ?? []).filter((track) => track.target !== target);
     const keys = noviceActionKeys(action);
     if (keys.length) tracks.push({ target, keys });
     update({ sceneMotion: tracks.length ? tracks : undefined });
-    scrub(0);
+    previewOnce();
   };
   const alignment = (
     shot.firstFrameUrl && layout.bike ? <FirstFrameFraming key={shot.firstFrameUrl} url={shot.firstFrameUrl}
@@ -1404,14 +1411,15 @@ export function Set3D({
 
       {novice ? <>
         <div className="nv-row flex-wrap">
-          <label>动作{target ? ` · ${motionTargets.find((item) => item.id === target)?.label ?? ""}` : ""} <select value={currentAction} disabled={!target || Boolean(shot.locked) || pending} onChange={(e) => void applyActionPreset(e.target.value as keyof typeof NOVICE_ACTIONS)}>
+          <label>动作{target ? ` · ${motionTargets.find((item) => item.id === target)?.label ?? ""}` : ""} <select value={currentAction} data-novice-action disabled={!target || Boolean(shot.locked) || pending} onChange={(e) => applyActionPreset(e.target.value as keyof typeof NOVICE_ACTIONS)}>
             {currentAction === "custom" ? <option value="custom" disabled>{productPose || "自定义动作"}</option> : null}
-            {Object.entries(NOVICE_ACTIONS).map(([id, label]) => <option value={id} key={id}>{id === "still" && currentAction === "still" && productPose ? productPose : label}</option>)}
-          </select></label>
-          <label>运镜 <select value="" disabled={Boolean(shot.locked || shot.selfie) || pending} onChange={(e) => void applyCameraPreset(e.target.value as SetMove["kind"])}>
-            <option value="">{shot.selfie ? "固定（对镜讲解）" : MOVES.find((m) => m.id === layout.move?.kind)?.label ?? "选择镜头移动方式"}</option>
-            {MOVES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select></label>
+            {Object.entries(NOVICE_ACTIONS).map(([id, { label, description }]) => <option value={id} key={id}>{label} · {description}（{seconds} 秒）</option>)}
+          </select><span className="nv-sub">{productPose && (currentAction === "still" || currentAction === "custom") ? `${productPose} · ` : ""}
+            {currentAction === "custom" ? "沿用这一镜原有动作" : NOVICE_ACTIONS[currentAction].description}{target ? `（${seconds} 秒）` : ""}</span></label>
+          <label>运镜 <select value={currentMove} data-novice-move disabled={Boolean(shot.locked || shot.selfie) || pending} onChange={(e) => void applyCameraPreset(e.target.value as SetMove["kind"])}>
+            {!currentMove ? <option value="">选择镜头移动方式</option> : null}
+            {MOVES.map((m) => <option key={m.id} value={m.id}>{m.label} · {NOVICE_MOVE_DESCRIPTIONS[m.id]}（{seconds} 秒）</option>)}
+          </select><span className="nv-sub">{currentMove ? `${NOVICE_MOVE_DESCRIPTIONS[currentMove]}（${seconds} 秒）` : "选一种方式，立即播放一次"}</span></label>
           <button type="button" className="nv-button" onClick={togglePlayback}>{playing ? "暂停" : "▶ 播放预览"}</button>
           {!shot.locked && !shot.selfie && (layout.bike || figuresOf(layout).length > 0) ? <button type="button" className="nv-button" disabled={pending} onClick={autoFrame}>一键摆好</button> : null}
           {!shot.locked && (dirty || !shot.edited || shot.needsCapture) ? <button type="button" className="nv-primary" disabled={pending} onClick={() => save(layout)}>{pending ? "正在保存…" : "保存这一镜"}</button> : null}

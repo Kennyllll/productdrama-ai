@@ -7,6 +7,7 @@ import { autoLayout, BACK_CAM, productPresentation } from "@/lib/shorts-set";
 import type { ShortShot } from "@/lib/shorts";
 import type { ProductRig, RideKind } from "@/lib/figures";
 import { activeItems, type SceneItem } from "@/lib/shorts-scenes";
+import { noviceCameraOf, noviceCameraText } from "@/lib/novice-draft";
 
 export const NOVICE_AUTO_STAGE = "已自动摆好";
 
@@ -22,7 +23,8 @@ export function noviceStageLayout(shot: ShortShot, index: number, {
   cast: CastMember[]; offCamera: { name: string }[]; items: SceneItem[]; rig: ProductRig;
   rideKind: RideKind; length: number; width: number; height: number; studio: boolean;
 }) {
-  const seed = autoLayout(shot, index);
+  const camera = noviceCameraOf(shot.camera);
+  const seed = autoLayout({ ...shot, camera: noviceCameraText(camera) }, index, true);
   const noProduct = shot.endCard || /^\s*(无产品|没有产品|不出现产品)/.test(shot.productNote);
   const text = nameRoles(shot.description, [...cast, ...offCamera]);
   const initial = { ...seed, bike: noProduct ? undefined : seed.bike, figure: false };
@@ -35,8 +37,11 @@ export function noviceStageLayout(shot: ShortShot, index: number, {
   const { layout } = autoStage(posed, { rig, len: length, width, height, items, members: cast,
     noProduct: Boolean(noProduct), close: false, backCam: BACK_CAM.test(shot.camera) });
   const grounded = rideKind === "balance" && !figures.length ? restNoviceBalanceBike(layout, width) : layout;
-  const framed = autoFrameNovice(grounded, length, height, width, items, !studio || figures.length > 0);
-  const move = seed.move ?? { kind: "static" as const, amount: 0 };
+  const distance = { 特写: 0.9, 近景: 1.02, 中景: undefined, 全景: 1.8 }[camera.size];
+  const elevation = camera.angle === "低机位" || camera.angle === "俯拍" ? seed.camPos[2] : undefined;
+  const framed = autoFrameNovice(camera.size === "全景" ? { ...grounded, lens: Math.max(44, grounded.lens) } : grounded,
+    length, height, width, items, !studio || figures.length > 0, distance, elevation);
+  const move = { kind: camera.move, amount: camera.move === "static" ? 0 : camera.move === "handheld" ? 0.3 : 0.5 };
   const cameraPath = noviceCameraPreset(framed, move, length, height, width);
   const rider = framed.figures?.some((f) => f.onProduct);
   const front = (framed.bikeYaw ?? 0) * Math.PI / 180;

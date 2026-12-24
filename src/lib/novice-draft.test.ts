@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { draftNoviceShots, noviceStory } from "@/lib/novice-draft";
+import { draftNoviceShots, noviceCameraOf, noviceCameraText, noviceStory } from "@/lib/novice-draft";
+import { MOVES } from "@/lib/shorts-set";
 
 const shot = { beat: "", description: "展示产品全貌", caption: "字幕", useSeconds: 3.5 };
+
+test("novice camera choices migrate old text and round-trip every move", () => {
+  assert.deepEqual(noviceCameraOf("近景，固定机位，低角度"), { size: "近景", angle: "低机位", move: "static" });
+  assert.deepEqual(noviceCameraOf("wide, orbit left, from the back"), { size: "全景", angle: "侧后方", move: "orbitL" });
+  for (const { id: move } of MOVES) {
+    const camera = { size: "全景", angle: "俯拍", move } as const;
+    assert.deepEqual(noviceCameraOf(noviceCameraText(camera)), camera);
+  }
+});
 
 test("novice setup creates drafts for all the selected shots, in order", () => {
   let next = 0;

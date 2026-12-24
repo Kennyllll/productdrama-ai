@@ -9,7 +9,8 @@ import { confirmBibleAction } from "@/app/actions";
 import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
 import { askConfirm } from "@/components/ConfirmHost";
-import { MAX_NOVICE_SHOTS, type NoviceShot } from "@/lib/novice-draft";
+import { MAX_NOVICE_SHOTS, NOVICE_ANGLES, NOVICE_SHOT_SIZES, noviceCameraOf, noviceCameraText, type NoviceShot } from "@/lib/novice-draft";
+import { MOVES } from "@/lib/shorts-set";
 import { useUpdateDraft } from "@/lib/use-update-draft";
 import { THEMES } from "@/lib/shorts-scenes";
 import { VIDEO_MAX_SEC, VIDEO_USD_PER_SEC, type VideoResolution } from "@/lib/shorts";
@@ -50,7 +51,7 @@ export function NoviceCreate({ product, styles, families, scenes, colors, readin
     setStoryBusy(true);
     setError("");
     try {
-      const { shots, error } = await generateNoviceStory(product.id, { ...form, alternate: form.shots[0]?.camera === "中景，推近" });
+      const { shots, error } = await generateNoviceStory(product.id, { ...form, alternate: noviceCameraOf(form.shots[0]?.camera).move === "push" });
       if (!shots) throw new Error(error);
       update({ shots });
     } catch (e) { setError(noviceError(e, "没能生成故事，请再试一次。")); }
@@ -126,16 +127,28 @@ export function NoviceCreate({ product, styles, families, scenes, colors, readin
           <p className="nv-sub">第一镜就是开头。写画面可以用中文；说出口的话只用英文或其他非中文语言。</p>
           <button className="nv-primary" type="button" disabled={storyBusy} onClick={() => void generateStory()}>{storyBusy ? "正在生成故事…" : "一键生成故事"}</button>
           <p className="nv-sub">免费生成整条故事草稿。下面每一镜都可以调整，也可以重新生成。</p>
-          {form.shots.map((shot, i) => <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3" key={i}>
+          {form.shots.map((shot, i) => {
+            const camera = noviceCameraOf(shot.camera);
+            const updateCamera = (patch: Partial<typeof camera>) => shotUpdate(i, { camera: noviceCameraText({ ...camera, ...patch }) });
+            return <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3" key={i}>
             <legend>第 {i + 1} 镜{i === 0 ? " · 开头" : ""}</legend>
             <label>镜头名称 <input value={shot.beat} maxLength={60} onChange={(e) => shotUpdate(i, { beat: e.target.value })} /></label>
             <label>要拍的画面 <textarea required rows={2} maxLength={1200} value={shot.description} onChange={(e) => shotUpdate(i, { description: e.target.value })} /></label>
-            <label>机位和运镜 <input value={shot.camera ?? ""} maxLength={100} onChange={(e) => shotUpdate(i, { camera: e.target.value })} /></label>
+            <label>镜头 <select value={camera.size} onChange={(e) => updateCamera({ size: e.target.value as typeof camera.size })}>
+              {options(NOVICE_SHOT_SIZES.map((size) => ({ id: size, label: size })))}
+            </select></label>
+            <label>运镜 <select value={camera.move} onChange={(e) => updateCamera({ move: e.target.value as typeof camera.move })}>
+              {options(MOVES)}
+            </select></label>
+            <label>拍摄角度 <select value={camera.angle} onChange={(e) => updateCamera({ angle: e.target.value as typeof camera.angle })}>
+              {options(NOVICE_ANGLES.map((angle) => ({ id: angle, label: angle })))}
+            </select></label>
             <label>画外台词（可选，不用中文） <input value={shot.line ?? ""} maxLength={200} onChange={(e) => shotUpdate(i, { line: e.target.value })} /></label>
             <label>字幕（可选） <input value={shot.caption} maxLength={200} onChange={(e) => shotUpdate(i, { caption: e.target.value })} /></label>
             <label>成片用几秒 <input type="number" required min={1} max={VIDEO_MAX_SEC} step="0.5" value={shot.useSeconds} onChange={(e) => shotUpdate(i, { useSeconds: Number(e.target.value) })} /></label>
             {form.shots.length > 1 ? <button type="button" className="nv-button" onClick={() => update({ shots: form.shots.filter((_, j) => j !== i) })}>移除第 {i + 1} 镜</button> : null}
-          </fieldset>)}
+          </fieldset>;
+          })}
           <button type="button" className="nv-button" disabled={form.shots.length >= MAX_NOVICE_SHOTS} onClick={() => update({ shots: [...form.shots, { ...opening, beat: "", description: "" }] })}>加一个镜头</button>
         </>}
       </> : null}

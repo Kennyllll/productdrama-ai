@@ -35,4 +35,9 @@ test("auto stage uses the story's named child, support pose, camera intent and p
     assert.deepEqual(productPresentation(layout, config.length, config.height, config.width), { safe: true, large: true });
     assert.equal(unsupportedBalanceBike({ ...layout, figures: figuresOf(layout), bikeYaw: layout.bikeYaw ?? 0, bikeLift: layout.bikeLift ?? 0, bikePitch: layout.bikePitch ?? 0, bikeRoll: layout.bikeRoll ?? 0, bikeGround: layout.bikeGround ?? 0 }, config.rig, []), "");
   }
+  const wide = noviceStageLayout({ ...shots[0], camera: "全景，向左环绕" }, 0, config);
+  assert.equal(wide.move.kind, "orbitL");
+  const distance = (layout: typeof wide) => Math.hypot(...layout.camPos.map((x, i) => x - layout.lookAt[i]));
+  assert.ok(distance(wide) > distance(layouts[0]));
+  assert.deepEqual(productPresentation(wide, config.length, config.height, config.width), { safe: true, large: true });
 });

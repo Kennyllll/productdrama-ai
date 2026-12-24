@@ -6,6 +6,7 @@ import { autoLayout, MAX_GROUND_PCT, MOVES, productGroundPct, productPresentatio
 import { KB002_RIG } from "./figures";
 import { project } from "./brain-camera";
 import { unsupportedBalanceBike } from "./stage-rules";
+import { sampleMotion } from "./scene-motion";
 
 test("the unedited novice camera frames generic products with the same dimensions used in the quote guard", () => {
   const initial = autoLayout({ camera: "全景，固定机位", description: "展示完整产品" }, 0);
@@ -61,4 +62,20 @@ test("saved novice action tracks resolve to their dropdown option; expert tracks
   const keys = noviceActionKeys("turn");
   keys[1].yaw = 45;
   assert.equal(noviceActionOf(keys), "custom");
+});
+
+test("every novice option gives a distinct sampled motion trajectory", () => {
+  const times = [0, 0.25, 0.5, 0.75, 1];
+  const actions = (["still", "slide", "turn"] as const).map((action) => {
+    const keys = noviceActionKeys(action);
+    return times.map((t) => sampleMotion(keys, t));
+  });
+  assert.equal(new Set(actions.map((trajectory) => JSON.stringify(trajectory))).size, 3);
+  const dims = [0.8, 0.6, 0.36] as const;
+  const layout = autoFrameNovice(autoLayout({ camera: "中景", description: "" }, 0), ...dims);
+  const trajectories = MOVES.map(({ id: kind }) => {
+    const path = noviceCameraPreset(layout, { kind, amount: kind === "static" ? 0 : 0.5 }, ...dims);
+    return times.map((t) => sampleCamera(layout, path, t, 4, "shot", false));
+  });
+  assert.equal(new Set(trajectories.map((trajectory) => JSON.stringify(trajectory))).size, MOVES.length);
 });

@@ -1,8 +1,35 @@
 import { findTemplate, VIDEO_MAX_SEC, VIDEO_MIN_SEC, type ShortShot } from "@/lib/shorts";
 import { hasChineseSpeech, hasHan, SPEECH_BLOCK } from "@/lib/short-speech";
+import { MOVES } from "@/lib/shorts-set";
 
 export type NoviceShot = { beat: string; description: string; useSeconds: number; caption: string; camera?: string; line?: string };
 export const MAX_NOVICE_SHOTS = 16;
+
+export const NOVICE_SHOT_SIZES = ["特写", "近景", "中景", "全景"] as const;
+export const NOVICE_ANGLES = ["自动", "斜正面", "侧后方", "低机位", "俯拍"] as const;
+const sizes = [/特写|close[ -]?up|macro/i, /近景|tight shot/i, /中景|medium/i, /全景|远景|wide|establish/i];
+const angles = [/正面|迎面|front/i, /后方|背后|背面|侧后|车后|behind|from the back|rear/i,
+  /低机位|低角度|地面|low angle|floor|蹲拍|蹲着拍/i, /俯|top|high angle|overhead/i];
+const legacyMoves = [
+  ["push", /推进|推镜|镜头推|push[- ]?in|dolly[- ]?in/i],
+  ["pull", /拉镜|镜头拉|pull[- ]?(?:back|out)|dolly[- ]?out/i],
+  ["orbitL", /左(?:环绕|绕)|orbit left|left orbit/i],
+  ["orbitR", /环绕|orbit/i],
+  ["static", /三脚架|tripod|locked[- ]?off|\bstatic\b/i],
+] as const;
+
+export function noviceCameraOf(camera = "") {
+  return {
+    size: NOVICE_SHOT_SIZES[sizes.findIndex((pattern) => pattern.test(camera))] ?? "中景",
+    angle: NOVICE_ANGLES[angles.findIndex((pattern) => pattern.test(camera)) + 1],
+    move: MOVES.find(({ label }) => camera.includes(label))?.id ??
+      legacyMoves.find(([, pattern]) => pattern.test(camera))?.[0] ?? "handheld",
+  };
+}
+
+export function noviceCameraText({ size, angle, move }: ReturnType<typeof noviceCameraOf>) {
+  return [size, MOVES.find(({ id }) => id === move)?.label, angle === "自动" ? "" : angle].filter(Boolean).join("，");
+}
 
 export function noviceStory({ style, product, place, occasion, brief, actor, rides, alternate }: {
   style: string; product: string; place?: string; occasion?: string; brief: string;
@@ -44,7 +71,7 @@ export function draftNoviceShots(shots: NoviceShot[], id: () => string): ShortSh
     return {
       id: id(), beat: shot.beat.trim().slice(0, 60) || (i === 0 ? "开头" : `第 ${i + 1} 镜`),
       description, caption: shot.caption.trim().slice(0, 200), useSeconds,
-      genSeconds: Math.max(VIDEO_MIN_SEC, Math.ceil(useSeconds)), trimStart: 0, camera: shot.camera?.trim().slice(0, 100) || "中景",
+      genSeconds: Math.max(VIDEO_MIN_SEC, Math.ceil(useSeconds)), trimStart: 0, camera: noviceCameraText(noviceCameraOf(shot.camera)),
       productNote: "展示完整产品", compositeNote: "", framePrompt: "", motionPrompt: line ? `The camera operator says from behind the camera: “${line.replace(/[“”"\n\r]/g, " ")}”` : "",
       stage: "draft", layout: null, compFile: null, frameJobId: null, videoJobId: null, checkNote: "",
     };

@@ -553,11 +553,12 @@ export function fitPeople(l: SetLayout, len = 0.8, items: SceneItem[] = [], orig
   return orig;
 }
 
-export function autoLayout(shot: { camera: string; description: string; operator?: string }, index: number): SetLayout {
+export function autoLayout(shot: { camera: string; description: string; operator?: string }, index: number, explicitSize = false): SetLayout {
   const t = `${shot.camera} ${shot.description}`;
   // 没写高低机位就按拍摄者姿势的手机高度（站着 1.5 米、蹲着 0.75 米……），和机位检查一致
   const op = parseOp(shot.operator);
-  const [dist, lens] = has(t, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(t, /近景/) ? [1.5, 50] : has(t, /全景|远景|wide|establish/) ? [2.7, 35] : [2.4, 44];
+  const size = explicitSize ? shot.camera : t;
+  const [dist, lens] = has(size, /特写|close-up|closeup|macro/) ? [0.9, 50] : has(size, /近景/) ? [1.5, 50] : has(size, /全景|远景|wide|establish/) ? [2.7, 35] : [2.4, 44];
   // 高低机位也只认机位栏（画面里「Emily 蹲在旁边」是人的动作，不是机位）
   const c = shot.camera;
   const camH = has(c, /低机位|低角度|地面|low angle|floor|蹲拍|蹲着拍/) ? 0.5 : has(c, /俯|top|high angle|overhead/) ? 2 : poseOf(op.pose).camH;

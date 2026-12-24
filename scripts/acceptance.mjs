@@ -55,7 +55,7 @@ async function check(name, fn) {
 
 try {
   await check("规则回归：产品构图与字标、道具与拍摄者、中文台词、过量空地、任务状态、旧页面和费用上限、成片与三维对照", () => {
-    const suites = ["novice-stage", "product-framing", "vision-qa", "short-speech", "run-poll", "stale-action", "trial-budget-poll", "shorts-hooks", "spend", "stage-consistency"];
+    const suites = ["novice-stage", "novice-framing", "product-framing", "vision-qa", "short-speech", "run-poll", "stale-action", "trial-budget-poll", "shorts-hooks", "spend", "stage-consistency"];
     const r = spawnSync(process.execPath, ["--import", "tsx", "--test", ...suites.map((name) => `src/lib/${name}.test.ts`)], {
       cwd: repo, env: { ...env, NODE_OPTIONS: "" }, encoding: "utf8", timeout: 30000,
     });
@@ -114,7 +114,7 @@ try {
   const has = (s) => until(() => ev(`document.body?.innerText.includes(${q(s)})`), s);
   const click = (s) => until(() => ev(`(()=>{const el=[...document.querySelectorAll("button,a")].find(x=>x.innerText?.trim()===${q(s)}&&!x.disabled&&x.getClientRects().length&&Object.keys(x).some(k=>k.startsWith("__reactProps"))); if (!el) return false; el.scrollIntoView({block:"nearest"});el.click(); return true})()`), s);
   const pick = (name, value) => until(() => ev(`(()=>{const input=[...document.querySelectorAll("input[name=" + ${q(name)} + "]")].find(x=>x.value===${q(value)}); if(!input || !Object.keys(input).some(k=>k.startsWith("__reactProps"))) return false; if(!input.checked) input.click(); return input.checked})()`), name);
-  const select = (value) => until(() => ev(`(()=>{const el=[...document.querySelectorAll("select")].find(x=>[...x.options].some(o=>o.value===${q(value)})&&Object.keys(x).some(k=>k.startsWith("__reactProps")));if(!el)return false;el.value=${q(value)};el.dispatchEvent(new Event("change",{bubbles:true}));return true})()`), value);
+  const select = (value, selector = "select", index = 0) => until(() => ev(`(()=>{const el=[...document.querySelectorAll(${q(selector)})].filter(x=>[...x.options].some(o=>o.value===${q(value)})&&Object.keys(x).some(k=>k.startsWith("__reactProps")))[${index}];if(!el)return false;el.value=${q(value)};el.dispatchEvent(new Event("change",{bubbles:true}));return true})()`), value);
   const next = () => click("下一步 →");
   const picture = async (name) => {
     const data = Buffer.from((await cdp("Page.captureScreenshot", { format: "png" })).data, "base64");
@@ -169,10 +169,14 @@ try {
     await picture("04-日常场地.png");
     await next();
   });
-  await check("一键生成整条故事，三镜可编辑；分镜和步骤不出现旧术语", async () => {
+  await check("一键生成整条故事；镜头和运镜可下拉编辑；分镜和步骤不出现旧术语", async () => {
     await click("一键生成故事");
     await until(() => ev(`[...document.querySelectorAll("textarea[required]")].length===3 && [...document.querySelectorAll("textarea[required]")].every(x=>x.value.length>5&&!x.disabled)`), "三镜生成且可编辑");
     assert.doesNotMatch(await ev("document.querySelector('main').innerText"), /\b(?:POV|CTA)\b|灰模|起幅/);
+    assert.deepEqual(await ev(`[...document.querySelectorAll("fieldset")].filter(x=>x.querySelector("textarea[required]")).map(x=>[...x.querySelectorAll("select")].map(s=>s.value))`),
+      [["中景", "push", "自动"], ["中景", "static", "斜正面"], ["中景", "orbitR", "自动"]]);
+    await select("全景", "fieldset select", 2);
+    await select("orbitL", "fieldset select", 2);
     await picture("05-一键故事.png");
     await next();
     await click("创建短片，查看自动摆位 →");
@@ -186,6 +190,29 @@ try {
     assert.ok(video);
     fixture("verify", video, fixtureData.family);
     await picture("06-自动摆位.png");
+  });
+  await check("选择产品动作和运镜立即预览；结束后只播放一次", async () => {
+    const canvasChange = async (value, selector, desc) => {
+      await until(() => ev(`document.querySelector("canvas[data-camera]")?.width>100 && document.querySelector(${q(selector)})?.options.length>0`), "预览和下拉选项");
+      const render = async () => {
+        const bounds = await ev(`[...document.querySelectorAll("canvas[data-world],canvas[data-camera]")].map(c=>{const r=c.getBoundingClientRect();return {left:Math.ceil(r.left)+3,top:Math.ceil(r.top)+3,width:Math.floor(r.width)-8,height:Math.floor(r.height)-8}})`);
+        const { data } = await cdp("Page.captureScreenshot", { format: "png" });
+        return Promise.all(bounds.map((rect) => sharp(Buffer.from(data, "base64")).extract(rect).raw().toBuffer()));
+      };
+      const before = await render();
+      await select(value, selector);
+      await has("暂停");
+      await until(async () => {
+        const next = await render();
+        return next.length === 2 && next.every((pixels, index) => !pixels.equals(before[index]));
+      }, "3D 和相机画面自动更新");
+      await has(desc);
+      await has("播放预览");
+    };
+    await canvasChange("slide", "[data-novice-action]", "沿场地横向移动 15 厘米");
+    await canvasChange("rise", "[data-novice-move]", "相机垂直升高");
+    await picture("09-动作和运镜说明.png");
+    await click("一键摆好");
   });
   await check("场内相机手柄可拖动，保存及刷新后保留构图", async () => {
     const bounds = await ev(`(()=>{const canvas=document.querySelector("canvas[data-world]");canvas.scrollIntoView({block:"center"});const r=canvas.getBoundingClientRect();return {x:Math.ceil(r.x),y:Math.ceil(r.y),width:Math.floor(r.width)-2,height:Math.floor(r.height)-2}})()`);

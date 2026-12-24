@@ -41,7 +41,7 @@ export function frameNoviceLayout(layout: SetLayout, length: number, height: num
   return rebaseCameraPath(scaled, layout, false);
 }
 
-export function autoFrameNovice(layout: SetLayout, length: number, height: number, width: number, items: SceneItem[] = [], keepGround = true): SetLayout {
+export function autoFrameNovice(layout: SetLayout, length: number, height: number, width: number, items: SceneItem[] = [], keepGround = true, distance?: number, elevation?: number): SetLayout {
   const [x, y] = layout.bike ?? [0, 0];
   const people = figuresOf(layout).flatMap((f): P3[] => {
     const h = f.h ?? (f.kind === "adult" ? 1.75 : 0.95);
@@ -73,18 +73,20 @@ export function autoFrameNovice(layout: SetLayout, length: number, height: numbe
       const fit = productPresentation(candidate, length, height, width);
       if (!fit.safe || !fit.large) return;
     }
-    const score = Math.hypot(candidate.camPos[0] - aim[0], candidate.camPos[1] - aim[1]) + Math.abs(candidate.lookAt[2] - aim[2]);
+    const dist = Math.hypot(candidate.camPos[0] - aim[0], candidate.camPos[1] - aim[1]);
+    const score = (distance === undefined ? dist : Math.abs(dist - distance * scale)) + Math.abs(candidate.lookAt[2] - aim[2]);
     if (!centered || score < centered.score) centered = { layout: candidate, score };
     if (candidate.bike && keepGround && (productGroundPct(candidate, length) ?? Infinity) > MAX_GROUND_PCT) return;
     if (!best || score < best.score) best = { layout: candidate, score };
   };
   for (const angle of [0, 25, -25, 55, -55]) {
     const a = heading + angle * Math.PI / 180;
-    for (const k of [1.05, 1.25, 1.5, 1.75, 2, 2.35, 2.7, 3.1, 3.6]) {
+    const distances = [1.05, 1.25, 1.5, 1.75, 2, 2.35, 2.7, 3.1, 3.6];
+    for (const k of distance === undefined ? distances : [distance, ...distances]) {
       const d = scale * k;
       for (const z of keepGround ? poses : [aim[2]]) {
         consider({ ...layout, lookAt: [aim[0], aim[1], z],
-          camPos: [aim[0] + d * Math.cos(a), aim[1] + d * Math.sin(a), Math.max(0.25, aim[2] + Math.min(0.45, d * 0.23))] });
+          camPos: [aim[0] + d * Math.cos(a), aim[1] + d * Math.sin(a), elevation ?? Math.max(0.25, aim[2] + Math.min(0.45, d * 0.23))] });
       }
     }
     if (best) break;
@@ -101,8 +103,23 @@ export function autoFrameNovice(layout: SetLayout, length: number, height: numbe
   return rebaseCameraPath(fitted, layout, false);
 }
 
-export const NOVICE_ACTIONS = { still: "保持不动", slide: "向侧边移动一点", turn: "轻轻转向" } as const;
+export const NOVICE_ACTIONS = {
+  still: { label: "保持原位", description: "从头到尾不换位置、不转向" },
+  slide: { label: "横向移动", description: "沿场地横向移动 15 厘米，不改变朝向" },
+  turn: { label: "原地转向", description: "原地转约 15°，不换位置" },
+} as const;
 type NoviceAction = keyof typeof NOVICE_ACTIONS;
+
+export const NOVICE_MOVE_DESCRIPTIONS = {
+  static: "相机从头到尾不动",
+  handheld: "相机在原位轻微晃动，不主动靠近或远离",
+  push: "相机向前靠近，最多缩短约三成距离",
+  pull: "相机向后拉远，最多增加约一半距离",
+  orbitL: "相机朝左绕拍，最多转约 35°",
+  orbitR: "相机朝右绕拍，最多转约 35°",
+  rise: "相机垂直升高，最多约 75 厘米",
+  lower: "相机垂直降低，最多约 75 厘米",
+} satisfies Record<NonNullable<SetLayout["move"]>["kind"], string>;
 
 export function noviceActionKeys(action: NoviceAction): MotionKey[] {
   const start = { time: 0, x: 0, y: 0, z: 0, yaw: 0 };
@@ -119,14 +136,25 @@ export function noviceActionOf(keys: MotionKey[]): NoviceAction | "custom" {
 }
 
 export function noviceCameraPreset(layout: SetLayout, move: NonNullable<SetLayout["move"]>, length: number, height: number, width: number) {
-  for (const scale of [1, 0.75, 0.5, 0.25, 0]) {
-    const path = cameraPreset(layout, scale === 0 && move.kind === "lower" && layout.camPos[2] < 0.1
-      ? { kind: "static", amount: 0 }
-      : { ...move, amount: move.amount * scale });
-    if (Array.from({ length: 17 }, (_, i) => sampleCamera(layout, path, i / 16, 4, "", false, false)).every((pose) => {
+  const safe = (path: ReturnType<typeof cameraPreset>) =>
+    Array.from({ length: 17 }, (_, i) => sampleCamera(layout, path, i / 16, 4, "", false, false)).every((pose) => {
       const fit = productPresentation({ ...layout, ...pose }, length, height, width);
       return fit.safe && fit.large;
-    })) return path;
+    });
+  for (const scale of [1, 0.75, 0.5, 0.25, 0.125, 0.0625]) {
+    const path = cameraPreset(layout, { ...move, amount: move.amount * scale });
+    if (safe(path)) return path;
   }
+  if (move.kind === "push" || move.kind === "pull") {
+    const depth = (pose: Pick<SetLayout, "camPos" | "lookAt">) => Math.hypot(...pose.camPos.map((x, i) => x - pose.lookAt[i]));
+    const start = depth(layout);
+    for (const scale of [1, 0.5, 0.25, 0.125]) {
+      const path = cameraPreset(layout, { ...move, amount: move.amount * scale });
+      const adjusted = { ...path, keys: path.keys.map((key) => ({ ...key, lens: Math.max(8, Math.min(400, key.lens * depth(key) / Math.max(0.01, start))) })) };
+      if (safe(adjusted)) return adjusted;
+    }
+  }
+  const stationary = cameraPreset(layout, { kind: "static", amount: 0 });
+  if (safe(stationary)) return stationary;
   return cameraPreset(layout, move);
 }
