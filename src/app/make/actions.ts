@@ -6,13 +6,13 @@ import { revalidatePath } from "next/cache";
 import { findLocalProject, getProduct, listAssets } from "@/lib/repo";
 import { getColor, listProductModels } from "@/lib/model-repo";
 import { trialProject } from "@/lib/trial";
-import { archiveShortVideo, createShortVideo, getShortVideo, listShortVideos, saveShortVideo } from "@/lib/shorts-repo";
+import { archiveShortVideo, createShortVideo, getShortVideo, isUserShortVideo, listShortVideos, saveShortVideo } from "@/lib/shorts-repo";
 import { MODE_COOKIE } from "@/lib/novice-flow";
 import { getFamily } from "@/lib/families-repo";
 import { ensureScenes, getScene, themedScene } from "@/lib/shorts-scenes-repo";
 import { findTheme } from "@/lib/shorts-scenes";
 import { findTemplate, VIDEO_USD_PER_SEC, type ShortVideo, type VideoResolution } from "@/lib/shorts";
-import { createFromTemplateAction, saveShortVideoAction } from "@/app/short-actions";
+import { createFromTemplateAction, deleteShortVideoAction, saveShortVideoAction } from "@/app/short-actions";
 import { draftNoviceShots, noviceStory, type NoviceShot } from "@/lib/novice-draft";
 import { memberKind } from "@/lib/families";
 import { rideKindOf } from "@/lib/figures";
@@ -56,6 +56,19 @@ export async function setNoviceShortArchived(projectId: string, id: string, arch
   if (typeof archived !== "boolean" || (only && only !== projectId) || !archiveShortVideo(projectId, id, archived))
     return { error: "找不到这个短片，请刷新后重试。" };
   revalidatePath("/make");
+}
+
+export async function deleteNoviceShort(projectId: string, id: string) {
+  const only = trialProject();
+  if ((only && only !== projectId) || !isUserShortVideo(projectId, id))
+    return { error: "找不到可以删除的短片。" };
+  const result = await deleteShortVideoAction(id);
+  if (result.result) {
+    revalidatePath("/make");
+    revalidatePath("/dashboard");
+    revalidatePath("/trash");
+  }
+  return result;
 }
 
 export async function createNoviceDraft(projectId: string, form: {

@@ -9,7 +9,7 @@ import { listFamilies, portraitPath, updateMember } from "../src/lib/families-re
 import { DAILY, filmerId } from "../src/lib/families";
 import { createScene, addVersion, saveScene } from "../src/lib/shorts-scenes-repo";
 import { newItem, occasionRule, presetScenes } from "../src/lib/shorts-scenes";
-import { createShortVideo, finalPath, getShortVideo, insertJob, listNoviceShortVideos, listShortVideos, saveJobOutput, saveShortVideo, updateJob } from "../src/lib/shorts-repo";
+import { addLedgerEntry, createShortVideo, finalPath, getShortVideo, getShortVideoAny, insertJob, listNoviceShortVideos, listShortVideos, saveJobOutput, saveShortVideo, updateJob } from "../src/lib/shorts-repo";
 import { draftNoviceShots } from "../src/lib/novice-draft";
 import { productPresentation } from "../src/lib/shorts-set";
 import { figuresOf } from "../src/lib/figures";
@@ -50,6 +50,16 @@ if (mode === "verify") {
   const rows = getDb().prepare("SELECT title, record_kind FROM short_videos WHERE record_kind <> 'user' ORDER BY record_kind").all();
   assert.deepEqual(rows, [{ title: "场地补图 · 客厅 · none", record_kind: "scene_asset" }, { title: "验收场地素材", record_kind: "test" }]);
   assert.deepEqual(listNoviceShortVideos(videoId).map(({ video, archived }) => [video.title, archived]), [["周末骑车", false], ["客厅试骑", false]]);
+} else if (mode === "seed-delete") {
+  const v = getShortVideo(videoId)!;
+  addLedgerEntry({ projectId: v.projectId, videoId, shotCode: v.title, kind: "video", model: "fixture", usd: 0.1, note: "验收模拟账本" });
+} else if (mode === "verify-delete") {
+  const v = getShortVideoAny(videoId)!;
+  assert.equal(getShortVideo(videoId), null);
+  assert.ok(!listShortVideos(v.projectId).some((item) => item.id === v.id));
+  assert.ok(!listNoviceShortVideos(v.projectId).some((item) => item.video.id === v.id));
+  assert.equal(fs.readFileSync(finalPath(v), "utf8"), "fixture");
+  assert.deepEqual(getDb().prepare("SELECT usd FROM ledger WHERE short_video_id = ?").all(videoId), [{ usd: 0.1 }]);
 } else {
   const fixture = (color: string, bg: string) => sharp({ create: { width: 1600, height: 1100, channels: 3, background: bg } })
     .composite([{ input: Buffer.from(`<svg width="1600" height="1100"><circle cx="810" cy="500" r="330" fill="${color}"/><rect x="570" y="470" width="480" height="90" rx="45" fill="#fff"/></svg>`) }]).png().toBuffer();
@@ -106,5 +116,5 @@ if (mode === "verify") {
   createShortVideo(project, "空白草稿", "pov-gift");
   db.exec("ALTER TABLE short_videos DROP COLUMN record_kind; ALTER TABLE short_videos DROP COLUMN archived_at");
   getDb().prepare("INSERT INTO settings (key, value) VALUES ('higgsfield', ?)").run(JSON.stringify({ keyId: "fixture", secret: "fixture" }));
-  console.log(JSON.stringify({ project, color: color.id, family: family.id, scene: scene.id, baseId, holidayId }));
+  console.log(JSON.stringify({ project, color: color.id, family: family.id, scene: scene.id, baseId, holidayId, finished: finished.id }));
 }

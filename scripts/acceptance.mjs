@@ -135,9 +135,10 @@ try {
     return src;
   };
   await cdp("Page.enable");
-  await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  const viewport = (width, height) => cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  await viewport(1440, 900);
   await cdp("Page.navigate", { url: base + "/make?product=" + fixtureData.project });
-  await check("已有短片排除场地补图、测试和空草稿；可筛选、归档和还原", async () => {
+  await check("已有短片桌面并排、窄屏上下排列；过滤素材和空草稿，可筛选、归档和还原", async () => {
     await has("已有短片");
     fixture("library", fixtureData.project);
     const cards = () => ev(`[...document.querySelectorAll(".nv-short-card h3")].map(el=>el.innerText).join("|")`);
@@ -148,9 +149,15 @@ try {
     };
     await show("周末骑车|客厅试骑");
     await photo(".nv-tile .nv-photo-img");
-    await ev(`document.querySelector(".nv-library").scrollIntoView({block:"center"})`);
+    await ev("window.scrollTo(0, 0)");
+    const layout = (desktop) => ev(`(()=>{const a=document.querySelector(".nv-picker").getBoundingClientRect(), b=document.querySelector(".nv-library").getBoundingClientRect();
+      return ${desktop ? "b.left > a.right && Math.abs(a.top - b.top) < 2 && b.bottom <= innerHeight" : "b.top > a.bottom && Math.abs(a.left - b.left) < 2"} && document.documentElement.scrollWidth <= innerWidth})()`);
+    await until(() => layout(true), "桌面同一屏左右两栏");
     await until(() => ev(`[...document.querySelectorAll(".nv-short-card img")].every(i=>i.complete&&i.naturalWidth)`), "短片缩略图");
     await picture("10-已有短片.png");
+    await viewport(390, 844);
+    await until(() => layout(false), "窄屏上下两栏且无横向溢出");
+    await viewport(1440, 1000);
     await filter("已完成");
     await show("客厅试骑");
     await filter("进行中");
@@ -298,6 +305,22 @@ try {
       assert.equal(data.added, expected === 200 ? 1 : 0);
       if (expected === 400) assert.match(data.errors[0], /20 MB/);
     }
+  });
+  await check("用户可以确认删除自己的短片；保留账本和成片文件", async () => {
+    fixture("seed-delete", fixtureData.finished);
+    await cdp("Page.navigate", { url: base + "/make?product=" + fixtureData.project + "&shorts=done" });
+    await click("删除");
+    await has("删除「客厅试骑」？");
+    await has("不能在这里撤销");
+    await click("取消");
+    await has("客厅试骑");
+    await click("删除");
+    await click("确认删除");
+    await has("短片已删除。");
+    await until(() => ev("!document.querySelector('.nv-short-card')"), "已删除短片从列表消失");
+    await cdp("Page.reload");
+    await has("这里还没有短片。");
+    fixture("verify-delete", fixtureData.finished);
   });
 } catch (error) {
   console.error(error);

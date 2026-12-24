@@ -88,10 +88,10 @@ export default async function MakePage({ searchParams }: { searchParams: Promise
         id: c.id, label: c.name, photos: [{ id: c.id, label: c.name, src: productPhoto(setupAssets, c.id || null) }],
       }))}
       readiness={productGapsOf(offerSetup.id)} /> : null}
-    {step === 1 && !offerSetup ? <>
+    {step === 1 && !offerSetup ? <div className="nv-home">
       <ProductPicker limited={Boolean(only)} product={project?.id} products={products} />
       <ExistingShorts selectedProduct={project?.id} cards={cards} filter={query.shorts} />
-    </> : null}
+    </div> : null}
     <footer className="nv-foot">摆位、预览三维动画和下载已有成片不收费。生成前会先显示费用。</footer>
   </div></main>;
 }

@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { setNoviceShortArchived } from "@/app/make/actions";
+import { deleteNoviceShort, setNoviceShortArchived } from "@/app/make/actions";
 import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
+import { askConfirm } from "@/components/ConfirmHost";
 import { PhotoTile } from "./PhotoTile";
 
 export type ShortCard = {
@@ -33,14 +34,15 @@ export function ExistingShorts({ cards, selectedProduct, filter }: { cards: Shor
     if (id !== "all") url.set("shorts", id);
     return url.size ? `/make?${url}` : "/make";
   };
-  async function change(v: ShortCard) {
+  async function change(v: ShortCard, remove = false) {
+    if (remove && !await askConfirm(`删除「${v.title}」？删除后会从列表移除，不能在这里撤销。只想暂时隐藏的话，请用归档。`, "确认删除")) return;
     setPending(v.id);
     setNotice("");
     try {
-      const result = await setNoviceShortArchived(v.project, v.id, !v.archived);
+      const result = await (remove ? deleteNoviceShort(v.project, v.id) : setNoviceShortArchived(v.project, v.id, !v.archived));
       if (result?.error) throw new Error(result.error);
       router.refresh();
-      setNotice(v.archived ? "短片已还原。" : "短片已归档，可在「已归档」中还原。");
+      setNotice(remove ? "短片已删除。" : v.archived ? "短片已还原。" : "短片已归档，可在「已归档」中还原。");
     } catch (e) { setNotice(noviceError(e, "没能更新短片，请再试一次。")); }
     finally { setPending(""); }
   }
@@ -66,6 +68,7 @@ export function ExistingShorts({ cards, selectedProduct, filter }: { cards: Shor
           <button type="button" disabled={Boolean(pending)} aria-label={`${v.archived ? "还原" : "归档"}：${v.title}`} onClick={() => void change(v)}>
             {pending === v.id ? "处理中…" : v.archived ? "还原" : "归档"}
           </button>
+          <button type="button" className="nv-short-delete" disabled={Boolean(pending)} aria-label={`删除：${v.title}`} onClick={() => void change(v, true)}>删除</button>
         </div>
       </div>
     </li>)}</ul> : <p className="nv-card nv-sub">{current === "archived" ? "暂无已归档短片。" : "这里还没有短片。"}</p>}
