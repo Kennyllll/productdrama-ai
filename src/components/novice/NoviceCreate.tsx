@@ -41,7 +41,7 @@ export function NoviceCreate({ product, styles, families, scenes, colors, readin
   const copy = form.style.startsWith("tpl:");
   const shotUpdate = (i: number, patch: Partial<NoviceShot>) => update({ shots: form.shots.map((shot, j) => j === i ? { ...shot, ...patch } : shot) });
   const options = (choices: Choice[]) => choices.map((choice) => <option value={choice.id} key={choice.id}>{choice.label}</option>);
-  const label = (choices: Choice[], id: string, fallback: string) => choices.find((c) => c.id === id)?.label ?? fallback;
+  const label = (choices: PhotoChoice[], id: string, fallback: string) => choices.find((c) => c.id === id || c.aliases?.includes(id))?.label ?? fallback;
   const saveFacts = async () => {
     setBusy(true);
     setError("");
@@ -94,8 +94,11 @@ export function NoviceCreate({ product, styles, families, scenes, colors, readin
         <p className="nv-sub">可以不选家庭；想让谁出镜，也可以在「每一镜拍什么？」里写进镜头说明。拍摄者不出镜。</p>
       </> : null}
       {step === 2 ? <>
-        {copy ? <p>拍摄场地：沿用模板场地</p> : <PhotoChoices name="scene" title="拍摄场地"
-          choices={[{ id: "", label: "不指定场地" }, ...scenes]} value={form.scene} onChange={(scene) => update({ scene })} />}
+        {copy ? <p>拍摄场地：沿用模板场地</p> : <>
+          <PhotoChoices name="scene" title="拍摄场地"
+            choices={[{ id: "", label: "不指定场地" }, ...scenes]} value={form.scene} onChange={(scene) => update({ scene })} />
+          <p className="nv-sub">同类场地合为一张卡。模板和其它场地版本可在专家模式查看。</p>
+        </>}
         <label>节日或场合 <select value={form.theme} onChange={(e) => update({ theme: e.target.value })}>{options(THEMES)}</select></label>
         {form.theme === "custom" ? <label>写明自定义场合 <input required maxLength={300} value={form.themeText} onChange={(e) => update({ themeText: e.target.value })} /></label> : null}
       </> : null}
