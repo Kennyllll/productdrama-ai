@@ -357,7 +357,7 @@ export const PRODUCT_WIDTH_PCT = 35;
 export const PRODUCT_FRAMING_RULE = `Show the whole product with at least ${PRODUCT_EDGE_PCT}% clearance from each frame edge, including every wheel or foot. The product occupies at least ${PRODUCT_HEIGHT_PCT}% of frame height or ${PRODUCT_WIDTH_PCT}% of width. Frame the people and product together; avoid excess ground (at most ${MAX_GROUND_PCT}% below the product) without sacrificing edge clearance.`;
 export const PRODUCT_LOGO_RULE = "When its real branded surface faces the camera, keep the existing product logo in focus, unobstructed and legible, at its true size and location. Never invent branding, enlarge the mark or turn the product against the chosen angle.";
 export const PRODUCT_MOTION_RULE = "Show the scripted interaction actually taking place at natural speed, with visible changes in hands, body, gaze or product position as appropriate. If the pose is intentionally held, keep the person alive with natural small movements. Camera drift alone is not subject motion. Do not invent an incompatible action or make the product move by itself.";
-export const isPresentationIssue = (text: string) => /构图展示：|产品展示：|产品标志：|人物动作：/.test(text);
+export const isPresentationIssue = (text: string) => /构图展示：|产品展示：|产品标志：|人物动作：|与三维摆位不一致：/.test(text);
 
 function productEnvelope(l: SetLayout, len: number, height: number, width: number): V3[] {
   if (!l.bike) return [];

@@ -8,6 +8,7 @@ import { isFilmerHandIssue } from "@/lib/shorts-operator";
 import { allowedPropPrompt, SHORT_PROP_CHECK } from "@/lib/short-props";
 import { findTheme, occasionRule } from "@/lib/shorts-scenes";
 import { PRODUCT_FRAMING_RULE, PRODUCT_LOGO_RULE } from "@/lib/shorts-set";
+import { stageConsistencyIssues, stageMeasurementPrompt, type StageSample } from "@/lib/stage-consistency";
 
 /** 按顺序尝试：Google 下线旧模型时返回 404，繁忙时 503，换下一个 */
 export const VISION_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash"];
@@ -396,7 +397,7 @@ const SCRIPTED_LOOK = /微笑|露出笑容|咧嘴笑|笑看|大笑|笑着|(?:看
 const scriptedLook = (text: string) =>
   SCRIPTED_LOOK.test(text.replace(/(?:不要|别|不许|不可|不得|不能|没有|不再|不)[^，。；,.;\n]*|\b(?:no|not|never|without|avoid)\b[^,.;!?\n]*/gi, ""));
 
-type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; occasionText?: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; closeUp?: boolean; skipPresentation?: boolean; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
+type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; occasionText?: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; closeUp?: boolean; skipPresentation?: boolean; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer; stageSamples?: StageSample[] };
 
 const checkOccasion = (holiday?: string, custom?: string) => `${occasionRule(holiday, custom)} Fail for visible decorations or celebration props that this occasion rule forbids, even when present in the script, approved set dressing or reference. Prefix the issue "未安排的道具：".`;
 
@@ -470,12 +471,13 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
 export async function reviewShortFrame(o: ShortFrameReview): Promise<VisionReview> {
   const name = o.productName || "product";
   const refs = o.car ? [] : (o.productRefs ?? []).slice(0, 5);
-  const parts = [{ text: shortFrameCheckPrompt(o) }, await jpegPart(o.image, 1536)];
+  const stage = o.stageSamples ?? [];
+  const parts = [{ text: [shortFrameCheckPrompt(o), stageMeasurementPrompt(stage)].filter(Boolean).join("\n") }, await jpegPart(o.image, 1536)];
   if (o.cadRender && !o.car) parts.push({ text: `Exact factory CAD render of the ${name} from this shot's camera angle:` }, await jpegPart(o.cadRender, 1024));
   else if (o.grayRender && !o.car) parts.push({ text: `Rough gray 3D model of the ${name} from this shot's camera angle (only for how the handlebar sits):` }, await jpegPart(o.grayRender, 1024));
   for (const [i, r] of refs.entries()) parts.push({ text: `Reference photo ${i + 1} of the real ${name}${o.refNotes?.[i] ? ` (${o.refNotes[i]})` : ""}:` }, await jpegPart(r, 1024));
   if (o.realismRef && !o.car) parts.push({ text: "Real phone photo by a parent, for realism only (item 10):" }, await jpegPart(o.realismRef, 768));
-  type Raw = { pass?: unknown; issues?: unknown; product?: unknown; parts?: unknown; filmerHandVisible?: unknown };
+  type Raw = { pass?: unknown; issues?: unknown; product?: unknown; parts?: unknown; filmerHandVisible?: unknown; measurements?: unknown };
   const perPart = !!o.productRefs?.length && !o.cadRender && !o.car;
   const [data, ...more] = (await Promise.all(Array.from({ length: perPart ? PRODUCT_VOTES : 1 }, () => generate(parts, 120_000)))) as Raw[];
   const strs = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()).slice(0, 8) : []);
@@ -483,12 +485,14 @@ export async function reviewShortFrame(o: ShortFrameReview): Promise<VisionRevie
   const product = perPart ? frameProductIssues([data, ...more].map((d) => d.parts)) : strs(data.product);
   const reviews = [data, ...more];
   const handIssues = reviews.flatMap((d) => strs(d.issues).filter(isFilmerHandIssue));
-  const issues = [...new Set([...withFilmerHandIssue([...strs(data.issues), ...handIssues], reviews.some((d) => d.filmerHandVisible === true)), ...product])];
+  const stageVotes = reviews.flatMap((d) => stageConsistencyIssues(stage, d.measurements));
+  const stageIssues = [...new Set(stageVotes)].filter((issue) => stageVotes.filter((x) => x === issue).length > reviews.length / 2);
+  const issues = [...new Set([...withFilmerHandIssue([...strs(data.issues), ...handIssues], reviews.some((d) => d.filmerHandVisible === true)), ...product, ...stageIssues])];
   // 逐零件投票时，第一遍的 pass 可能只是因为被投掉的零件问题，以投票后的问题清单为准
   return { pass: (perPart || data.pass === true) && issues.length === 0, issues, product };
 }
 
-type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; closeUp?: boolean; skipPresentation?: boolean; hasPeople?: boolean; directAddress?: boolean; physics?: string; shotText?: string; setDressing?: string; cameraMove?: string; holiday?: string; occasionText?: string };
+type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; closeUp?: boolean; skipPresentation?: boolean; hasPeople?: boolean; directAddress?: boolean; physics?: string; shotText?: string; setDressing?: string; cameraMove?: string; holiday?: string; occasionText?: string; stageSamples?: StageSample[] };
 
 export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "productRef">): string {
   const name = o.productName || "product";
@@ -529,11 +533,13 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
 
 /** 短视频成片：按时间截的帧 + 真实产品照，查产品有没有变形、零件消失，人有没有变脸 */
 export async function reviewShortVideo(o: ShortVideoReview): Promise<VisionReview & { slow?: number }> {
-  const parts: Part[] = [{ text: shortVideoCheckPrompt(o) }];
+  const stage = o.stageSamples ?? [];
+  const parts: Part[] = [{ text: [shortVideoCheckPrompt(o), stageMeasurementPrompt(stage)].filter(Boolean).join("\n") }];
   if (o.productRef && !o.productAbsent) parts.push({ text: "Reference photo of the real product:" }, await jpegPart(o.productRef, 1024));
   for (const fr of o.frames) parts.push({ text: `Frame at ${fr.t.toFixed(1)} s:` }, await jpegPart(fr.img, 768));
-  const data = (await generate(parts, 180_000)) as { pass?: unknown; issues?: unknown; slow?: unknown; filmerHandVisible?: unknown; filmerHandTime?: unknown };
+  const data = (await generate(parts, 180_000)) as { pass?: unknown; issues?: unknown; slow?: unknown; filmerHandVisible?: unknown; filmerHandTime?: unknown; measurements?: unknown };
   const issues = withFilmerHandIssue(Array.isArray(data.issues) ? data.issues.filter((x): x is string => typeof x === "string" && !!x.trim()) : [], data.filmerHandVisible, data.filmerHandTime);
+  issues.push(...stageConsistencyIssues(stage, data.measurements));
   const slow = typeof data.slow === "number" && Number.isFinite(data.slow) ? Math.round(Math.min(1.5, Math.max(1, data.slow)) * 10) / 10 : undefined;
   return { pass: data.pass === true && !issues.length, issues, ...(slow ? { slow } : {}) };
 }

@@ -10,6 +10,7 @@
     "setup:video": "node scripts/video/setup.mjs",
     "setup:cad": "node scripts/cad/setup.mjs",
     "lint": "eslint",
+    "acceptance": "node scripts/acceptance.mjs",
     "test": "tsx --test 'src/**/*.test.ts'"
   },
   "dependencies": {

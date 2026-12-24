@@ -9,6 +9,7 @@ import { promptConflicts } from "@/lib/shorts-conflicts";
 import { getProductModel } from "@/lib/model-repo";
 import { getRig } from "@/lib/product-rig-repo";
 import { figuresOf, KB002_RIG } from "@/lib/figures";
+import { noviceStageConfig } from "@/lib/novice-stage-repo";
 import { castOf } from "@/lib/families-repo";
 import { filmerId, roleOf, type MemberRole } from "@/lib/families";
 import { stripFilmer, stripNeg } from "@/lib/shorts-sync";
@@ -68,6 +69,8 @@ export function placeOf(v: ShortVideo, s: ShortShot): Place | null {
 }
 
 export function rigOf(v: ShortVideo) {
+  const config = noviceStageConfig(v);
+  if (config.rideKind === "balance") return config.rig;
   const m = getProductModel(v.projectId);
   return (m && getRig(m.id)) || KB002_RIG;
 }

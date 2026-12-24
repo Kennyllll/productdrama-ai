@@ -82,6 +82,8 @@ import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision 
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { cameraPathMotion, cameraPose, cameraPreset, cameraStart, rebaseCameraPath, scaleCameraPose } from "@/lib/camera-path";
 import { currentCameraExport } from "@/lib/camera-greybox";
+import { noviceStageConfig } from "@/lib/novice-stage-repo";
+import { stageSamples } from "@/lib/stage-consistency";
 import { REFERENCE_VIDEO_MODEL, REFERENCE_VIDEO_RESOLUTION, referenceVideoInput, referenceVideoPrice } from "@/lib/reference-video";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import { gripCount, gripsBoth, unsupportedBalanceBike, wantsGrip } from "@/lib/stage-rules";
@@ -1652,6 +1654,9 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         cadRender: await cadRenderFor(v0, s0),
         grayRender: await grayRenderFor(v0, s0),
         realismRef: realismRefBytes(),
+        stageSamples: s0.layout && !s0.hook?.selfie && s0.hook?.scene !== "car"
+          ? stageSamples(s0.layout, noviceStageConfig(v0), [0], s0.genSeconds, fullProductShot(s0))
+          : undefined,
       });
       bar = await barCheck(v0, s0, bytes).catch(() => null);
       if (bar && !bar.issue && Number.isFinite(bar.seen)) {
@@ -1819,7 +1824,10 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       const hasMove = layout?.cameraPath ? cameraPathMotion(layout.cameraPath).length > 0 : move && move.amount > 0 && move.kind !== "static" && move.kind !== "handheld";
       const cameraMove = !s0.hook?.selfie && hasMove ? moveText(layout) : undefined;
       const th = shotOccasion(v0, s0);
-      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, closeUp: !fullProductShot(s0), skipPresentation: !showsProduct(s0), hasPeople: shotHasPeople(s0), setDressing: shotSetDressing(v0, s0), holiday: th.theme, occasionText: th.themeText, directAddress: s0.hook?.selfie, cameraMove, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
+      const samples = layout && !car && !s0.hook?.selfie
+        ? stageSamples(layout, noviceStageConfig(v0), frames.map((f) => f.t), job?.seconds || s0.genSeconds, fullProductShot(s0))
+        : undefined;
+      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, closeUp: !fullProductShot(s0), skipPresentation: !showsProduct(s0), hasPeople: shotHasPeople(s0), setDressing: shotSetDressing(v0, s0), holiday: th.theme, occasionText: th.themeText, directAddress: s0.hook?.selfie, cameraMove, stageSamples: samples, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at, ...(r.slow ? { slow: r.slow } : {}) };
@@ -2191,7 +2199,8 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     if (l?.bike && s.hook?.scene !== "car" && !s.endCard) {
       if (fullProductShot(s)) {
         const model = modelFor(v.projectId, v.colorId);
-        const { length: len, height, width } = noviceProductDimensions(
+        const cfg = noviceStageConfig(v);
+        const { length: len, height, width } = cfg.rideKind === "balance" ? cfg : noviceProductDimensions(
           getProduct(v.projectId)?.bible.find((f) => f.key === "size")?.value,
           model ?? (v.studioProductOnly ? null : { lengthCm: null }), rigOf(v)?.gripY);
         const { safe, large } = productPresentation(l, len, height, width);

@@ -1,5 +1,7 @@
 # ProductDrama AI — Instructions for coding agents
 
+Before delivery, run `npm test`, `npm run lint`, `npx tsc --noEmit`, `npm run build`, and `npm run acceptance`. Acceptance uses isolated local fixtures and mocked pricing; it requires Node 22.15+ and Chrome/Chromium (`CHROME_BIN` if needed). It writes screenshots and a Chinese report to `~/inventory/acceptance` by default (`PD_ACCEPTANCE_OUTPUT` overrides this).
+
 Read `PROJECT_BRIEF.md` and the assigned `tasks/*.md` before coding.
 
 1. **Working mode**: local-first. Use Devin Local in the open project folder. Do not use Devin Cloud, upload repository content, deploy, create cloud accounts, or connect external integrations without explicit user approval.
