@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SetLayout } from "@/lib/production-repo";
 import { FIGURE_POSES, KB002_RIG, rideOf, type FigureSpec, type P3 } from "@/lib/figures";
-import { blockingText, PEDAL_RULE, stillMoment } from "@/lib/shorts-blocking";
+import { blockingText, PEDAL_RULE, stagedCastSummary, stillMoment } from "@/lib/shorts-blocking";
 import { promptConflicts } from "@/lib/shorts-conflicts";
 
 const r = rideOf(KB002_RIG);
@@ -13,6 +13,20 @@ const grip = (sx: number): P3 => [sx * r.gripX + 0.12, r.gripY, KB002_RIG.seatBa
 const onGrips = { handL: grip(1), handR: grip(-1), hip: [0, 0.42, 0] as P3 };
 const person = (l: SetLayout) => blockingText(l, KB002_RIG).split("Person 1: ")[1] ?? "";
 const shot = (l: SetLayout, framePrompt = "", motionPrompt = "") => ({ layout: l, description: "", framePrompt, motionPrompt });
+
+test("开头逐人写出姓名、位置、姿势和接触；摘要跟随当前摆位", () => {
+  const child = fig({ memberId: "child", pose: "ride", onProduct: true });
+  const adult = fig({ id: "f2", memberId: "adult", kind: "adult", dx: -0.7, pose: "crouch" });
+  const names = (id: string | undefined) => id === "child" ? "Leo" : id === "adult" ? "Ryan" : undefined;
+  const layout = lay([child, adult]);
+  const [first, second, ...rest] = blockingText(layout, KB002_RIG, true, names).split("\n");
+  assert.match(first, /^Person 1: Leo .*riding it, hands on the grips.*from the camera/);
+  assert.match(second, /^Person 2: Ryan .*crouching.*from the camera.*to the left of the product/);
+  assert.ok(rest.some((line) => line.startsWith("The product")));
+  assert.equal(stagedCastSummary(layout, names, KB002_RIG), "Leo（骑车） · Ryan（蹲在产品左侧）");
+  assert.equal(stagedCastSummary(lay([child]), names), "Leo（骑车）");
+  assert.equal(stagedCastSummary(lay([]), names), "");
+});
 
 test("每种姿态 × 在不在产品上 × 远近：都写明和地面 / 产品的关系", () => {
   for (const { id: pose } of FIGURE_POSES)

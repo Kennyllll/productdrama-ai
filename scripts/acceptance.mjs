@@ -334,12 +334,26 @@ try {
     await shotSaved();
     fixture("saved", video);
   });
-  await check("自定义故事按镜编辑；增减人物可重新摆位并更新最终提示词", async () => {
+  await check("自定义故事按镜编辑；增减人物和改变动作同步到摘要及两份最终提示词开头", async () => {
     await until(() => ev(`document.querySelector('nav[aria-label="制作步骤"] a[href*="step=2"]')?.click() || location.search.includes("step=2")`), "回到第 2 步");
     await chooseShot(2);
     const people = '[aria-label="出镜人物"] input';
     const editor = 'details textarea[maxlength="1200"]';
     const framePrompt = '[aria-label="第一张画面提示词"]';
+    const videoPrompt = '[aria-label="视频提示词"]';
+    const castSummary = "[data-cast-summary]";
+    const castFacts = (present, absent = [], action = "") => until(() => ev(`(()=>{
+      const summary=document.querySelector(${q(castSummary)})?.textContent ?? "";
+      if(!summary.startsWith("已同步人物：")) return false;
+      const present=${q(present)}, absent=${q(absent)}, action=${q(action)};
+      return present.every(name=>summary.includes(name)) && absent.every(name=>!summary.includes(name)) &&
+        [${q(framePrompt)},${q(videoPrompt)}].every(selector=>{
+          const prompt=document.querySelector(selector)?.value ?? "";
+          const head=prompt.split("Occasion rule")[0].split("\\n").filter(line=>/^Person \\d+:/.test(line)).join("\\n");
+          return present.every(name=>head.includes(name+" (")) && absent.every(name=>!head.includes(name+" (")) &&
+            (present.length ? !!head && (!action || head.includes(action)) : prompt.split("\\n")[1]?.startsWith("No people are in the frame"));
+        });
+    })()`), `摘要和首帧、视频提示词开头均已同步：${present.join("、") || "无出镜人物"}`);
     const setText = (selector, value) => ev(`(()=>{const el=document.querySelector(${q(selector)});Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,${q(value)});el.dispatchEvent(new Event("input",{bubbles:true}));})()`);
     const active = await ev(`[...document.querySelectorAll(${q(people)})].findIndex(e=>e.checked)`);
     assert.ok(active >= 0);
@@ -349,6 +363,8 @@ try {
     await ev(`[...document.querySelectorAll("details")].find(d=>d.querySelector("summary")?.innerText==="查看最终生成提示词").open=true`);
     await until(() => ev(`document.querySelector('[aria-label="第一张画面提示词"]')?.value.includes("No people are in the frame")`), "零人画面提示词");
     const name = await ev(`document.querySelectorAll(${q(people)})[${active}].parentElement.innerText.trim()`);
+    await castFacts([], [name]);
+    await has("已同步人物：无（只拍产品）");
     const manualPrompt = "Keep the chosen composition, with soft morning light.";
     await setText(framePrompt, manualPrompt);
     await has("手动修改，不随摆位变化");
@@ -358,6 +374,20 @@ try {
     assert.equal(await ev(`document.querySelector(${q(framePrompt)})?.value`), manualPrompt);
     await click("恢复自动提示词");
     await until(() => ev(`document.querySelector('[aria-label="第一张画面提示词"]')?.value.includes("抬头看前方")`), "故事和重新加入的人进入提示词");
+    await castFacts([name], [], "both hands on the end grips");
+    const added = await ev(`[...document.querySelectorAll(${q(people)})].findIndex((el,i)=>i!==${active}&&!el.checked)`);
+    assert.ok(added >= 0);
+    const addedName = await ev(`document.querySelectorAll(${q(people)})[${added}].parentElement.innerText.trim()`);
+    await ev(`document.querySelectorAll(${q(people)})[${added}].click()`);
+    await castFacts([name, addedName]);
+    await select("蹲在产品旁看产品", `select[aria-label="${addedName}的动作"]`);
+    await castFacts([name, addedName], [], "crouching");
+    await has(`${addedName}（蹲`);
+    assert.ok(await ev(`document.querySelector(${q(framePrompt)}).value.length <= 5000`), "两人入镜的首帧提示词不能超过 Sunburst 上限");
+    await ev(`document.querySelector(${q(castSummary)}).scrollIntoView({block:"center"})`);
+    await picture("19-两人同步到首帧与视频提示词.png");
+    await ev(`document.querySelectorAll(${q(people)})[${added}].click()`);
+    await castFacts([name], [addedName]);
     await modelReady();
     await ev('document.querySelector("canvas[data-world]").scrollIntoView({block:"center"})');
     await picture("15-自定义故事与摆位.png");

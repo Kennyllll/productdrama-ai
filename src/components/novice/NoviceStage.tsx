@@ -14,6 +14,7 @@ import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
 import { askConfirm } from "@/components/ConfirmHost";
 import { noviceHandAdjusted, noviceMissingContact, repairNoviceGrip } from "@/lib/novice-contact";
+import { stagedCastSummary } from "@/lib/shorts-blocking";
 
 type SetProps = Pick<ComponentProps<typeof Set3D>, "sceneItems" | "glbUrl" | "productSize" | "productLengthCm" | "productLen" | "productWidth" | "productHeight" | "rig" | "noviceKeepGround" | "rideKind">;
 
@@ -115,6 +116,7 @@ export function NoviceStage({ projectId, videoId, shot, shots, story, people, se
     router.push(noviceHref(projectId, videoId, step, code));
   };
   const activeCast = cast ?? layout?.figures?.flatMap((f) => f.memberId ? [{ id: f.memberId, action: "" }] : []) ?? [];
+  const castSummary = stagedCastSummary(layout, (id) => people.find((person) => person.id === id)?.name, props.rig);
   const stagedShot = shot ? { ...shot, needsCapture: shot.needsCapture || storyDirty,
     ...(fresh ? { edited: fresh.layout, original: fresh.layout, noviceAuto: fresh.layout } : {}) } : undefined;
   const unsupported = description.split(/[。！？；]/).filter((phrase) => /递给|交给|接过|牵手|跳|拥抱|跑|举起|抛|翻滚|绕过|转弯/.test(phrase));
@@ -190,9 +192,10 @@ export function NoviceStage({ projectId, videoId, shot, shots, story, people, se
     {shot ? <details className="nv-card" onToggle={(e) => setPromptOpen(e.currentTarget.open)}>
       <summary>查看最终生成提示词</summary>
       <p className="nv-sub">{needsStage ? "正在同步新故事、摆位和提示词。" : "没有手动修改时，提示词自动跟随故事、人物、机位和动作。"}</p>
+      <p className="nv-sub" aria-live="polite" data-cast-summary>{needsStage ? "正在同步人物…" : `已同步人物：${castSummary || "无（只拍产品）"}`}{prompt?.frame || prompt?.video ? "（仅自动提示词随摆位更新）" : ""}</p>
       {preview ? (["frame", "video"] as const).map((kind) => <div key={kind} className="grid gap-2">
         <label className="grid">{kind === "frame" ? "第一张画面" : "视频"} · {prompt?.[kind] ? "手动修改，不随摆位变化" : "自动同步"}
-          <textarea aria-label={kind === "frame" ? "第一张画面提示词" : "视频提示词"} rows={5} maxLength={16000}
+          <textarea aria-label={kind === "frame" ? "第一张画面提示词" : "视频提示词"} rows={7} maxLength={16000}
             readOnly={Boolean(shot.locked)} value={prompt?.[kind] ?? preview[kind]} onChange={(e) => { setPrompt({ ...prompt, [kind]: e.target.value || undefined }); setStoryDirty(true); }} />
         </label>
         {prompt?.[kind] && !shot.locked ? <button type="button" className="nv-button" onClick={() => { setPrompt({ ...prompt, [kind]: undefined }); setStoryDirty(true); }}>恢复自动提示词</button> : null}

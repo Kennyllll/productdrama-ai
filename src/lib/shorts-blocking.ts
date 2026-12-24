@@ -189,6 +189,26 @@ function figPos(f: FigureSpec, l: SetLayout): [number, number] {
 
 const figureBase = (f: FigureSpec, l: SetLayout) => f.onProduct && l.bike ? (l.bikeLift ?? 0) : (f.lift ?? 0);
 
+const productSide = (person: { nx: number; z: number }, product: { nx: number; z: number }) =>
+  person.nx < product.nx - 0.08 ? "left" : person.nx > product.nx + 0.08 ? "right" : person.z < product.z ? "front" : "behind";
+
+export function stagedCastSummary(l: SetLayout | null | undefined, nameOf: (id: string | undefined) => string | undefined, rig?: ProductRig | null) {
+  if (!l) return "";
+  const proj = projector(l);
+  const product = l.bike ? proj([...l.bike, 0.3]) : null;
+  const locations = { left: "产品左侧", right: "产品右侧", front: "产品前方", behind: "产品后方" };
+  return figuresOf(l).filter((f) => figureInFrame(f, l)).map((f) => {
+    const name = nameOf(f.memberId) ?? (f.kind === "adult" ? "成人" : "孩子");
+    const side = product && locations[productSide(proj([...figPos(f, l), figureBase(f, l)]), product)];
+    const pose = f.pose === "crouch" ? "蹲" : f.pose === "sit" ? "坐" : "站";
+    const hands = handContacts(f, l, rig);
+    const contact = hands.includes("grip") ? (hands.every((h) => h === "grip") ? "双手扶车把" : "单手扶车把")
+      : hands.includes("seat") ? "扶车座" : hands.includes("back") ? "扶座椅靠背" : "";
+    const action = f.onProduct && l.bike ? "骑车" : [side ? `${pose}在${side}` : `${pose}在画面中`, f.action || contact].filter(Boolean).join("，");
+    return `${name}（${action}）`;
+  }).join(" · ");
+}
+
 /** 面朝：相对镜头（北 = 0°）；骑在产品上的跟车头 */
 function facingWord(f: FigureSpec, l: SetLayout): string {
   // 骑车的人跟车头：车头方向 (-sin, cos) 换成和人偶 yaw 一样的“北 = 0°、顺时针”
@@ -212,7 +232,7 @@ export function figureInFrame(f: FigureSpec, l: SetLayout): boolean {
 }
 
 /** 3D 摆位描述（英文，写进首帧提示词） */
-export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig | null, still = false): string {
+export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig | null, still = false, nameOf?: (id: string | undefined) => string | undefined): string {
   if (!l) return "";
   const proj = projector(l);
   const out: string[] = [];
@@ -229,6 +249,7 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
     );
   }
   const figs = figuresOf(l);
+  const productLine = nameOf ? out.pop() : undefined;
   const hands: number[] = [];
   if (!figs.length) out.push("No people are in the frame except what is described for the person filming.");
   figs.forEach((f, k) => {
@@ -236,7 +257,9 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
     const z = figureBase(f, l);
     const head = proj([x, y, z + figureDims(f.kind, f.h).H * 0.9]);
     const feet = proj([x, y, z]);
-    const who = f.kind === "adult" ? "an adult" : "a small child";
+    const kind = f.kind === "adult" ? "an adult" : "a small child";
+    const name = nameOf?.(f.memberId);
+    const who = name ? `${name} (${kind})` : kind;
     if (!figureInFrame(f, l)) {
       // 特写里人在画面外、手扶着车：只有手伸进画面，不算画面里的人
       if (handContacts(f, l, rig).some(Boolean)) {
@@ -250,7 +273,7 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
     if (l.bike && !(f.onProduct && l.bike)) {
       const pb = proj([l.bike[0], l.bike[1], 0.3]);
       const dist = Math.hypot(x - l.bike[0], y - l.bike[1]);
-      const side = feet.nx < pb.nx - 0.08 ? "to the left of" : feet.nx > pb.nx + 0.08 ? "to the right of" : feet.z < pb.z ? "in front of" : "behind";
+      const side = { left: "to the left of", right: "to the right of", front: "in front of", behind: "behind" }[productSide(feet, pb)];
       rel = `, ${side} the product, about ${dist.toFixed(1)} m from it`;
       // 离得近（尤其手扶车）时生图模型常画成跨在车上：写死不骑不跨；稍远只提一句，省提示词字数
       const touching = handContacts(f, l, rig).some(Boolean);
@@ -267,7 +290,8 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
   const n = figs.filter((f) => figureInFrame(f, l)).length;
   const extra = hands.length ? `, plus only the hands of person ${hands.join(" and ")}` : "";
   if (figs.length) out.push(n ? `Exactly ${n} ${n === 1 ? "person" : "people"} in the frame${extra}, nobody else.` : `Nobody's whole body is in the frame${extra}.`);
-  return out.join(" ");
+  if (productLine) out.push(productLine);
+  return out.join(nameOf ? "\n" : " ");
 }
 
 /** 摆位指纹：产品 / 人偶 / 机位任何变化都会变（文字过期检查用） */

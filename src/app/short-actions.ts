@@ -1517,7 +1517,8 @@ const SUNBURST_SQUEEZE: [RegExp, string][] = [
   [/Product color variant (.+?): the product reference photos show this exact color version; match every colored part, finish and sticker to them, not to any other color\./, "Color variant $1: match each color, finish and sticker to its reference photos, not to other variants."],
   [/is the exact factory 3D model of the product rendered from exactly this shot's camera angle: the product must have exactly this shape \(every part, bend, hole, proportion and position as here\) and face exactly this way, never mirrored or turned; where it is gray or plain, colors, materials and logo come from the real photos/, "is the factory model from this camera: match all parts, bends, holes, proportions and facing exactly; never mirror or turn it. Use photos for color, material and logo"],
   [/is a real photo of the product: copy its colors, materials, logo and stickers; its shape matches the exact 3D render above\./, "is a real product photo: match colors, materials, logo and stickers; use the factory render for shape."],
-  [/is the approved empty photo of this location from another direction: copy only its architecture, materials, colors and light\. Never copy its viewpoint or its left-right arrangement: where the house, garage, driveway, lawn and trees sit on the left or right comes only from Image 1\. Never mirror Image 1 to match this photo\./, "is an empty location photo from another angle: match only architecture, materials, colors and light. Use Image 1 for viewpoint and left/right placement; do not mirror it."],
+  [/is the approved (?:empty photo of this location from another direction: copy only its architecture, materials, colors and light|reference photo of this location with nobody in it, taken from a different direction than this shot: copy only its architecture, materials, colors and lighting)\. Never copy its viewpoint or its left-right arrangement: where the house, garage, driveway, lawn and trees sit on the left or right comes only from Image 1\. Never mirror Image 1 to match this photo\./, "is the empty location from another angle. Match architecture, materials, colors and light only. Follow Image 1 for the viewpoint and left/right layout; never mirror it."],
+  [/the same face, age, hair, skin tone and build\. Ignore its clothes: dress them as described in this prompt\. Ignore its plain gray background and standing pose\./g, "match face, age, hair, skin tone and build. Use prompted clothes; ignore the photo's background and pose."],
   [/is another real product photo \(([^)]*)\), taken from a different angle than this shot: copy part shapes, colors and logo only, never which way it faces/g, "is a product photo ($1): match shape, color and logo only, not facing"],
   [/ This photo shows the product's ([^:]*): copy only its parts, colors and logo, never which way it faces\./, " It shows the $1: parts only, never its facing."],
   [/is a real close-up of the product \([^)]*\): /, "is a real close-up of the product: "],
@@ -1530,7 +1531,9 @@ const SUNBURST_SQUEEZE: [RegExp, string][] = [
   [/ The gray 3D product in Image 1 is only a rough model: take its place, size and which way its front, handlebar and seat face from it, but never copy its part shapes/, ""],
   [/ In this shot the product is [^.]*\./, ""],
   [/Handlebar points straight ahead, square to the front wheel, not turned: its crossbar is parallel to the rear axle and the stem meets it at its middle\./, "Handlebar straight, not turned: crossbar parallel to the rear axle, stem joining it at its middle."],
-  [/^3D BLOCKING \(authoritative: [^)]*\): /, "3D BLOCKING (authoritative, overrides anything below; whole-clip actions shown at their first moment): "],
+  [/posed exactly like this person's mannequin in the 3D blocking render, /g, ""],
+  [/; arms and legs exactly as posed in the 3D blocking\./g, "; match 3D limbs."],
+  [/beside it, not sitting on, riding or straddling it \(not between their legs\)/g, "beside it, not sitting on, riding or straddling it"],
   [/the simple shapes are only stand-ins \([^)]*\): draw them as natural real objects, never copy their geometric shapes;/, "the simple shapes stand in for real trees, houses and furniture: draw real ones;"],
   [/^People \(the same real people in every shot of this family; match their age, height, hair and clothes; /, "People ("],
   [/, wearing [^.]*\./g, "."],
@@ -1933,6 +1936,12 @@ function selfieMe(v: ShortVideo, s: ShortShot, crew: HookPerson[]): HookPerson {
   };
 }
 
+function openingBlocking(v: ShortVideo, s: ShortShot) {
+  if (!s.layout || s.hook?.scene === "car") return "";
+  const members = castOf(v.families, famOf(s, v))?.members ?? [];
+  return blockingText(s.layout, rigOf(v), true, (id) => members.find((m) => m.id === id)?.name);
+}
+
 function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const th = shotOccasion(v, s);
   const decor = occasionRule(th.theme, th.themeText);
@@ -1951,7 +1960,9 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     : text;
   const locationText = me ? sceneText(me.sc, me.ver, me.sh, s.layout ? itemSight(s.layout) : undefined) : "";
   const variation = me ? sceneVariation(v, s, me.sc.outdoor) : "";
+  const opening = openingBlocking(v, s);
   const parts = [
+    opening ? `3D BLOCKING (authoritative; actions shown at their first moment):\n${opening}` : "",
     decor,
     allowedPropPrompt(shotSetDressing(v, s)),
     SPOKEN_LANGUAGE_RULE,
@@ -1963,9 +1974,8 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
       ...packOf(v, s).map(() => "is a real photo of the product packaging"),
       ...extraRefs(v, s, plan, frameModelOf(s).maxRefs - plan.length - packOf(v, s).length).map((f) => f.text),
     ]),
-    // 产品朝向在下面 3D 摆位里写了，机位这段不重复
+    // 产品朝向在开头的 3D 摆位里写了，机位这段不重复
     s.layout ? layoutText(s.layout).replace(/\s*Product orientation \([^)]*\):[^.]*\./, "") : "",
-    s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt; whole-clip actions are shown at their first moment): ${blockingText(s.layout, rigOf(v), true)}` : "",
     s.layout?.bike && rigOf(v)?.footY !== undefined ? `Pedals: ${PEDAL_RULE}.` : "",
     castText(v, s),
     locationText,
@@ -2127,7 +2137,9 @@ function soundPrompt(v: ShortVideo, s: ShortShot, filmer: string): string {
 
 function videoPromptOf(v: ShortVideo, s: ShortShot, followsGreybox = false): string {
   const th = shotOccasion(v, s);
+  const opening = openingBlocking(v, s);
   return [
+    opening ? `Opening 3D positions (authoritative):\n${opening}` : "",
     occasionRule(th.theme, th.themeText),
     videoDirection(v, s, followsGreybox),
     SPOKEN_LANGUAGE_RULE,
@@ -2135,8 +2147,6 @@ function videoPromptOf(v: ShortVideo, s: ShortShot, followsGreybox = false): str
     fullProductShot(s) ? PRODUCT_FRAMING_RULE : "",
     showsProduct(s) ? PRODUCT_LOGO_RULE : "",
     shotHasPeople(s) ? `Scripted interaction (the staged cast and positions take precedence): ${withoutFilmerGestures(s.description)}\n${PRODUCT_MOTION_RULE}` : "",
-    s.layout && (s.noviceCast !== undefined || s.layout.source === NOVICE_AUTO_STAGE || s.layout.source.startsWith("手动调整")) ?
-      `Opening 3D positions: ${blockingText(s.layout, rigOf(v), true)}` : "",
     ...((s.layout?.sceneMotion ?? []).map((track) => {
       const fig = figuresOf(s.layout!).findIndex((f) => `figure:${f.id}` === track.target);
       const subject = track.target === "product" ? "Product" : `Person ${fig + 1}`;
