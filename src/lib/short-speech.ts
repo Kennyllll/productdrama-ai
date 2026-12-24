@@ -7,7 +7,7 @@ export const hasChineseSpeech = (text: string) => {
   const source = text.replace(SPOKEN_LANGUAGE_RULE, "");
   return /\b(?:speak|speaks|speaking|say|says|said|talk|talks|dialogue|voiceover|speech)\b[^.!?\n]{0,55}\b(?:Chinese|Mandarin|Cantonese)\b|(?:用|讲|说)(?:中文|汉语|普通话|粤语)|(?:中文|汉语|普通话|粤语)(?:台词|对白|旁白|配音)/i.test(source) ||
     speechQuotes(source).some(hasHan) ||
-    [...source.matchAll(/(?:台词|对白|画外音|旁白|说道|喊道|说|问|回答|\b(?:says?|said|dialogue|voice[- ]?over))\s*[：:]\s*([^\n。；;「『“"]+)/gi)].some((m) => hasHan(m[1]));
+    [...source.matchAll(/(?:台词|对白|画外音|旁白|说道|喊道|说|问|回答|提醒[^：:\n。]{0,8}|\b(?:says?|said|dialogue|narration|voice[- ]?over))\s*[：:]\s*([^\n。；;「『“"]+)/gi)].some((m) => hasHan(m[1]));
 };
 
 const speechCue = /(?:画外音|对白|台词|旁白|说道|喊|说|问|回答|提醒|鼓励|回应|呼唤)|\b(?:say|says|said|ask|asks|answer|answers|call|calls|whisper|whispers|shout|shouts|voice[- ]?over|dialogue|narration|line)\b/i;

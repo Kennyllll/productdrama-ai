@@ -6,7 +6,7 @@ import type { KimiPart } from "@/lib/brain/kimi";
 import type { ClauseVerdict } from "@/lib/bible-photo-check";
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
 import { allowedPropPrompt, SHORT_PROP_CHECK } from "@/lib/short-props";
-import { MAX_GROUND_PCT } from "@/lib/shorts-set";
+import { PRODUCT_FRAMING_RULE, PRODUCT_LOGO_RULE } from "@/lib/shorts-set";
 
 /** 按顺序尝试：Google 下线旧模型时返回 404，繁忙时 503，换下一个 */
 export const VISION_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash"];
@@ -395,7 +395,7 @@ const SCRIPTED_LOOK = /微笑|露出笑容|咧嘴笑|笑看|大笑|笑着|(?:看
 const scriptedLook = (text: string) =>
   SCRIPTED_LOOK.test(text.replace(/(?:不要|别|不许|不可|不得|不能|没有|不再|不)[^，。；,.;\n]*|\b(?:no|not|never|without|avoid)\b[^,.;!?\n]*/gi, ""));
 
-type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; closeUp?: boolean; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
+type ShortFrameReview = { image: Buffer; productName: string; productFacts: string; framePrompt: string; description: string; facts3d: string; holiday: string; noBox: boolean; setDressing?: string; selfie?: boolean; car?: { person: string }; closeUp?: boolean; skipPresentation?: boolean; productRefs?: Buffer[]; refNotes?: string[]; cadRender?: Buffer; grayRender?: Buffer; realismRef?: Buffer };
 
 export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): string {
   const name = o.productName || "product";
@@ -450,7 +450,8 @@ export function shortFrameCheckPrompt(o: Omit<ShortFrameReview, "image">): strin
     o.holiday === "none" ? "5. No holiday decorations, Christmas trees or holiday outfits. Gifts, gift bows or wrapping only where the shot text above asks for them (e.g. a red bow tied on the product for a gift is correct)." : `5. The holiday look (${o.holiday}) is present and does not cover the product.`,
     `6. Must not appear: the person filming. ${FILMER_HAND_CHECK} ${o.selfie ? PRESENTER_HAND_CHECK : ""}${o.noBox ? ", any box, packaging or wrapping" : ""}, garbled text, watermarks, extra logos on the product; a clearly visible logo of another brand on people's clothes or shoes (e.g. a Nike swoosh, Adidas stripes) is an issue that starts with \"别家商标：\" (plain unbranded clothes and shoes are fine).`,
     "7. Human anatomy is correct (hands, fingers, limbs, faces).",
-    o.closeUp ? "" : `8. Framing like a parent's phone video: empty ground or floor below the lowest visible wheel or foot takes at most ${MAX_GROUND_PCT}% of the frame height; the ${name} (with its rider, if any) is not tiny.`,
+    o.closeUp || o.skipPresentation ? "" : `8. Measure the product's visible bounds against the frame. ${PRODUCT_FRAMING_RULE} Prefix any crop, edge clearance, product size or ground issue with "构图展示：".`,
+    o.skipPresentation ? "" : `Logo readability: ${PRODUCT_LOGO_RULE} Flag a missing, hidden or unreadable logo only when the reference confirms a mark on the surface that should be visible at this angle. Prefix "产品标志：".`,
     o.selfie ? "9. Looking into the lens is expected in a selfie." : intentionalLook ? "9. Do not flag smiling or looking into the lens as posing or unrealistic: the shot explicitly calls for a smile or directed gaze." : "9. Report looking straight into the lens only if neither the shot description nor the frame notes calls for it.",
     o.realismRef
       ? `10. Realism: the LAST image is a real phone photo a parent took (different place, people and product; use it only for how real footage looks). The still must look just as much like an ordinary candid phone snapshot. Report, as issues starting with "真实感：", only clear signs it looks like an ad, catalog shot or AI render: sunbeams, glowing windows or golden rim light; a showroom-clean room; perfectly centered, symmetric framing; ${intentionalLook ? "" : "unscripted model-like posing or beaming; "}waxy, plastic or airbrushed skin; an over-sharp HDR look. Never report that its content differs from that reference.`
@@ -483,7 +484,7 @@ export async function reviewShortFrame(o: ShortFrameReview): Promise<VisionRevie
   return { pass: (perPart || data.pass === true) && issues.length === 0, issues, product };
 }
 
-type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; directAddress?: boolean; physics?: string; shotText?: string; setDressing?: string; cameraMove?: string };
+type ShortVideoReview = { frames: { t: number; img: Buffer }[]; productRef: Buffer | null; productName: string; productFacts: string; productAbsent: boolean; closeUp?: boolean; skipPresentation?: boolean; hasPeople?: boolean; directAddress?: boolean; physics?: string; shotText?: string; setDressing?: string; cameraMove?: string };
 
 export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "productRef">): string {
   const name = o.productName || "product";
@@ -499,9 +500,9 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
         `Product: ${name} (${o.productFacts}).`,
         "A prop explicitly called for in the shot text (e.g. a red gift bow tied on the product) is not an extra product part.",
         "1. In EVERY frame where the product is visible, compare it with the reference photo and with the first frame: count the wheels and how many are at the back; every part in the reference (baskets, seat and backrest, fender, pedals, handlebar) is still there and no part appears that the reference does not have (e.g. a tall parent push handle or push bar, or a backrest that grows taller); the two pedals stay at opposite ends of the crank, 180° apart, never both at the same spot (seen from straight in front or behind, level pedals left and right are normal; unless someone pedals, the crank stays where it is in the first frame); the handlebar and front wheel turn together: report a handlebar that turns while the visible front wheel, or the pedals on its hub, keep pointing the same way; nothing melts, merges, bends, duplicates, disappears or changes size relative to the rest of the product; colors and logo stay the same.",
-        "2. A part that is only hidden behind a person or cut by the frame edge is fine.",
+        o.skipPresentation ? "" : o.closeUp ? "2. Intentional detail close-up: the whole product need not fit in frame." : `2. Assess framing in every sampled frame: ${PRODUCT_FRAMING_RULE} Do not excuse an edge cut as a product-part comparison. Prefix "构图展示：".`,
         "3. People keep the same face, hair and clothes in every frame; nobody appears or vanishes; anatomy is correct.",
-        "4. No glowing spots, flashes, garbled text or watermarks. Logo text: if the logo on the product is large enough to read in the first frame, it must read the same letters in every later frame; report it if the letters change or turn into gibberish (e.g. KRIDDO becoming PNDDS). If it is too small to read, do not judge it.",
+        `4. No glowing spots, flashes, garbled text or watermarks.${o.skipPresentation ? "" : ` ${PRODUCT_LOGO_RULE} Flag a missing, hidden or unreadable logo only when the reference confirms a mark on the surface that should be visible at this angle; prefix those issues with "产品标志：". Report changed lettering separately as a 字标 issue.`}`,
         "5. If the product moves, it only moves forward: front wheel first, in the direction its front end points. Judge it against the ground and background (when the camera follows it, the background slides the opposite way). Report it if it rolls backward (rear wheels leading) or slides sideways.",
         "6. The product stays in view: report it if a hand, arm or person covers most of the product for 1 second or longer (for example the filming person's hand moving in front of it), or if the product leaves the frame.",
         o.cameraMove ? `7. The saved camera move is intentional: ${o.cameraMove} Report only clear movement that contradicts it.` : "7. The person filming stands in one place: report it if the camera clearly moves closer or zooms in (the product or the people become clearly bigger, about 1.3 times or more, and the room around them leaves the frame) or moves far away.",
@@ -509,6 +510,7 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
       ]
   ).concat(
     ...(o.shotText ? [`Scripted shot actions: ${o.shotText}`] : []),
+    o.hasPeople !== false ? 'Check visible subject motion across the frames; camera drift and changing light are not real interaction. Flag near-identical held poses where a visible scripted action should occur, or people frozen like a still photograph throughout the clip; do not flag a genuinely still product with no people or natural brief pauses. Prefix "人物动作：" and give the time.' : "",
     SHORT_PROP_CHECK,
     allowedPropPrompt(o.setDressing),
     SCRIPTED_ACTION_RULE,
@@ -516,7 +518,7 @@ export function shortVideoCheckPrompt(o: Omit<ShortVideoReview, "frames" | "prod
     o.productAbsent || o.directAddress ? PRESENTER_HAND_CHECK : "",
     "For video, give the time of the first visible camera-person hand or arm in filmerHandTime (null when absent).",
     'Speed (never an issue, only fill "slow"): the frames are 0.5 s apart. From how far people walk, how fast hands, heads and the product move between frames, judge whether the clip plays slower than real life (a small child takes about 2 steps per second; turning the head takes about 0.3 s). "slow" = how many times slower than real life it looks: 1 = real-time speed, 1.2 = a little slow, 1.5 = clear slow motion.',
-    'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandVisible": boolean, "filmerHandTime": number | null, "slow": number}. Each issue is ONE short sentence in Simplified Chinese that starts with the time, e.g. "第 2.5 秒起：右后轮不见了"; filming-hand issues start with "拍摄者的手：" and include the time, e.g. "拍摄者的手：第 2 秒，画面里露出拍摄者的胳膊".',
+    'Return JSON only: {"pass": boolean, "issues": string[], "filmerHandVisible": boolean, "filmerHandTime": number | null, "slow": number}. Each issue is ONE short sentence in Simplified Chinese and includes the first time it occurs. Start with the specified issue prefix when given, e.g. "构图展示：第 2.5 秒前轮被裁掉了" or "拍摄者的手：第 2 秒，画面里露出拍摄者的胳膊". Otherwise start with the time.',
   ).filter(Boolean).join("\n");
 }
 

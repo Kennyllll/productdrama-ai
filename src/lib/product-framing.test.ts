@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { project } from "@/lib/brain-camera";
 import type { SetLayout } from "@/lib/production-repo";
-import { frameShot, lowerProductFrame, MAX_GROUND_PCT, productGroundBlock, productGroundPct, TARGET_GROUND_PCT } from "@/lib/shorts-set";
+import { frameShot, lowerProductFrame, MAX_GROUND_PCT, productGroundBlock, productGroundPct, productPresentation, TARGET_GROUND_PCT } from "@/lib/shorts-set";
 
 test("auto framing puts the lowest wheel within 15% of the bottom without moving the camera", () => {
   for (const camera of [[0, 2, 1.1], [2, 0, 1.1], [0, -2, 1.1], [-1.4, -1.4, 1.1]] as const) {
@@ -33,4 +33,17 @@ test("the trial shot 1 camera is measured before generation and auto-framing lea
     const ground = productGroundPct(fixed, len);
     assert.ok(ground !== null && ground <= TARGET_GROUND_PCT, `ground: ${ground}`);
   }
+});
+
+test("full-product framing corrects a cropped or tiny product with measured dimensions", () => {
+  for (const camera of [[0, 1.2, 0.9], [1.2, 0, 0.9], [0, -1.2, 0.9], [0.85, 0.85, 0.9]] as const) {
+    const layout: SetLayout = { lens: 35, camPos: [...camera], lookAt: [0, 0, 0.95], bike: [0, 0], bikeYaw: 37, aspect: 9 / 16, source: "test" };
+    assert.equal(productPresentation(layout, 0.95, 0.66, 0.52).safe, false);
+    const framed = lowerProductFrame(layout, 0.95, 0.66, 0.52);
+    assert.deepEqual(productPresentation(framed, 0.95, 0.66, 0.52), { safe: true, large: true });
+    assert.ok(productGroundPct(framed, 0.95)! >= 4);
+  }
+  const distant: SetLayout = { lens: 35, camPos: [0, -2.8, 0.95], lookAt: [0, 0, 0.4], bike: [0, 0], aspect: 9 / 16, source: "test" };
+  assert.equal(productPresentation(distant, 0.45, 0.42, 0.46).large, false);
+  assert.deepEqual(productPresentation(lowerProductFrame(distant, 0.45, 0.42, 0.46), 0.45, 0.42, 0.46), { safe: true, large: true });
 });

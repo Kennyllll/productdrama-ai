@@ -73,6 +73,8 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       items: ver.items,
       brainReady,
       productLen: base?.lengthCm ? base.lengthCm / 100 : 0.8,
+      productWidth: base?.cad?.ok && base.cad.widthCm ? base.cad.widthCm / 100 : undefined,
+      productHeight: base?.cad?.ok && base.cad.heightCm ? base.cad.heightCm / 100 : undefined,
       noProduct: /^\s*(无产品|没有产品|不出现产品)/.test(s.productNote ?? ""),
       fresh: !s.layout?.figures?.length,
       closeUp: /特写|近景|close/i.test(s.camera ?? ""),
@@ -90,7 +92,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
     if (s.stage === "draft") stage[s.id].layout = fillActions(stage[s.id].layout, s.description, stage[s.id].members ?? [], others);
     // 没保存过的镜头：平台按固定顺序一次摆好（人 → 机位 → 拍头 → 挪道具），3D 页打开时直接用，不再各自改
     if (!s.layout && s.stage === "draft" && !carIds.has(s.id)) {
-      const a = autoStage(stage[s.id].layout, { rig: (base ? getRig(base.id) : null) ?? KB002_RIG, items: sceneItems[s.id], members: stage[s.id].members ?? [], len: stage[s.id].productLen ?? 0.8, close: Boolean(stage[s.id].closeUp), backCam: Boolean(stage[s.id].backCam), noProduct: Boolean(stage[s.id].noProduct) });
+      const a = autoStage(stage[s.id].layout, { rig: (base ? getRig(base.id) : null) ?? KB002_RIG, items: sceneItems[s.id], members: stage[s.id].members ?? [], len: stage[s.id].productLen ?? 0.8, width: stage[s.id].productWidth, height: stage[s.id].productHeight, close: Boolean(stage[s.id].closeUp), backCam: Boolean(stage[s.id].backCam), noProduct: Boolean(stage[s.id].noProduct) });
       stage[s.id].layout = a.layout;
       stage[s.id].auto = { moves: a.moves, note: a.notes.join("；") };
     }
@@ -130,7 +132,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       }
     }
     if (s.layout && !s.compFile && s.stage === "draft" && !carIds.has(s.id) && !stage[s.id].noProduct && !stage[s.id].closeUp) {
-      const framed = lowerProductFrame(stage[s.id].layout, stage[s.id].productLen, base ? getRig(base.id)?.gripY : undefined);
+      const framed = lowerProductFrame(stage[s.id].layout, stage[s.id].productLen, stage[s.id].productHeight ?? (base ? getRig(base.id)?.gripY : undefined), stage[s.id].productWidth);
       stage[s.id].layout = framed;
       shots[i].edited = framed;
     }

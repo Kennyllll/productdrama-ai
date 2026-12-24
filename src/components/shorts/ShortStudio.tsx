@@ -109,7 +109,7 @@ import {
   shotSpeed,
 } from "@/lib/shorts";
 import { findTheme, THEMES } from "@/lib/shorts-scenes";
-import { MOVES } from "@/lib/shorts-set";
+import { isPresentationIssue, MOVES } from "@/lib/shorts-set";
 import { basisOf, shotChecks, type TextField } from "@/lib/shorts-sync";
 import { DraftView, SyncNotice } from "@/components/shorts/RewriteUI";
 import type { Conflict, StoryIssueKind } from "@/lib/shorts";
@@ -2024,8 +2024,8 @@ export function ShortStudio({
                                   {vc.issues.map((x, i) => (
                                     <p key={i}>· {x}</p>
                                   ))}
-                                  {vc.issues.some((x) => isFilmerHandIssue(x) || isUnscriptedPropIssue(x)) ? (
-                                    <button type="button" className={primary} disabled={busy || runBusy || dirty || !saved} onClick={() => open("video", vc.issues.filter((x) => isFilmerHandIssue(x) || isUnscriptedPropIssue(x)).join("；").slice(0, 300))}>
+                                  {vc.issues.some((x) => isFilmerHandIssue(x) || isUnscriptedPropIssue(x) || isPresentationIssue(x)) ? (
+                                    <button type="button" className={primary} disabled={busy || runBusy || dirty || !saved} onClick={() => open("video", vc.issues.filter((x) => isFilmerHandIssue(x) || isUnscriptedPropIssue(x) || isPresentationIssue(x)).join("；").slice(0, 300))}>
                                       一键解决：重出视频（先看价格）
                                     </button>
                                   ) : null}

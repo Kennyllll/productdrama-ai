@@ -75,6 +75,8 @@ export function Set3D({
   onShotChange,
   rig,
   productLen,
+  productWidth,
+  productHeight,
   moveExtra,
   operators,
   autoCapture,
@@ -113,6 +115,8 @@ export function Set3D({
   /** 产品接触点（按产品模型保存）；没有时按模型尺寸估算 */
   rig?: ProductRig | null;
   productLen?: number;
+  productWidth?: number;
+  productHeight?: number;
   /** 运镜框里额外的控件（短视频：拍摄者入镜） */
   moveExtra?: (code: string, locked: boolean, api: { layout: SetLayout; setCamH: (h: number) => void }) => React.ReactNode;
   /** 每镜拍摄者设置（短视频）：在镜头位置按姿态画出拍摄者人偶 */
@@ -695,7 +699,7 @@ export function Set3D({
                 <button type="button" disabled={pending || (!shot.edited && !dirty) || Boolean(shot.locked)} onClick={resetCam} title="只把相机放回自动位置，人和车不动；点保存才生效" className="rounded-lg border border-white/15 px-3 py-1 text-sm text-neutral-300 disabled:opacity-40">
                   恢复自动机位
                 </button>
-                <button type="button" disabled={pending || Boolean(shot.locked)} onClick={() => update(frameShot(layout, opRef.current !== null ? (OP_POSES.find((p) => p.id === parseOp(opRef.current ?? undefined).pose)?.lo ?? 0) : 0, productLen, rig?.gripY))} title="照真实手机广告：车和人占画面一半左右，车轮下面少留地面，机位放低" className="ml-2 rounded-lg border border-amber-400/40 px-3 py-1 text-sm text-amber-200 disabled:opacity-40">
+                <button type="button" disabled={pending || Boolean(shot.locked)} onClick={() => update(frameShot(layout, opRef.current !== null ? (OP_POSES.find((p) => p.id === parseOp(opRef.current ?? undefined).pose)?.lo ?? 0) : 0, productLen, productHeight ?? rig?.gripY, productWidth))} title="完整拍清人和产品、四边留安全距离，再减少地面留白" className="ml-2 rounded-lg border border-amber-400/40 px-3 py-1 text-sm text-amber-200 disabled:opacity-40">
                   按构图规则对准
                 </button>
               </div>

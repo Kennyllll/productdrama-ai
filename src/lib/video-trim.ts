@@ -1,5 +1,6 @@
 // 视频检查的问题都写成「第 X 秒起：…」。成片只用 [trimStart, trimStart + useSeconds)：问题落在这段以外就不算；挪起点或缩短能避开就直接改好
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
+import { isPresentationIssue } from "@/lib/shorts-set";
 
 export type TrimAdvice = { trimStart: number; useSeconds: number; keep: string[]; cut: string[]; note: string };
 
@@ -19,7 +20,7 @@ export function trimAdvice(issues: string[], s: { trimStart: number; useSeconds:
   const use = s.useSeconds;
   const none: TrimAdvice = { trimStart: t0, useSeconds: use, keep: issues, cut: [], note: "" };
   const times = issues.map(issueStart);
-  if (!issues.length || issues.some(isFilmerHandIssue) || times.some((t) => t === null)) return none;
+  if (!issues.length || issues.some((x) => isFilmerHandIssue(x) || isPresentationIssue(x)) || times.some((t) => t === null)) return none;
   const first = Math.min(...(times as number[]));
   if (first >= t0 + use) return { ...none, keep: [], cut: issues, note: `问题都在第 ${fmt(t0 + use)} 秒以后，成片只用 ${fmt(t0)}–${fmt(t0 + use)} 秒，已经剪掉` };
   if (first >= use) return { ...none, trimStart: 0, keep: [], cut: issues, note: `已自动改成用 0–${fmt(use)} 秒，避开第 ${fmt(first)} 秒起的问题` };
@@ -30,7 +31,7 @@ export function trimAdvice(issues: string[], s: { trimStart: number; useSeconds:
 }
 
 /** 只说字标字母变了的问题（同一条里还提到别的零件或人，就不算） */
-export const isLogoIssue = (x: string) => /字标|logo/i.test(x) && !/车把|轮|筐|座|靠背|脚踏|推杆|车架变|断|缺|手|脸|人/.test(x);
+export const isLogoIssue = (x: string) => /字标|logo/i.test(x) && !isPresentationIssue(x) && !/车把|轮|筐|座|靠背|脚踏|推杆|车架变|断|缺|手|脸|人/.test(x);
 
 type Check = { pass: boolean; issues: string[]; cut?: string[]; note?: string; before?: { useSeconds: number; trimStart: number } };
 /** 字标已经贴回首帧里正确的样子：只为字标剪掉的秒数还回来，按剩下的问题重算 */

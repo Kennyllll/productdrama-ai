@@ -384,7 +384,37 @@ export const FACE_RE = /笑|哭|惊讶|惊喜|表情|反应|咧嘴|嘴角|撅嘴
 const rd = (x: number) => Math.round(x * 100) / 100;
 export const MAX_GROUND_PCT = 15;
 export const TARGET_GROUND_PCT = 11;
-export const PRODUCT_FRAMING_RULE = `For a full-product shot, fill the frame with the product and people without cropping the product; keep empty ground below the lowest visible wheel or foot to at most ${MAX_GROUND_PCT}% of frame height.`;
+export const PRODUCT_EDGE_PCT = 4;
+export const PRODUCT_HEIGHT_PCT = 25;
+export const PRODUCT_WIDTH_PCT = 35;
+export const PRODUCT_FRAMING_RULE = `Show the whole product with at least ${PRODUCT_EDGE_PCT}% clearance from each frame edge, including every wheel or foot. The product occupies at least ${PRODUCT_HEIGHT_PCT}% of frame height or ${PRODUCT_WIDTH_PCT}% of width. Frame the people and product together; avoid excess ground (at most ${MAX_GROUND_PCT}% below the product) without sacrificing edge clearance.`;
+export const PRODUCT_LOGO_RULE = "When its real branded surface faces the camera, keep the existing product logo in focus, unobstructed and legible, at its true size and location. Never invent branding, enlarge the mark or turn the product against the chosen angle.";
+export const PRODUCT_MOTION_RULE = "Show the scripted interaction actually taking place at natural speed, with visible changes in hands, body, gaze or product position as appropriate. If the pose is intentionally held, keep the person alive with natural small movements. Camera drift alone is not subject motion. Do not invent an incompatible action or make the product move by itself.";
+export const isPresentationIssue = (text: string) => /构图展示：|产品展示：|产品标志：|人物动作：/.test(text);
+
+function productEnvelope(l: SetLayout, len: number, height: number, width: number): V3[] {
+  if (!l.bike) return [];
+  const pose = { ...l, bikeLift: l.bikeLift ?? l.bikeGround };
+  const points: V3[] = [];
+  for (const x of [-len / 2, len / 2]) for (const z of [-width / 2, width / 2]) for (const y of [0, height]) {
+    const [u, v, negY] = productPoint(pose, [x, y, z]);
+    points.push([u, -negY, v]);
+  }
+  return points;
+}
+
+export function productPresentation(l: SetLayout, len = 0.8, height = 0.6, width = len * 0.45) {
+  const points = productEnvelope(l, len, height, width).map((p) => project(l, p));
+  if (!points.length || points.some((p) => !p)) return { safe: false, large: false };
+  const xs = points.map((p) => p![0]);
+  const ys = points.map((p) => p![1]);
+  const limit = 1 - 2 * PRODUCT_EDGE_PCT / 100;
+  return {
+    safe: [...xs, ...ys].every((n) => Math.abs(n) <= limit),
+    large: 50 * (Math.max(...ys) - Math.min(...ys)) >= PRODUCT_HEIGHT_PCT ||
+      50 * (Math.max(...xs) - Math.min(...xs)) >= PRODUCT_WIDTH_PCT,
+  };
+}
 
 const wheelContacts = (l: SetLayout, len: number): V3[] => [-0.4, 0.4].map((t) => {
   const [x, z, negY] = productPoint({ ...l, bikeLift: l.bikeLift ?? l.bikeGround }, [len * t, 0, 0]);
@@ -405,13 +435,13 @@ export function productGroundBlock(l: SetLayout, len: number): string {
     : "";
 }
 
-export function lowerProductFrame(l: SetLayout, len = 0.8, height = 0.6): SetLayout {
+export function lowerProductFrame(l: SetLayout, len = 0.8, height = 0.6, width = len * 0.45): SetLayout {
   if (!l.bike) return l;
   const [x, y] = l.bike;
   const bottom = l.bikeGround ?? 0;
-  const wheels = wheelContacts(l, len);
   const floor = (c: SetLayout) => productGroundPct(c, len) ?? Infinity;
-  if (floor(l) <= TARGET_GROUND_PCT) return l;
+  const initial = productPresentation(l, len, height, width);
+  if (initial.safe && initial.large && floor(l) <= TARGET_GROUND_PCT) return l;
   const visible = (c: SetLayout, p: V3, limit: number) => {
     const q = project(c, p);
     return q !== null && Math.abs(q[0]) <= limit && Math.abs(q[1]) <= limit;
@@ -421,21 +451,33 @@ export function lowerProductFrame(l: SetLayout, len = 0.8, height = 0.6): SetLay
     const z = f.onProduct ? 0.75 * h + bottom : h * (f.pose === "sit" ? 0.55 : f.pose === "crouch" ? 0.6 : 0.92);
     return f.onProduct ? [x, y, z] : [x + f.dx, y + f.dy, z];
   });
-  const bounds = productPts({ bike: l.bike, bikeYaw: l.bikeYaw ?? 0, len, h: height + bottom, items: [], people: [] });
-  const protectedPoints = [...bounds, ...faces].filter((p) => visible(l, p, 0.98));
-  const n = Math.hypot(l.lookAt[0] - l.camPos[0], l.lookAt[1] - l.camPos[1]);
-  let best = l;
-  for (let i = 1; i <= 300; i++) {
-    const next = { ...l, lookAt: [l.lookAt[0], l.lookAt[1], l.lookAt[2] + n * i / 500] as V3 };
-    if (!wheels.every((p) => visible(next, p, 0.96)) || !protectedPoints.every((p) => visible(next, p, 0.99))) break;
-    best = next;
-    if (floor(best) <= TARGET_GROUND_PCT) break;
+  const protectedFaces = faces.filter((p) => visible(l, p, 0.98));
+  const dx = l.camPos[0] - x, dy = l.camPos[1] - y;
+  const radius = Math.hypot(dx, dy) || 1;
+  const bounds = productEnvelope(l, len, height, width);
+  const limit = 1 - 2 * PRODUCT_EDGE_PCT / 100;
+  let best: { layout: SetLayout; score: number } | undefined;
+  for (const scale of [1, 0.94, 1.06, 0.86, 1.14, 0.76, 1.25, 0.66, 1.4, 0.55, 1.6, 0.45, 1.9, 0.36, 2.3, 2.8, 3.5]) {
+    const camPos: V3 = [x + (dx || (!dy ? -1 : 0)) * scale, y + dy * scale, l.camPos[2]];
+    const centers: [number, number][] = scale === 1 ? [[l.lookAt[0], l.lookAt[1]], [x, y]] : [[x, y]];
+    for (const [ax, ay] of centers) for (let step = -30; step <= 110; step++) {
+      const next = { ...l, camPos, lookAt: [ax, ay, l.lookAt[2] + radius * step / 150] as V3 };
+      const points = bounds.map((p) => project(next, p));
+      if (points.some((p) => !p || Math.abs(p[0]) > limit || Math.abs(p[1]) > limit)) continue;
+      const ys = points.map((p) => p![1]), xs = points.map((p) => p![0]);
+      const large = (Math.max(...ys) - Math.min(...ys)) * 50 >= PRODUCT_HEIGHT_PCT || (Math.max(...xs) - Math.min(...xs)) * 50 >= PRODUCT_WIDTH_PCT;
+      const missing = protectedFaces.filter((p) => !visible(next, p, 0.98)).length;
+      const ground = floor(next);
+      if (!missing && large && ground <= TARGET_GROUND_PCT) return next;
+      const score = missing * 1000 + (large ? 0 : 100) + Math.abs(ground - TARGET_GROUND_PCT) + Math.abs(scale - 1);
+      if (!best || score < best.score) best = { layout: next, score };
+    }
   }
-  return best;
+  return best?.layout ?? l;
 }
 
 /** 正文镜头按真实手机广告构图对准主体：摄影机方向不变，拉到产品和旁边的人占画面一半左右、车轮着地点在画面约 85% 高度；机位不高于 1.4 米（家长站着，手机在胸口） */
-export function frameShot(l: SetLayout, minH = 0, len = 0.8, height = 0.6): Pick<SetLayout, "camPos" | "lookAt"> {
+export function frameShot(l: SetLayout, minH = 0, len = 0.8, height = 0.6, width = len * 0.45): Pick<SetLayout, "camPos" | "lookAt"> {
   const [bx, by] = l.bike ?? [0, 0];
   const figs = l.figures ?? [];
   const tan = 32 / l.lens;
@@ -462,7 +504,7 @@ export function frameShot(l: SetLayout, minH = 0, len = 0.8, height = 0.6): Pick
   while (d < 4 && tall.some((f) => Math.hypot(ux * d - f.dx, uy * d - f.dy) < 1.7)) d += 0.05;
   const off = Math.atan((0.85 - 0.5) * 2 * tan);
   const z = Math.min(camH, Math.max(0.2, camH - d * Math.tan(Math.atan(camH / d) - off)));
-  const framed = lowerProductFrame({ ...l, camPos: [rd(bx + ux * d), rd(by + uy * d), rd(camH)], lookAt: [bx, by, rd(z)] }, len, height);
+  const framed = lowerProductFrame({ ...l, camPos: [rd(bx + ux * d), rd(by + uy * d), rd(camH)], lookAt: [bx, by, rd(z)] }, len, height, width);
   return { camPos: framed.camPos, lookAt: framed.lookAt };
 }
 

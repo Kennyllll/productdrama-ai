@@ -4,6 +4,8 @@ import { frameProductIssues, shortFrameCheckPrompt, shortVideoCheckPrompt, withF
 import { allowedPropPrompt, isUnscriptedPropIssue, SHORT_PROP_RULE } from "./short-props";
 import { boxItem, scenePropAllowList } from "./shorts-scenes";
 import { frameFixPlan } from "./frame-fix";
+import { PRODUCT_FRAMING_RULE } from "./shorts-set";
+import { afterLogoLock, trimAdvice } from "./video-trim";
 
 test("unscripted props require a redo, but approved set dressing remains allowed", () => {
   const room = { id: "room", projectId: "p", name: "儿童房", description: "framed wall art", special: "", outdoor: false, versions: [], updatedAt: "" };
@@ -65,6 +67,23 @@ test("video QA checks the saved camera move rather than requiring a fixed camera
   const prompt = shortVideoCheckPrompt({ ...base, cameraMove: "Camera: push closer." });
   assert.match(prompt, /saved camera move is intentional: Camera: push closer/);
   assert.doesNotMatch(prompt, /The person filming stands in one place/);
+});
+
+test("presentation QA enforces framing and logo readability without asking a still to move", () => {
+  const frame = { productName: "product", productFacts: "", framePrompt: "", description: "", facts3d: "", holiday: "none", noBox: false };
+  const video = { productName: frame.productName, productFacts: "", productAbsent: false, hasPeople: true };
+  for (const prompt of [shortFrameCheckPrompt(frame), shortVideoCheckPrompt(video)]) {
+    assert.ok(prompt.includes(PRODUCT_FRAMING_RULE));
+    assert.match(prompt, /missing, hidden or unreadable logo/);
+  }
+  assert.ok(!shortFrameCheckPrompt({ ...frame, closeUp: true }).includes(PRODUCT_FRAMING_RULE));
+  assert.match(shortVideoCheckPrompt(video), /frozen like a still photograph/);
+  assert.doesNotMatch(shortVideoCheckPrompt({ ...video, hasPeople: false }), /frozen like a still photograph/);
+  const issues = ["构图展示：第 3 秒前轮被裁掉了", "产品标志：第 3 秒字标读不清", "人物动作：第 3 秒还没做转头动作"];
+  const timing = { trimStart: 0, useSeconds: 4, genSeconds: 4 };
+  assert.deepEqual(frameFixPlan({ issues }), { ignore: [], redo: issues });
+  assert.deepEqual(trimAdvice(issues, timing).keep, issues);
+  assert.equal(afterLogoLock({ pass: false, issues }, timing), null);
 });
 
 const bad = (part: string, note = "") => ({ part, visible: "clear", same: "no", note });

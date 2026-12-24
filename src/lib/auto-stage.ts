@@ -13,6 +13,8 @@ export interface AutoStageOpts {
   items: SceneItem[];
   members: { id: string; name: string }[];
   len: number;
+  width?: number;
+  height?: number;
   close: boolean;
   backCam: boolean;
   noProduct: boolean;
@@ -79,7 +81,7 @@ export function autoStage(l0: SetLayout, o: AutoStageOpts): AutoStage {
   }
   // 机位定了以后再过一遍人（推车的人按机位站到不挡镜头的一侧），和 3D 页打开时算的一样
   l = norm(l);
-  if (!o.noProduct && !o.close) l = lowerProductFrame(l, o.len, o.rig.gripY);
+  if (!o.noProduct && !o.close) l = lowerProductFrame(l, o.len, o.height ?? o.rig.gripY, o.width);
   const m = moveProps(cam(), scene(o.items));
   if (m) notes.push(m.note);
   return { layout: l, moves: m?.moves ?? [], notes };

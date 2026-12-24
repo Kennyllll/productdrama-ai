@@ -32,7 +32,7 @@ import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
 import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
 import { hasChineseSpeech, hasHan, migrateSpokenQuotes, shotHasChineseSpeech, SPEECH_BLOCK, SPOKEN_LANGUAGE_RULE } from "@/lib/short-speech";
 import { allowedPropPrompt } from "@/lib/short-props";
-import { PRODUCT_FRAMING_RULE, productGroundBlock } from "@/lib/shorts-set";
+import { PRODUCT_FRAMING_RULE, PRODUCT_LOGO_RULE, PRODUCT_MOTION_RULE, productGroundBlock, productPresentation } from "@/lib/shorts-set";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
 import { uploadToFal as uploadToFalHost } from "@/lib/fal";
 import { falGetImage, falSubmitImage, isFalModel } from "@/lib/fal-image";
@@ -1618,6 +1618,7 @@ async function frameCheck(videoId: string, shotId: string, jobId: string, bytes:
         description: s0.description,
         setDressing: shotSetDressing(v0, s0),
         closeUp: /特写|近景|close/i.test(s0.camera),
+        skipPresentation: !showsProduct(s0),
         facts3d: s0.layout ? [layoutText(s0.layout), blockingText(s0.layout, rigOf(v0), true)].join("\n") : "没有 3D 摆位",
         holiday: th.theme && th.theme !== "none" ? th.themeText || th.theme : "none",
         noBox: Boolean(s0.hook && s0.hook.entry !== "unbox"),
@@ -1789,7 +1790,7 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       const ref = car ? undefined : (await productRefFiles(v0.projectId, v0.colorId))[0];
       const move = s0.layout?.move;
       const cameraMove = !s0.hook?.selfie && move && move.amount > 0 && move.kind !== "static" && move.kind !== "handheld" ? moveText(s0.layout) : undefined;
-      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, setDressing: shotSetDressing(v0, s0), directAddress: s0.hook?.selfie, cameraMove, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
+      const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, closeUp: !fullProductShot(s0), skipPresentation: !showsProduct(s0), hasPeople: shotHasPeople(s0), setDressing: shotSetDressing(v0, s0), directAddress: s0.hook?.selfie, cameraMove, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
       res = !r.pass && !r.issues.length ? { jobId, pass: false, failed: true, issues: ["没检查成：检查结果说不过关，但没列出问题，请自己逐秒看一遍"], at } : { jobId, pass: r.pass, issues: r.issues, at, ...(r.slow ? { slow: r.slow } : {}) };
@@ -1898,7 +1899,8 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const parts = [
     allowedPropPrompt(shotSetDressing(v, s)),
     SPOKEN_LANGUAGE_RULE,
-    s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : "",
+    fullProductShot(s) ? PRODUCT_FRAMING_RULE : "",
+    showsProduct(s) ? PRODUCT_LOGO_RULE : "",
     s.hook?.selfie ? SELFIE_STYLE : me?.sc.outdoor ? (FRAME_STYLE[look] ?? FRAME_STYLE.ugc).replace("filmed it at home: natural indoor light", "filmed it outside the house: natural outdoor daylight") : (FRAME_STYLE[look] ?? FRAME_STYLE.ugc),
     ...refLines([
       ...plan.map((r) => r.text),
@@ -2069,8 +2071,18 @@ function soundPrompt(v: ShortVideo, s: ShortShot, filmer: string): string {
 }
 
 function videoPromptOf(v: ShortVideo, s: ShortShot): string {
-  return [videoDirection(v, s), SPOKEN_LANGUAGE_RULE, allowedPropPrompt(shotSetDressing(v, s)), s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : ""].filter(Boolean).join("\n");
+  return [
+    videoDirection(v, s),
+    SPOKEN_LANGUAGE_RULE,
+    allowedPropPrompt(shotSetDressing(v, s)),
+    fullProductShot(s) ? PRODUCT_FRAMING_RULE : "",
+    showsProduct(s) ? PRODUCT_LOGO_RULE : "",
+    shotHasPeople(s) ? `Scripted interaction: ${withoutFilmerGestures(s.description)}\n${PRODUCT_MOTION_RULE}` : "",
+  ].filter(Boolean).join("\n");
 }
+
+const showsProduct = (s: ShortShot) => s.hook?.scene !== "car" && !s.endCard && !/^\s*(无产品|没有产品|不出现产品)/.test(s.productNote);
+const fullProductShot = (s: ShortShot) => showsProduct(s) && !/特写|近景|close/i.test(s.camera);
 
 function videoDirection(v: ShortVideo, s: ShortShot): string {
   if (s.hook?.scene === "car")
@@ -2139,8 +2151,12 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     if (physicsBlock) throw new Error(physicsBlock);
     const l = s.layout;
     if (l?.bike && s.hook?.scene !== "car" && !s.endCard) {
-      if (!/特写|近景|close/i.test(s.camera)) {
-        const len = (getProductModel(v.projectId)?.lengthCm || 80) / 100;
+      if (fullProductShot(s)) {
+        const model = getProductModel(v.projectId);
+        const len = (model?.lengthCm || 80) / 100;
+        const cad = model?.cad?.ok ? model.cad : undefined;
+        const { safe, large } = productPresentation(l, len, cad?.heightCm ? cad.heightCm / 100 : rigOf(v)?.gripY, cad?.widthCm ? cad.widthCm / 100 : undefined);
+        if (!safe || !large) throw new Error(`产品${safe ? "拍得太小" : "贴边或没拍全"}：退回构图，在 3D 点「按构图规则对准」，再保存并确认构图。`);
         const groundBlock = productGroundBlock(l, len);
         if (groundBlock) throw new Error(groundBlock);
       }

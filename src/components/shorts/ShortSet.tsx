@@ -28,6 +28,8 @@ export interface StageProps {
   brainReady?: boolean;
   /** 产品长（米） */
   productLen?: number;
+  productWidth?: number;
+  productHeight?: number;
   /** 分镜写了「无产品」 */
   noProduct?: boolean;
   /** 这一镜还没在 3D 里保存过：打开时平台先免费修好能修的 */
@@ -395,6 +397,8 @@ export function ShortSet({
             glbUrl={glbUrl}
             rig={rig}
             productLen={st?.productLen}
+            productWidth={st?.productWidth}
+            productHeight={st?.productHeight}
             initialCode={code}
             codePrefix="#"
             onShotChange={(c) => (setCode(c), setDraft(null), setLive(null), setCamLive(null), setBrainCam(null), setStageDirty(false), setLeaving(false), setSaveError(""), window.history.replaceState(window.history.state, "", `?shot=${c}`))}
