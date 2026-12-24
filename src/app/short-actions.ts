@@ -77,12 +77,14 @@ import { activeItems, findTheme, occasionRule, scenePropAllowList, sceneRefVersi
 import { cleanCanvas, orderFromChain, seqChains } from "@/lib/shorts-canvas";
 import { createScene, ensureScenes, getScene, legacyShotScene, saveScene, themedScene, versionOf } from "@/lib/shorts-scenes-repo";
 import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type TemplateScene, type TemplateShot } from "@/lib/shorts-templates-repo";
-import type { Scene } from "@/lib/shorts-scenes";
+import type { Scene, SceneItem } from "@/lib/shorts-scenes";
 import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision } from "@/lib/model-repo";
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
 import { cameraPathMotion, cameraPose, cameraPreset, cameraStart, rebaseCameraPath, scaleCameraPose } from "@/lib/camera-path";
 import { currentCameraExport } from "@/lib/camera-greybox";
-import { noviceStageConfig } from "@/lib/novice-stage-repo";
+import { noviceStageConfig, stageNoviceShot } from "@/lib/novice-stage-repo";
+import { noviceCameraOf, noviceCameraText } from "@/lib/novice-draft";
+import { NOVICE_AUTO_STAGE, noviceStageItems } from "@/lib/novice-stage";
 import { stageSamples } from "@/lib/stage-consistency";
 import { REFERENCE_VIDEO_MODEL, REFERENCE_VIDEO_RESOLUTION, referenceVideoInput, referenceVideoPrice } from "@/lib/reference-video";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
@@ -281,6 +283,8 @@ function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
     ...(Number(s.speed) >= 1 ? { speed: Math.round(clampNum(s.speed, 1, 1.5, 1) * 10) / 10 } : {}),
     genSeconds,
     description: str(s.description, 600),
+    noviceCast: prev?.noviceCast,
+    novicePrompt: prev?.novicePrompt,
     camera: str(s.camera, 200),
     caption: str(s.caption, 160),
     productNote: str(s.productNote, 300),
@@ -1509,6 +1513,12 @@ function castPortraits(v: ShortVideo, s: ShortShot): RefPart[] {
 const FRAME_PROMPT_LIMIT = 4900;
 /** Sunburst 用：删掉或缩短别处已经写过的句子（意思不变） */
 const SUNBURST_SQUEEZE: [RegExp, string][] = [
+  [/Show only the featured product, props explicitly required by this shot, and approved set dressing\. Do not invent extra objects, gifts, boxes or accessories, or copy them from unrelated references\. A theme, style or reference image is not permission to add a prop\./, "Show only this product, scripted props and approved set dressing. Never invent objects, gifts, boxes or accessories, or add props from themes, styles or reference images."],
+  [/Product color variant (.+?): the product reference photos show this exact color version; match every colored part, finish and sticker to them, not to any other color\./, "Color variant $1: match each color, finish and sticker to its reference photos, not to other variants."],
+  [/is the exact factory 3D model of the product rendered from exactly this shot's camera angle: the product must have exactly this shape \(every part, bend, hole, proportion and position as here\) and face exactly this way, never mirrored or turned; where it is gray or plain, colors, materials and logo come from the real photos/, "is the factory model from this camera: match all parts, bends, holes, proportions and facing exactly; never mirror or turn it. Use photos for color, material and logo"],
+  [/is a real photo of the product: copy its colors, materials, logo and stickers; its shape matches the exact 3D render above\./, "is a real product photo: match colors, materials, logo and stickers; use the factory render for shape."],
+  [/is the approved empty photo of this location from another direction: copy only its architecture, materials, colors and light\. Never copy its viewpoint or its left-right arrangement: where the house, garage, driveway, lawn and trees sit on the left or right comes only from Image 1\. Never mirror Image 1 to match this photo\./, "is an empty location photo from another angle: match only architecture, materials, colors and light. Use Image 1 for viewpoint and left/right placement; do not mirror it."],
+  [/is another real product photo \(([^)]*)\), taken from a different angle than this shot: copy part shapes, colors and logo only, never which way it faces/g, "is a product photo ($1): match shape, color and logo only, not facing"],
   [/ This photo shows the product's ([^:]*): copy only its parts, colors and logo, never which way it faces\./, " It shows the $1: parts only, never its facing."],
   [/is a real close-up of the product \([^)]*\): /, "is a real close-up of the product: "],
   [new RegExp(NO_EXTRA.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "Add nothing not in its real photos (no extra push handle, badges, emblems, reflectors, lights, stickers or text); plain surfaces stay plain."],
@@ -1934,7 +1944,13 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   const i = v.shots.indexOf(s);
   const prior = s.hook ? v.shots.filter((x) => !x.hook) : v.shots.slice(0, Math.max(0, i));
   const otherFamily = prior.some((x) => famOf(x, v) !== famOf(s, v)) && !prior.some((x) => famOf(x, v) === famOf(s, v));
-    const NOTES = "@@NOTES@@";
+  const NOTES = "@@NOTES@@";
+  const FRAME_PROMPT_MAX = frameModelOf(s).id === "sunburst" ? FRAME_PROMPT_LIMIT : Infinity;
+  const squeeze = (text: string) => FRAME_PROMPT_MAX < Infinity
+    ? SUNBURST_SQUEEZE.reduce((t, [r, w]) => t.replace(r, w), text).replace(/ {2,}/g, " ").trim()
+    : text;
+  const locationText = me ? sceneText(me.sc, me.ver, me.sh, s.layout ? itemSight(s.layout) : undefined) : "";
+  const variation = me ? sceneVariation(v, s, me.sc.outdoor) : "";
   const parts = [
     decor,
     allowedPropPrompt(shotSetDressing(v, s)),
@@ -1952,10 +1968,12 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     s.layout ? `3D BLOCKING (authoritative: the positions, poses and orientation below override any conflicting wording later in this prompt; whole-clip actions are shown at their first moment): ${blockingText(s.layout, rigOf(v), true)}` : "",
     s.layout?.bike && rigOf(v)?.footY !== undefined ? `Pedals: ${PEDAL_RULE}.` : "",
     castText(v, s),
-    me ? sceneText(me.sc, me.ver, me.sh, s.layout ? itemSight(s.layout) : undefined) : "",
-    me ? sceneVariation(v, s, me.sc.outdoor) : "",
+    locationText,
+    variation,
     otherFamily ? "This shot shows a different family from the earlier shots: different people and a different home; only the product is the same model." : "",
     specialText(v, s),
+    s.noviceCast !== undefined || s.layout?.source === NOVICE_AUTO_STAGE || s.layout?.source.startsWith("手动调整")
+      ? `Story context (3D positions, poses and cast take precedence): ${withoutFilmerGestures(s.description)}` : "",
     NOTES,
     s.hook?.selfie ? selfieFrameText(selfieWho(v, s)) : operatorPrompt(filmerText(v, s)),
     s.hook?.selfie ? "" : "Follow any scripted gaze or expression in the shot notes. Otherwise keep eyes on the product, hands or another person, not the lens.",
@@ -1968,11 +1986,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
       ? "Any packaging must match the packaging reference photos exactly; do not invent box designs or print."
       : "The product appears fully assembled and out of any box. No cardboard boxes, shipping boxes, product packaging or unwrapping anywhere in the image.",
     "No text, captions, watermarks or UI overlays in the image.",
-  ].filter(Boolean);
-  // Sunburst 的 prompt 上限 5000 字符：超了先缩短「画面细节」，其余规则一个字不删。Seedream 没有这个上限，不缩
-  const FRAME_PROMPT_MAX = frameModelOf(s).id === "sunburst" ? FRAME_PROMPT_LIMIT : Infinity;
-  // Sunburst 字数有限：先删重复的句子（别处已经写过的），场地描述才留得下
-  if (FRAME_PROMPT_MAX < Infinity) parts.forEach((x, k) => { if (x !== NOTES) parts[k] = SUNBURST_SQUEEZE.reduce((t, [r, w]) => t.replace(r, w), x).replace(/ {2,}/g, " ").trim(); });
+  ].filter(Boolean).map(squeeze);
   const lead = "Shot notes (wardrobe, expression, light and mood only; positions, actions and background come from above): ";
   // 衣服以家庭库为准、自拍画风以手机前置为准：补充文字里打架的句子直接删掉
   const notes0 = cleanShotNotes(withoutFilmerGestures(s.framePrompt.trim().replace(/^English:\s*/i, "")), {
@@ -1989,13 +2003,13 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
   };
   let out = build();
   // 还超：先去掉场景随机细节，再截短场地描述；产品、人物、3D 的句子不删，新手不用自己删字
-  if (out.length > FRAME_PROMPT_MAX && me) {
-    const i = parts.indexOf(sceneVariation(v, s, me.sc.outdoor));
+  if (out.length > FRAME_PROMPT_MAX && variation) {
+    const i = parts.indexOf(squeeze(variation));
     if (i >= 0) parts.splice(i, 1);
     out = build();
   }
-  if (out.length > FRAME_PROMPT_MAX && me) {
-    const sc = sceneText(me.sc, me.ver, me.sh, s.layout ? itemSight(s.layout) : undefined);
+  if (out.length > FRAME_PROMPT_MAX && locationText) {
+    const sc = squeeze(locationText);
     const i = parts.indexOf(sc);
     const keep = sc.length - (out.length - FRAME_PROMPT_MAX) - 2;
     if (i >= 0) parts[i] = keep > 120 ? `${sc.slice(0, keep).replace(/\s+\S*$/, "")}…` : `${sc.split(/(?<=\.)\s/)[0]}`;
@@ -2120,7 +2134,14 @@ function videoPromptOf(v: ShortVideo, s: ShortShot, followsGreybox = false): str
     allowedPropPrompt(shotSetDressing(v, s)),
     fullProductShot(s) ? PRODUCT_FRAMING_RULE : "",
     showsProduct(s) ? PRODUCT_LOGO_RULE : "",
-    shotHasPeople(s) ? `Scripted interaction: ${withoutFilmerGestures(s.description)}\n${PRODUCT_MOTION_RULE}` : "",
+    shotHasPeople(s) ? `Scripted interaction (the staged cast and positions take precedence): ${withoutFilmerGestures(s.description)}\n${PRODUCT_MOTION_RULE}` : "",
+    s.layout && (s.noviceCast !== undefined || s.layout.source === NOVICE_AUTO_STAGE || s.layout.source.startsWith("手动调整")) ?
+      `Opening 3D positions: ${blockingText(s.layout, rigOf(v), true)}` : "",
+    ...((s.layout?.sceneMotion ?? []).map((track) => {
+      const fig = figuresOf(s.layout!).findIndex((f) => `figure:${f.id}` === track.target);
+      const subject = track.target === "product" ? "Product" : `Person ${fig + 1}`;
+      return `${subject} follows the staged motion, with offsets in metres (room x, y, height) and heading change in degrees: ${track.keys.map((k) => `${Math.round(k.time * 100)}%: (${k.x}, ${k.y}, ${k.z}), ${k.yaw}°`).join("; ")}.`;
+    })),
   ].filter(Boolean).join("\n");
 }
 
@@ -2257,7 +2278,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const reference = kind === "video" && useReferenceVideo;
   const greybox = reference ? currentCameraExport(v, s) : undefined;
   const promptShot = greybox?.cameraPath && s.layout ? { ...s, layout: { ...s.layout, cameraPath: greybox.cameraPath } } : s;
-  let prompt = kind === "video" ? videoPromptOf(v, promptShot, reference) : kind === "scene" ? scenePromptOf(me!, !!sceneComp(v, s)) : framePromptOf(v, s);
+  let prompt = kind === "video" ? promptForVideo(v, promptShot, reference) : kind === "scene" ? scenePromptOf(me!, !!sceneComp(v, s)) : promptForFrame(v, s);
   if (reference) prompt += "\nUse the rendered reference video only for camera motion, subject movement and timing. Follow the whole motion path without copying the proxy geometry, materials or lighting. Preserve the first reference image's photorealistic appearance.";
   if (kind !== "scene" && hasChineseSpeech(prompt)) throw new Error(SPEECH_BLOCK);
   // 5000 字上限只有 Sunburst（首帧选 Sunburst、场地参考图）有；Seedream 不拦
@@ -2579,7 +2600,7 @@ export async function frameCheckAction(videoId: string, shotId: string): Promise
     const real = listAssets(v.projectId).some((a) => a.kind === "product_photo" || a.kind === "white_photo");
     if (!real && refs) out.push({ name: "没有产品实物照，只能参考 3D 渲染图，出来的车可能不像：到「产品资料」上传 2–3 张实物照", ok: false, warn: true });
     else out.push({ name: "产品照", ok: refs > 0 });
-    const fp = framePromptOf(v, s);
+    const fp = promptForFrame(v, s);
     out.push({ name: `提示词 ${fp.length} 字`, ok: fp.length <= frameLimit(frameModelOf(s).id) });
     if (!s.hook?.selfie && findTemplate(v.templateId).look !== "cinematic") {
       out.push({ name: "随手拍那句在提示词里", ok: /Handheld phone snapshot/.test(fp) });
@@ -2772,10 +2793,57 @@ export async function promptPreviewAction(
     const s = v?.shots.find((x) => x.id === shotId);
     if (!v || !s) return { error: "镜头不存在" };
     await ensureHandlebar(v.projectId);
-    return { result: { frame: framePromptOf(v, s), video: videoPromptOf(v, s) } };
+    return { result: { frame: promptForFrame(v, s), video: promptForVideo(v, s) } };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+function promptForFrame(v: ShortVideo, s: ShortShot) {
+  return s.novicePrompt?.frame || framePromptOf(v, s);
+}
+
+function promptForVideo(v: ShortVideo, s: ShortShot, reference = false) {
+  return s.novicePrompt?.video || videoPromptOf(v, s, reference);
+}
+
+export async function noviceShotDraftAction(videoId: string, shotId: string, input: {
+  description: string; camera: string; cast?: ShortShot["noviceCast"]; prompt?: ShortShot["novicePrompt"]; layout?: SetLayout;
+}, save = false, restage = false): Promise<Result<{ layout: SetLayout | null; frame: string; video: string; items: SceneItem[] }>> {
+  try {
+    const { v, s } = draftShot(videoId, shotId);
+    const description = input.description.trim().slice(0, 1200);
+    if (!description) throw new Error("请先写这一镜要拍什么。");
+    const allowed = castOf(v.families, s.family ?? 1)?.members ?? [];
+    const cast = input.cast?.filter((entry, index, all) => allowed.some((m) => m.id === entry.id) && all.findIndex((m) => m.id === entry.id) === index)
+      .slice(0, 4).map(({ id, action }) => ({ id, action: str(action, 200) }));
+    s.description = description;
+    s.camera = noviceCameraText(noviceCameraOf(input.camera));
+    s.noviceCast = cast;
+    if (cast) s.filmer = allowed.find((m) => memberKind(m) === "adult" && !cast.some((entry) => entry.id === m.id))?.id ?? "none";
+    s.novicePrompt = input.prompt && { frame: str(input.prompt.frame, 16000), video: str(input.prompt.video, 16000) };
+    if (Object.values(s.novicePrompt ?? {}).some((p) => hasChineseSpeech(p))) throw new Error(SPEECH_BLOCK);
+    const place = shotScene(v, s);
+    const items = place && !v.studioProductOnly ? noviceStageItems(place.ver.items, place.sh.theme, description) : [];
+    if (restage) {
+      const config = noviceStageConfig(v);
+      s.layout = stageNoviceShot(v, s, v.shots.indexOf(s), ensureScenes(v.projectId, listShortVideos(v.projectId)), config);
+    } else if (input.layout) {
+      const layout = cleanLayout(input.layout);
+      if (!layout) throw new Error("布景数据不完整");
+      s.layout = layout;
+      if (layout.move?.kind) s.camera = noviceCameraText({ ...noviceCameraOf(s.camera), move: layout.move.kind });
+    }
+    if (s.layout && !s.hook?.selfie) fitOp(s, s.layout.camPos[2], s.layout, !!place?.sc.outdoor);
+    await ensureHandlebar(v.projectId);
+    const result = { layout: s.layout, frame: promptForFrame(v, s), video: promptForVideo(v, s), items };
+    if (save) {
+      s.compFile = null;
+      saveShortVideo(v);
+      refresh(v);
+    }
+    return { result };
+  } catch (e) { return fail(e); }
 }
 
 export async function rewriteShotAction(
@@ -3440,8 +3508,8 @@ export async function brainShotInputs(videoId: string, shotId: string) {
   const comp = s.compFile ? path.join(dir, s.compFile) : null;
   return {
     product: productText(v.projectId),
-    framePrompt: framePromptOf(v, s),
-    videoPrompt: videoPromptOf(v, s),
+    framePrompt: promptForFrame(v, s),
+    videoPrompt: promptForVideo(v, s),
     blocking: s.layout ? blockingText(s.layout, rigOf(v)) : "",
     comp: comp && fs.existsSync(comp) ? comp : null,
     frame: frame && fs.existsSync(frame) ? frame : null,

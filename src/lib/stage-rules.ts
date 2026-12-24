@@ -211,7 +211,7 @@ export const holdsGrip = (f: FigureSpec, d: StagePose, rig: ProductRig) => gripC
 
 /** 平衡车（没有脚踏）立着、没人骑、没人拿、也没人扶：真实里会倒 */
 export const needsHolder = (d: StagePose, rig: ProductRig) =>
-  !!d.bike && rig.footY === undefined && isUpright(d) && !ridersOf(d).length && !carrierOf(d) && !d.figures.some((f) => holdsGrip(f, d, rig));
+  !!d.bike && rig.footY === undefined && isUpright(d) && !ridersOf(d).length && !carrierOf(d) && !d.figures.some((f) => holdsGrip(f, d, rig) || touchesSeat(f, d, rig));
 
 export function productPoint(d: Pick<StagePose, "bike"> & Partial<StagePose>, [x, y, z]: P3): P3 {
   const pitch = -rad(d.bikePitch || 0);
@@ -292,7 +292,7 @@ export const needsGripper = (d: StagePose, rig: ProductRig, cam?: [number, numbe
 export const gripsBoth = (f: Pick<FigureSpec, "action" | "actionEn">) => /双手|两[只隻]手|both hands|two hands/i.test(`${f.action ?? ""} ${f.actionEn ?? ""}`);
 
 /** 人站到车把一侧（离得近的那边）、面朝车、弯腰：双手各握一个握把，或一只手握近侧握把、一只手扶车把中间；动作文字不改 */
-export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, both: boolean, cam?: [number, number]): FigureSpec {
+export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, both: boolean, cam?: [number, number], clear?: (figure: FigureSpec) => boolean): FigureSpec {
   if (!d.bike) return who;
   const [g1, g2] = gripsOf(d, rig);
   const lat = [g1[0] - g2[0], g1[2] - g2[2]];
@@ -311,7 +311,7 @@ export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, bo
   const bend = who.kind === "adult" && /弯腰|俯身|bend\w*\s+(?:over|down)|lean\w*\s+(?:over|down)/i.test(`${who.action ?? ""} ${who.actionEn ?? ""}`);
   const base = presetPose(who.kind, bend ? "stand" : who.kind === "adult" ? "crouch" : "hold", rideOf(rig), who.h);
   let best: { f: FigureSpec; score: number } | undefined;
-  for (const scale of [1, 0.85, 0.7, 0.55, 0.4]) {
+  for (const scale of [1, 0.85, 0.7, 0.55, 0.4, ...(clear ? [1.25, 1.5, 1.75] : [])]) {
     const dist = preferred * scale;
     const cands = [side, -side].map((sg) => {
       const g = sg > 0 ? g1 : g2;
@@ -331,12 +331,16 @@ export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, bo
       const a = local(near);
       const b = local(both ? (near === g1 ? g2 : g1) : [(g1[0] + g2[0]) / 2, (g1[1] + g2[1]) / 2, (g1[2] + g2[2]) / 2]);
       const [L, R] = a[0] >= b[0] ? [a, b] : [b, a];
-      for (const height of [bend ? 0.93 : 1, 0.9, 0.8, 1.1, 0.7]) {
-        const f: FigureSpec = { ...who, dx, dy, yaw, pose: "hold", custom: { hip: [0, r3(base.hip[1] * height), 0], lean: bend ? 1 : base.lean, footL: base.footL, footR: base.footR, handL: L, handR: R } };
-        if (gripCount(f, d, rig) < (both ? 2 : 1)) continue;
-        const crowd = adultTooClose(f, d, cam) ? 2 : 0;
-        const score = viewScore(cam, bk, [P[0], -P[1]]) + crowd + (1 - scale) * 0.8 + Math.abs(1 - height) * 0.25;
-        if (!best || score < best.score - 0.01) best = { f, score };
+      for (const height of [bend ? 0.93 : 1, 0.9, 0.8, 1.1, 0.7, ...(clear ? [.62, .55] : [])]) {
+        for (const lean of [bend ? 1 : base.lean, ...(clear ? [.28, .45, .55] : [])]) {
+          const back = (lean > .25 ? -.06 : 0) * (who.h ?? (who.kind === "adult" ? 1.75 : 0.95));
+          const foot = ([x, y, z]: P3): P3 => [x * (clear && both ? 1.65 : 1), y, z + back];
+          const f: FigureSpec = { ...who, dx, dy, yaw, pose: "hold", custom: { hip: [0, r3(base.hip[1] * height), 0], lean, footL: foot(base.footL), footR: foot(base.footR), handL: L, handR: R } };
+          if (gripCount(f, d, rig) < (both ? 2 : 1) || (clear && !clear(f))) continue;
+          const crowd = adultTooClose(f, d, cam) ? 2 : 0;
+          const score = viewScore(cam, bk, [P[0], -P[1]]) + crowd + Math.abs(1 - scale) * 0.8 + Math.abs(1 - height) * 0.25 + Math.abs(lean - base.lean) * 0.3;
+          if (!best || score < best.score - 0.01) best = { f, score };
+        }
       }
     }
   }
@@ -347,20 +351,19 @@ export function gripHandlebar(d: StagePose, who: FigureSpec, rig: ProductRig, bo
 export const SEAT_RE = /(?:扶|摸|碰|按|托|拍)(?:了)?(?:一下|一把|住|着)?[^，。；,.;]{0,8}(?:车座|座椅|座垫|坐垫)|\b(?:steady|steadies|steadying|touch\w*|hold\w*|grab\w*)\b[^,.;]{0,20}\b(?:seat|saddle)\b/i;
 export const wantsSeat = (f: Pick<FigureSpec, "action" | "actionEn">) => SEAT_RE.test(f.action ?? "") || SEAT_RE.test(f.actionEn ?? "");
 function seatOf(d: StagePose, rig: ProductRig): P3 {
-  const y = rad(d.bikeYaw);
-  return [(d.bike?.[0] ?? 0) + Math.sin(y) * rig.seatBack, rig.seatY, -(d.bike?.[1] ?? 0) + Math.cos(y) * rig.seatBack];
+  return productPoint(d, rigLocal(rig, "seat"));
 }
-const touchesSeat = (f: FigureSpec, d: StagePose, rig: ProductRig) =>
+export const touchesSeat = (f: FigureSpec, d: StagePose, rig: ProductRig) =>
   (["handL", "handR"] as const).some((k) => {
     const h = f.custom?.[k];
-    return !!h && Math.hypot(...(figWorld(f, d, h).map((v, i) => v - seatOf(d, rig)[i]) as P3)) < 0.12;
+    return !!h && handReach(f, k, rideOf(rig)) >= 0 && Math.hypot(...(figWorld(f, d, h).map((v, i) => v - seatOf(d, rig)[i]) as P3)) < 0.12;
   });
 /** 写了扶车座、3D 里手还没在车座上的人（握车把、推车的另有摆法） */
 export const needsSeatHand = (d: StagePose, rig: ProductRig, cam?: [number, number]) =>
   d.bike ? d.figures.filter((f) => !f.onProduct && !isCarry(f.pose) && wantsSeat(f) && !wantsGrip(f) && !PUSH_RE.test(f.action ?? "") && (!touchesSeat(f, d, rig) || adultTooClose(f, d, cam))) : [];
 
 /** 扶车座：人站到车后面偏离镜头的那一边、面朝车头，一只手扶在车座后沿（孩子坐在座上也不挡、不跨车） */
-export function touchSeat(d: StagePose, f: FigureSpec, rig: ProductRig, cam?: [number, number]): FigureSpec {
+export function touchSeat(d: StagePose, f: FigureSpec, rig: ProductRig, cam?: [number, number], clear?: (figure: FigureSpec) => boolean): FigureSpec {
   if (!d.bike) return f;
   const y = rad(d.bikeYaw);
   const head = [-Math.sin(y), Math.cos(y)];
@@ -380,15 +383,21 @@ export function touchSeat(d: StagePose, f: FigureSpec, rig: ProductRig, cam?: [n
     [hx + lat[0] * side, hm + lat[1] * side],
     [hx - lat[0] * side, hm - lat[1] * side],
   ];
-  const P = cam ? cands.reduce((a, c) => (viewScore(cam, d.bike!, c) < viewScore(cam, d.bike!, a) - 0.01 ? c : a)) : cands[0];
-  // 面朝扶的那只手（车座后沿）
-  const yaw = r3(wrap((Math.atan2(hx - P[0], hm - P[1]) * 180) / Math.PI));
-  const th = Math.PI - rad(yaw);
-  const ox = hx - P[0];
-  const oz = -hm + P[1];
-  const hand: P3 = [r3(ox * Math.cos(th) - oz * Math.sin(th)), r3(rig.seatY + 0.03), r3(ox * Math.sin(th) + oz * Math.cos(th))];
-  const base = presetPose(f.kind, f.kind === "adult" && rig.seatY < 0.8 ? "crouch" : "hold", rideOf(rig), f.h);
-  return { ...f, pose: "hold", dx: r3(P[0] - bx), dy: r3(P[1] - by), yaw, custom: { hip: [0, base.hip[1], 0], lean: base.lean, footL: base.footL, footR: base.footR, [hand[0] >= 0 ? "handL" : "handR"]: hand } };
+  const pose = f.pose === "crouch" || (f.kind === "adult" && rig.seatY < 0.8) ? "crouch" : "hold";
+  const base = presetPose(f.kind, pose, rideOf(rig), f.h);
+  const options = [1, .85, .7, .55].flatMap((scale) => cands.flatMap(([x, y]) => {
+    const P: [number, number] = [hx + (x - hx) * scale, hm + (y - hm) * scale];
+    const yaw = r3(wrap((Math.atan2(hx - P[0], hm - P[1]) * 180) / Math.PI));
+    const th = Math.PI - rad(yaw);
+    const ox = hx - P[0];
+    const oz = -hm + P[1];
+    const hand: P3 = [r3(ox * Math.cos(th) - oz * Math.sin(th)), r3(rig.seatY + 0.03), r3(ox * Math.sin(th) + oz * Math.cos(th))];
+    return [1, .85, .7].flatMap((height) => [base.lean, .5, .75].map((lean) => {
+      const figure: FigureSpec = { ...f, pose, dx: r3(P[0] - bx), dy: r3(P[1] - by), yaw, custom: { ...base, hip: [0, base.hip[1] * height, 0], lean, [hand[0] >= 0 ? "handL" : "handR"]: hand } };
+      return { figure, score: 2 * viewScore(cam, d.bike!, P) + (1 - scale) + (1 - height) + Math.abs(lean - base.lean) * .35 };
+    }));
+  })).filter(({ figure }) => touchesSeat(figure, d, rig) && (!clear || clear(figure)));
+  return options.sort((a, b) => a.score - b.score)[0]?.figure ?? f;
 }
 
 /** 动作写了推车（不是推人）：人站到车后面、双手扶靠背推 */
@@ -428,7 +437,7 @@ export function pushFromBehind(d: StagePose, f: FigureSpec, rig: ProductRig, cam
  * 每次改完摆位都过一遍：有人拿车 → 车挂到手上；车不是立着的 → 骑车的人自动下车（站到车旁）；
  * 多人骑 → 只留第一个。返回新的摆位和要告诉用户的话（显示在刚点的按钮旁边）。
  */
-export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items: SceneItem[] = [], cam?: [number, number], members: Pick<CastOption, "id" | "name">[] = [], len = 0.8): { doc: T; notes: string[] } {
+export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items: SceneItem[] = [], cam?: [number, number], members: Pick<CastOption, "id" | "name">[] = [], len = 0.8, keepStoryPose = false): { doc: T; notes: string[] } {
   const notes: string[] = [];
   let out: T = d;
   const carriers = d.bike ? d.figures.filter((f) => !f.onProduct && isCarry(f.pose)) : [];
@@ -465,13 +474,13 @@ export function normalizeStage<T extends StagePose>(d: T, rig: ProductRig, items
     out = { ...out, figures: out.figures.map((f) => (seaters.includes(f) ? touchSeat(out, f, rig, cam) : f)) };
     notes.push(`${seaters.map((f) => figName(d.figures, f, members)).join("、")}写了扶车座：已站到车座旁边（从镜头看不挡车），一只手扶住车座`);
   }
-  if (needsHolder(out, rig)) {
+  if (!keepStoryPose && needsHolder(out, rig)) {
     const h = holdUpright(out, rig, members);
     out = { ...out, ...h.doc };
     notes.push(h.note);
   }
   if (out.bike) {
-    const c = clearOfProduct(out.figures, out.bikeYaw, len);
+    const c = clearOfProduct(out.figures, out.bikeYaw, len, (f) => touchesSeat(f, out, rig));
     if (c.moved.length) {
       out = { ...out, figures: c.figures };
       notes.push(`${c.figures.filter((f) => c.moved.includes(f.id)).map((f) => figName(c.figures, f, members)).join("、")}撞进产品里或和别人叠在一起，已自动挪开`);

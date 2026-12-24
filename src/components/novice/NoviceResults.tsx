@@ -6,6 +6,7 @@ import { RecoverableImage } from "@/components/RecoverableImage";
 import { quoteJobAction, renderShortAction, runJobAction, shotStageAction, studioStateAction, type StageAction, type StudioState } from "@/app/short-actions";
 import { frameModelOf, shotHasPeople, type Quote, type ShortShot, type ShortVideo } from "@/lib/shorts";
 import { noviceHref } from "@/lib/novice-flow";
+import { noviceBeat } from "@/lib/novice-draft";
 import { noviceError } from "@/lib/novice-error";
 import { useRunPoll } from "@/lib/use-run-poll";
 import { useUpdateDraft } from "@/lib/use-update-draft";
@@ -82,11 +83,11 @@ export function NoviceResults({ video, initialShot, finalUrl, arkReady, hfReady,
       <article className="nv-card space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2>检查与生成</h2>
           {v.shots.length ? <label className="nv-sub">镜头 <select value={s.id} disabled={busy} onChange={(e) => { setShotId(e.target.value); setApproval(null); setMessage(""); }}>
-            {v.shots.map((shot, i) => <option value={shot.id} key={shot.id}>{i + 1} · {shot.beat}</option>)}
+            {v.shots.map((shot, i) => <option value={shot.id} key={shot.id}>{i + 1} · {noviceBeat(shot.beat)}</option>)}
           </select></label> : null}
         </div>
         {!s ? <p className="nv-sub">还没有镜头。请先到第 1 步创建有镜头的新短片，或在专家模式编辑这条短片。</p> : <>
-          <p className="nv-sub">{s.beat} · {run && !run.error ? "正在生成，请稍候" : activeStages[s.stage]}</p>
+          <p className="nv-sub">{noviceBeat(s.beat)} · {run && !run.error ? "正在生成，请稍候" : activeStages[s.stage]}</p>
           {run?.error ? <p className="nv-error" role="alert">{noviceError(run.error)}</p> : null}
           {s.stage === "draft" ? s.compFile || s.hook?.scene === "car"
             ? <button type="button" className="nv-primary" disabled={busy} onClick={() => stage("confirm_comp")}>确认三维构图</button>

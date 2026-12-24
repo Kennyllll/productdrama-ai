@@ -3,7 +3,7 @@ import { cameraPreset, rebaseCameraPath, sampleCamera } from "@/lib/camera-path"
 import { productProxySize, type MotionKey } from "@/lib/scene-motion";
 import { fitPeople, lowerProductFrame, MAX_GROUND_PCT, productGroundPct, productPresentation } from "@/lib/shorts-set";
 import { project } from "@/lib/brain-camera";
-import { figuresOf, type P3 } from "@/lib/figures";
+import { figureDims, figuresOf, presetPose, type P3 } from "@/lib/figures";
 import { itemAt, productPoint, wallBetween } from "@/lib/stage-rules";
 import type { SceneItem } from "@/lib/shorts-scenes";
 
@@ -49,7 +49,9 @@ export function autoFrameNovice(layout: SetLayout, length: number, height: numbe
     const riding = f.onProduct && !!layout.bike;
     const px = x + (riding ? 0 : f.dx), py = y + (riding ? 0 : f.dy);
     const foot = riding ? (layout.bikeLift ?? 0) : (f.lift ?? 0);
-    const head = riding ? Math.max(height, foot + h * 0.9) : foot + h * (f.pose === "sit" ? 0.62 : f.pose === "crouch" ? 0.72 : 1);
+    const d = figureDims(f.kind, f.h);
+    const pose = { ...presetPose(f.kind, f.pose, undefined, f.h), ...f.custom };
+    const head = riding ? Math.max(height, foot + h * 0.9) : foot + pose.hip[1] + (d.torso + d.neck + d.headR) * Math.cos(pose.lean) + d.headR;
     return [-half, half].flatMap((dx) => [-half, half].flatMap((dy): P3[] =>
       [[px + dx, py + dy, foot], [px + dx, py + dy, head]]));
   });

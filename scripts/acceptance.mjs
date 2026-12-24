@@ -13,11 +13,13 @@ const output = path.resolve(process.env.PD_ACCEPTANCE_OUTPUT || path.join(os.hom
 fs.mkdirSync(output, { recursive: true });
 const run = fs.mkdtempSync(path.join(output, "run-"));
 const app = path.join(run, "app");
+const built = process.env.PD_ACCEPTANCE_BUILT === "1";
 const report = path.join(output, "验收报告.md");
 const results = [];
 const images = [];
 const processes = [];
 const env = { PATH: process.env.PATH, HOME: run, NEXT_TELEMETRY_DISABLED: "1", PD_TRIAL_BUDGET: "0.01",
+  PD_ACCEPTANCE_KB002_GLB: process.env.PD_ACCEPTANCE_KB002_GLB ? path.resolve(process.env.PD_ACCEPTANCE_KB002_GLB) : "",
   NODE_OPTIONS: `--import=${new URL("./acceptance-provider.mjs", import.meta.url).href}` };
 let ws;
 
@@ -67,6 +69,11 @@ try {
   fs.symlinkSync(path.join(repo, "node_modules"), path.join(app, "node_modules"));
   for (const entry of ["src", "public", "tsconfig.json", "package.json", "next.config.ts", "postcss.config.mjs"])
     fs.cpSync(path.join(repo, entry), path.join(app, entry), { recursive: true });
+  if (built) {
+    const build = path.join(repo, ".next");
+    assert.ok(fs.existsSync(path.join(build, "BUILD_ID")), "请先运行 npm run build");
+    fs.cpSync(build, path.join(app, ".next"), { recursive: true, filter: (file) => file !== path.join(build, "cache") });
+  }
   const fixtureData = JSON.parse(fixture());
   const port = await new Promise((resolve, reject) => {
     const server = net.createServer().on("error", reject).listen(0, "127.0.0.1", () => {
@@ -75,7 +82,7 @@ try {
     });
   });
   const base = `http://127.0.0.1:${port}`;
-  launch(process.execPath, [path.join(repo, "node_modules/next/dist/bin/next"), "dev", "-H", "127.0.0.1", "-p", String(port)], "server.log", app);
+  launch(process.execPath, [path.join(repo, "node_modules/next/dist/bin/next"), built ? "start" : "dev", "-H", "127.0.0.1", "-p", String(port)], "server.log", app);
   await until(async () => fetch(base + "/make", { signal: AbortSignal.timeout(2000) }).then((r) => r.ok).catch(() => false), "本地服务", 70000);
   const chrome = process.env.CHROME_BIN || ["google-chrome", "chromium", "chromium-browser", path.join(os.homedir(), ".local/bin/google-chrome")]
     .find((bin) => spawnSync(bin, ["--version"], { encoding: "utf8" }).status === 0);
@@ -222,6 +229,11 @@ try {
     await click("创建短片，查看自动摆位 →");
   });
   const nav = 'nav[aria-label="选择镜头"]';
+  const chooseShot = (i) => until(() => ev(`(()=>{const el=document.querySelectorAll(${q(nav + " button")})[${i}];if(!el||el.disabled||!Object.keys(el).some(k=>k.startsWith("__reactProps")))return false;if(el.getAttribute("aria-current")!=="true"){el.click();return false}return document.querySelector("canvas[data-world]")?.width>100})()`), `第 ${i + 1} 镜`);
+  const shotSaved = () => until(() => ev(`document.querySelector(${q(nav)}+" [aria-current=true]")?.innerText.includes("已保存")`), "当前镜头已保存");
+  const modelReady = () => env.PD_ACCEPTANCE_KB002_GLB
+    ? until(() => ev('!!document.querySelector("canvas[data-model-ready=true]")'), "已加载真实 KB002 模型")
+    : Promise.resolve();
   let video;
   await check("三镜自动摆位、完整且足够大的产品、扶车/骑行、拍摄者不出镜、英文台词", async () => {
     await has("已自动摆好");
@@ -230,6 +242,44 @@ try {
     assert.ok(video);
     fixture("verify", video, fixtureData.family);
     await picture("06-自动摆位.png");
+    for (const i of [0, 1, 2]) {
+      await chooseShot(i);
+      await modelReady();
+      await ev('document.querySelector("canvas[data-world]").scrollIntoView({block:"center"})');
+      await picture(`14-第${i + 1}镜-摆位.png`);
+    }
+    await chooseShot(0);
+  });
+  await check("旧第 2 镜双手没有碰到车把：自动摆位重做，手调修正保留机位", async () => {
+    await chooseShot(1);
+    const url = await ev("location.href");
+    const reload = () => cdp("Page.navigate", { url: url + "&legacy=" + Date.now() });
+    fixture("legacy-auto", video);
+    await reload();
+    await has("旧摆位里人物的手没有碰到车，已重新摆好");
+    await has("遇到难题");
+    await has("扶住车把");
+    await modelReady();
+    await ev('document.querySelector("canvas[data-world]").scrollIntoView({block:"center"})');
+    await picture("16-旧第2镜自动修正.png");
+    await click("保存这一镜");
+    await shotSaved();
+    fixture("legacy-fixed", video);
+    const camera = fixture("legacy-manual", video);
+    await reload();
+    await has("这一镜人没扶到车，点此修正");
+    await modelReady();
+    await ev('document.querySelector("canvas[data-world]").scrollIntoView({block:"center"})');
+    await picture("17-旧第2镜手动修正前.png");
+    await click("这一镜人没扶到车，点此修正");
+    await has("扶住车把");
+    await modelReady();
+    await ev('document.querySelector("canvas[data-world]").scrollIntoView({block:"center"})');
+    await picture("18-旧第2镜手动修正后.png");
+    await click("保存这一镜");
+    await shotSaved();
+    assert.deepEqual(JSON.parse(fixture("legacy-fixed", video)), JSON.parse(camera));
+    await chooseShot(0);
   });
   await check("选择产品动作和运镜立即预览；结束后只播放一次", async () => {
     const canvasChange = async (value, selector, desc) => {
@@ -268,17 +318,52 @@ try {
     await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
     await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     const before = await ev(`document.querySelector("canvas[data-camera]").toDataURL()`);
+    await ev(`[...document.querySelectorAll("details")].find(d=>d.querySelector("summary")?.innerText==="查看最终生成提示词").open=true`);
+    const promptSelector = '[aria-label="第一张画面提示词"]';
+    const beforePrompt = await until(() => ev(`document.querySelector(${q(promptSelector)})?.value`), "打开首帧提示词");
     const handle = await until(() => ev(`(()=>{const el=document.querySelector("[data-handle=zoom]"); if(!el || !el.getClientRects().length)return false;el.scrollIntoView({block:"center"});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`), "相机变焦手柄");
     await cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...handle, button: "left", buttons: 1, clickCount: 1 });
-    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: handle.x - 4, y: handle.y, button: "left", buttons: 1 });
-    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x - 4, y: handle.y, button: "left", clickCount: 1 });
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: handle.x + 4, y: handle.y, button: "left", buttons: 1 });
+    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x + 4, y: handle.y, button: "left", clickCount: 1 });
     await until(() => ev(`document.querySelector("canvas[data-camera]").toDataURL()!==${q(before)}`), "实时相机预览变化");
+    await until(() => ev(`!!document.querySelector(${q(promptSelector)})?.value && document.querySelector(${q(promptSelector)}).value!==${q(beforePrompt)}`), "提示词随相机手柄更新");
     await picture("07-相机手柄.png");
     await click("保存这一镜");
-    await has("已保存");
+    await shotSaved();
     await cdp("Page.reload");
-    await has("已保存");
+    await shotSaved();
     fixture("saved", video);
+  });
+  await check("自定义故事按镜编辑；增减人物可重新摆位并更新最终提示词", async () => {
+    await until(() => ev(`document.querySelector('nav[aria-label="制作步骤"] a[href*="step=2"]')?.click() || location.search.includes("step=2")`), "回到第 2 步");
+    await chooseShot(2);
+    const people = '[aria-label="出镜人物"] input';
+    const editor = 'details textarea[maxlength="1200"]';
+    const framePrompt = '[aria-label="第一张画面提示词"]';
+    const setText = (selector, value) => ev(`(()=>{const el=document.querySelector(${q(selector)});Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,${q(value)});el.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+    const active = await ev(`[...document.querySelectorAll(${q(people)})].findIndex(e=>e.checked)`);
+    assert.ok(active >= 0);
+    await setText(editor, "蓝色扶手上有一道晨光。");
+    await ev(`document.querySelectorAll(${q(people)})[${active}].click()`);
+    await has("没有出镜人物，只拍产品");
+    await ev(`[...document.querySelectorAll("details")].find(d=>d.querySelector("summary")?.innerText==="查看最终生成提示词").open=true`);
+    await until(() => ev(`document.querySelector('[aria-label="第一张画面提示词"]')?.value.includes("No people are in the frame")`), "零人画面提示词");
+    const name = await ev(`document.querySelectorAll(${q(people)})[${active}].parentElement.innerText.trim()`);
+    const manualPrompt = "Keep the chosen composition, with soft morning light.";
+    await setText(framePrompt, manualPrompt);
+    await has("手动修改，不随摆位变化");
+    await setText(editor, `${name} 双手扶住车把，抬头看前方。`);
+    await ev(`document.querySelectorAll(${q(people)})[${active}].click()`);
+    await has("扶住车把");
+    assert.equal(await ev(`document.querySelector(${q(framePrompt)})?.value`), manualPrompt);
+    await click("恢复自动提示词");
+    await until(() => ev(`document.querySelector('[aria-label="第一张画面提示词"]')?.value.includes("抬头看前方")`), "故事和重新加入的人进入提示词");
+    await modelReady();
+    await ev('document.querySelector("canvas[data-world]").scrollIntoView({block:"center"})');
+    await picture("15-自定义故事与摆位.png");
+    await click("保存这一镜");
+    await shotSaved();
+    await chooseShot(0);
   });
   await check("先显示完整报价；超试用额度不能确认；取消后零任务零消费", async () => {
     await until(() => ev(`document.querySelector('nav[aria-label="制作步骤"] a[href*="step=3"]')?.click() || location.search.includes("step=3")`), "成片步骤");

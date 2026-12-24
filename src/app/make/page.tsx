@@ -21,6 +21,7 @@ import { runningOf } from "@/lib/shorts-runs";
 import { ensureScenes } from "@/lib/shorts-scenes-repo";
 import { listTemplates } from "@/lib/shorts-templates-repo";
 import { SHORT_TEMPLATES, shortTemplateDisplay } from "@/lib/shorts";
+import { noviceBeat } from "@/lib/novice-draft";
 import { productGapsOf } from "@/lib/product-readiness-repo";
 import "./novice.css";
 
@@ -80,9 +81,9 @@ export default async function MakePage({ searchParams }: { searchParams: Promise
     {step === 3 && project && video ? <NoviceResults key={video.id} video={video} initialShot={query.shot} finalUrl={exportUrl}
       arkReady={arkPublicInfo().configured} hfReady={hfPublicInfo().configured} falReady={Boolean(getFalKey())} running={runningOf(video.id, (id) => getJob(id)?.status === "completed")} /> : null}
     {offerSetup && photos ? <NoviceCreate key={offerSetup.id} product={{ id: offerSetup.id, name: offerSetup.name }}
-      styles={[...SHORT_TEMPLATES.map((t) => ({ id: t.id, label: shortTemplateDisplay(t).label, shots: t.beats.map((b) => ({ beat: b.label.replace(/CTA/g, "引导字幕"), description: b.hint, useSeconds: b.seconds, caption: "" })) })),
+      styles={[...SHORT_TEMPLATES.map((t) => ({ id: t.id, label: shortTemplateDisplay(t).label, shots: t.beats.map((b) => ({ beat: noviceBeat(b.label), description: b.hint, useSeconds: b.seconds, caption: "" })) })),
         ...listTemplates().map((t) => ({ id: `tpl:${t.id}`, label: `${t.name}（我的模板）`, theme: t.theme, themeText: t.themeText,
-          resolution: t.resolution, shots: t.shots.map(({ beat, description, useSeconds, caption }) => ({ beat, description, useSeconds, caption })) }))]}
+          resolution: t.resolution, shots: t.shots.map(({ beat, description, useSeconds, caption }) => ({ beat: noviceBeat(beat), description, useSeconds, caption })) }))]}
       families={photos.families}
       scenes={photos.scenes}
       colors={[{ id: "", name: "产品原色" }, ...listColors(offerSetup.id)].map((c) => ({

@@ -11,9 +11,10 @@ import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
 import { frameShot, MOVES } from "@/lib/shorts-set";
 import { autoFrameNovice, frameNoviceLayout, NOVICE_ACTIONS, NOVICE_MOVE_DESCRIPTIONS, noviceActionKeys, noviceActionOf, noviceCameraPreset } from "@/lib/novice-framing";
 import { dragSceneObject, type HandleObject, type SceneHandle } from "@/lib/novice-handles";
+import { noviceMotionIssues, noviceMotionPose, noviceStagePose, noviceWantsGrip } from "@/lib/novice-contact";
 import { alignCameraStart, cameraDuration, cameraFrameCount, cameraFrameSize, cameraPose, cameraPreset, cameraStart, cleanCameraPath, MAX_CAMERA_BATCH, MAX_CAMERA_KEYS, MAX_CAMERA_UPLOAD, rebaseCameraPath, sampleCamera, type CameraPath, type CameraPose } from "@/lib/camera-path";
 import type { SceneItem } from "@/lib/shorts-scenes";
-import { itemAt, itemLabel, roomBox, wallBetween } from "@/lib/stage-rules";
+import { gripCount, itemAt, itemLabel, roomBox, touchesSeat, wallBetween, wantsSeat } from "@/lib/stage-rules";
 import { buildFigure, buildScene } from "@/components/shorts/scene-mesh";
 import { estimateRig, figuresOf, KB002_RIG, rideOf, type FigureSpec, type ProductRig, type RideKind } from "@/lib/figures";
 import { OP_POSES, parseOp } from "@/lib/shorts-operator";
@@ -106,6 +107,7 @@ export function Set3D({
   live,
   captureSignal = 0,
   onDirty,
+  onLayoutChange,
   onCam,
   otherDirty = false,
   camSet,
@@ -160,6 +162,7 @@ export function Set3D({
   captureSignal?: number;
   /** 机位有没有没保存的改动（同页离开提醒用） */
   onDirty?: (dirty: boolean) => void;
+  onLayoutChange?: (layout: SetLayout) => void;
   /** 机位还没保存时也告诉外面（3D 视窗里的相机框、摆法检查跟着变） */
   onCam?: (c: Pick<SetLayout, "camPos" | "lookAt" | "lens">) => void;
   /** 同页别的编辑器有没保存的改动：切镜头时一起提醒 */
@@ -266,17 +269,17 @@ export function Set3D({
   }, [operators, code]);
 
   /** 地图自动缩放：机位、看向点和房间（地板 / 墙）都框进来 */
-  const recenter = (l: SetLayout, items: SceneItem[] | null = shotItems) => {
+  const recenter = (l: SetLayout, items: SceneItem[] | null = shotItems, overview = false) => {
     const c = toV(l.camPos);
     const t = toV(l.lookAt);
-    if (novice) {
+    if (novice && !overview) {
       const [x, y] = l.bike ?? [0, 0];
       const subjects = [...(l.bike ? [new THREE.Vector3(x, 0, -y)] : []),
         ...figuresOf(l).map((f) => new THREE.Vector3(x + (f.onProduct ? 0 : f.dx), 0, -y - (f.onProduct ? 0 : f.dy)))];
       const bounds = new THREE.Box3().setFromPoints([c, t, ...subjects]);
       const center = bounds.getCenter(new THREE.Vector3());
       const size = bounds.getSize(new THREE.Vector3());
-      viewRef.current = { cx: center.x, cz: center.z, span: Math.max(2.8, Math.hypot(size.x, size.z) * 0.9 + size.y * 0.7) };
+      viewRef.current = { cx: center.x, cz: center.z, span: Math.max(2.4, Math.hypot(size.x, size.z) * 0.83 + size.y * 0.42) };
       return;
     }
     const room = items?.length ? roomBox(items) : null;
@@ -289,7 +292,7 @@ export function Set3D({
       return;
     }
     const dist = Math.min(c.distanceTo(t), 40);
-    viewRef.current = { cx: (c.x + t.x) / 2, cz: (c.z + t.z) / 2, span: Math.max(novice ? 3 : 12, dist * (novice ? 1.35 : 2.2)) };
+    viewRef.current = { cx: (c.x + t.x) / 2, cz: (c.z + t.z) / 2, span: Math.max(novice ? 8 : 12, dist * 2.2) };
   };
 
   const outside = shotItems?.length ? wallBetween([layout.camPos[0], layout.camPos[1]], layout.camPos[2], shotItems) : null;
@@ -426,12 +429,11 @@ export function Set3D({
         mesh.rotation.z = Math.atan2(ax - bx, by - ay);
       };
       const grip = rigRef.current;
-      const barHeight = Math.min(height * 0.96, grip.gripY);
-      tube(-edge, radius, grip.gripFwd, middle);
-      tube(edge, radius, grip.gripFwd, barHeight);
-      tube(-grip.seatBack, middle * 0.66, -grip.seatBack, grip.seatY);
-      part(new THREE.BoxGeometry(length * 0.2, height * 0.06, width * 0.55), -grip.seatBack, grip.seatY, 0, rubber);
-      part(new THREE.BoxGeometry(length * 0.08, height * 0.07, width), grip.gripFwd, barHeight, 0, rubber);
+      tube(edge, radius, -grip.gripFwd, middle);
+      tube(-edge, radius, -grip.gripFwd, grip.gripY);
+      tube(grip.seatBack, middle * 0.66, grip.seatBack, grip.seatY);
+      part(new THREE.BoxGeometry(length * 0.2, height * 0.06, width * 0.55), grip.seatBack, grip.seatY, 0, rubber);
+      part(new THREE.BoxGeometry(length * 0.08, height * 0.07, grip.gripX * 2 + width * 0.08), -grip.gripFwd, grip.gripY, 0, rubber);
     } else {
       const proxy = novice ? new THREE.CylinderGeometry(0.5, 0.5, 1, 32).scale(...dimensions) : new THREE.BoxGeometry(...dimensions);
       part(proxy, 0, height / 2, 0);
@@ -625,6 +627,7 @@ export function Set3D({
       }
       const figs = figuresOf(l);
       const rg = rigRef.current;
+      const novicePose = novice ? noviceMotionPose(l, rg, motionTime) : null;
       const key = JSON.stringify([figs, rg, hasBike]);
       if (key !== figKey) {
         figKey = key;
@@ -650,6 +653,10 @@ export function Set3D({
         if (f.onProduct && hasBike) {
           mount.position.copy(bike.position);
           mount.rotation.copy(bike.rotation);
+        } else if (novicePose) {
+          const at = novicePose.figures[i];
+          mount.position.set((novicePose.bike?.[0] ?? 0) + at.dx, at.lift ?? 0, -((novicePose.bike?.[1] ?? 0) + at.dy));
+          mount.rotation.y = Math.PI - at.yaw * Math.PI / 180;
         } else {
           const m = subject(`figure:${f.id}`);
           mount.position.set((l.bike?.[0] ?? 0) + f.dx + m.x, (f.lift ?? 0) + m.z, -((l.bike?.[1] ?? 0) + f.dy + m.y));
@@ -1037,6 +1044,9 @@ export function Set3D({
     onDirty?.(dirty);
   }, [dirty, onDirty]);
   useEffect(() => {
+    onLayoutChange?.(layout);
+  }, [layout, onLayoutChange]);
+  useEffect(() => {
     if (!trial) onCam?.({ camPos: layout.camPos, lookAt: layout.lookAt, lens: layout.lens });
   }, [layout.camPos, layout.lookAt, layout.lens, onCam, trial]);
   useEffect(() => {
@@ -1134,7 +1144,12 @@ export function Set3D({
     else scrub(0);
   };
   const currentAction = noviceActionOf(motionKeys);
-  const productPose = target === "product" && (figuresOf(layout).some((f) => f.onProduct) ? "骑行" : figuresOf(layout).some((f) => f.pose === "hold") ? "扶住产品" : "");
+  const contact = novice ? noviceStagePose(layout) : null;
+  const motionIssues = novice ? noviceMotionIssues(layout, rigUse, dims) : null;
+  const holder = contact?.figures.some((f) => gripCount(f, contact, rigUse) === 2 && !motionIssues?.lostGrip.has(f.id) && !motionIssues?.overlap.has(f.id));
+  const productPose = target === "product" && contact?.bike ? contact.figures.some((f) => f.onProduct) ? "骑行" : holder ? "扶住车把" : "" : "";
+  const missingGrip = rideKind !== "other" && contact?.bike && contact.figures.some((f) =>
+    noviceWantsGrip(f) ? gripCount(f, contact, rigUse) < 2 : wantsSeat(f) && !touchesSeat(f, contact, rigUse));
   const currentMove = shot.selfie ? "static" : layout.move?.kind ?? "";
   const selectedFigure = figuresOf(layout).find((f) => `figure:${f.id}` === selectedObject);
   const selectedLabel = selectedObject === "camera" ? "相机" : selectedObject === "product" ? "产品" : selectedFigure?.kind === "adult" ? "大人" : "小孩";
@@ -1143,7 +1158,14 @@ export function Set3D({
     const tracks = (layout.sceneMotion ?? []).filter((track) => track.target !== target);
     const keys = noviceActionKeys(action);
     if (keys.length) tracks.push({ target, keys });
-    update({ sceneMotion: tracks.length ? tracks : undefined });
+    const sceneMotion = tracks.length ? tracks : undefined;
+    const issues = noviceMotionIssues({ ...layout, sceneMotion }, rigUse, dims);
+    if (issues.lostGrip.size || issues.overlap.size) {
+      setMsg(issues.lostGrip.size ? "这个动作会让手离开车把。请保持人物原位，或改动产品，让人物跟着产品移动。" : "这个动作会让人物与产品重叠。请先拉开距离，再试一次。");
+      return;
+    }
+    setMsg("");
+    update({ sceneMotion });
     previewOnce();
   };
   const alignment = (
@@ -1345,7 +1367,7 @@ export function Set3D({
       <div className={novice ? "nv-view-pair" : compact ? "grid items-start gap-3" : "grid gap-4 xl:grid-cols-2"}>
         <figure>
           <figcaption className="mb-1 text-xs text-neutral-400">{novice ? "相机画面 · 实时预览" : "摄影机画面（按当时的机位、焦段实时算）"}</figcaption>
-          <canvas ref={camCanvas} data-camera={novice || undefined} className={`${layout.aspect < 1 ? "mx-auto max-w-sm" : ""} w-full rounded-lg border border-white/10 bg-black`} style={{ aspectRatio: String(layout.aspect) }} />
+          <canvas ref={camCanvas} data-camera={novice || undefined} data-model-ready={novice && glbUrl && modelReady ? "true" : undefined} className={`${layout.aspect < 1 ? "mx-auto max-w-sm" : ""} w-full rounded-lg border border-white/10 bg-black`} style={{ aspectRatio: String(layout.aspect) }} />
         </figure>
         {(() => {
           const map = (
@@ -1383,7 +1405,8 @@ export function Set3D({
               <button type="button" aria-label="缩小地图" className="rounded bg-black/70 px-2 py-1 text-white hover:bg-black" onClick={() => (viewRef.current.span = Math.min(400, viewRef.current.span * 1.25))}>
                 −
               </button>
-              <button type="button" className="rounded bg-black/70 px-2 py-1 text-white hover:bg-black" onClick={() => recenter(layout)}>
+              {novice ? <button type="button" className="nv-button" onClick={() => recenter(layout)}>聚焦摆位</button> : null}
+              <button type="button" className="rounded bg-black/70 px-2 py-1 text-white hover:bg-black" onClick={() => recenter(layout, shotItems, true)}>
                 回到全景
               </button>
             </div>
@@ -1411,6 +1434,7 @@ export function Set3D({
 
       {novice ? <>
         <div className="nv-row flex-wrap">
+          {motionTargets.length > 1 ? <label>动作对象 <select value={target} onChange={(e) => setMotionTarget(e.target.value)}>{motionTargets.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}</select></label> : null}
           <label>动作{target ? ` · ${motionTargets.find((item) => item.id === target)?.label ?? ""}` : ""} <select value={currentAction} data-novice-action disabled={!target || Boolean(shot.locked) || pending} onChange={(e) => applyActionPreset(e.target.value as keyof typeof NOVICE_ACTIONS)}>
             {currentAction === "custom" ? <option value="custom" disabled>{productPose || "自定义动作"}</option> : null}
             {Object.entries(NOVICE_ACTIONS).map(([id, { label, description }]) => <option value={id} key={id}>{label} · {description}（{seconds} 秒）</option>)}
@@ -1425,6 +1449,9 @@ export function Set3D({
           {!shot.locked && (dirty || !shot.edited || shot.needsCapture) ? <button type="button" className="nv-primary" disabled={pending} onClick={() => save(layout)}>{pending ? "正在保存…" : "保存这一镜"}</button> : null}
         </div>
         {msg || drawError || modelError ? <p className="nv-sub" role="status">{drawError || modelError || msg}</p> : null}
+        {motionIssues?.overlap.size || motionIssues?.lostGrip.size || missingGrip ? <p className="nv-error">
+          {motionIssues?.overlap.size ? "人物之间或人物与产品可能重叠。" : ""}{motionIssues?.lostGrip.size || missingGrip ? "人物的手没有持续接触车把或车座。" : ""}可点「一键摆好」或手动调整。
+        </p> : null}
         {(!shot.locked && alignment) || shot.cameraExport ? <details className="nv-sub">
           <summary>更多预览工具</summary>
           {!shot.locked ? alignment : null}

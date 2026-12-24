@@ -181,6 +181,8 @@ export interface ShortShot {
   operator?: string;
   framePrompt: string;
   motionPrompt: string;
+  noviceCast?: { id: string; action: string }[];
+  novicePrompt?: { frame?: string; video?: string };
   stage: ShotStage;
   /** 返工时写下的问题；新版本出来后逐条和旧版对照，全部“已解决”才能采用 */
   issues?: ShotIssue[];

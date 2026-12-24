@@ -26,6 +26,8 @@ import { rebaseCameraPath } from "@/lib/camera-path";
 import { NoviceStage } from "@/components/novice/NoviceStage";
 import { NOVICE_AUTO_STAGE, noviceStageItems } from "@/lib/novice-stage";
 import { noviceStageConfig, stageNoviceShot } from "@/lib/novice-stage-repo";
+import { noviceBeat } from "@/lib/novice-draft";
+import { noviceHandAdjusted, noviceMissingContact } from "@/lib/novice-contact";
 
 export interface ShortSetPageProps {
   params: Promise<{ id: string; videoId: string }>;
@@ -97,7 +99,7 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
     };
     const others = fam.filter((m) => !(stage[s.id].members ?? []).some((x) => x.id === m.id));
     // 没摆过、或摆过但一个人都没有（分镜写了人）：按分镜文字摆人
-    if (!s.layout?.figures?.length) {
+    if ((!novice || s.noviceCast === undefined) && !s.layout?.figures?.length) {
       const c = castLayout(stage[s.id].layout, nameRoles(`${s.camera} ${s.description}`, fam), stage[s.id].members ?? [], stage[s.id].productLen, seatsOf(sceneItems[s.id]), others);
       stage[s.id].layout = c;
     }
@@ -161,18 +163,31 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
   );
   if (novice) {
     const config = noviceStageConfig(v);
+    const contactFailed = new Set(v.shots.filter(({ layout }) =>
+      config.rideKind !== "other" && layout && noviceMissingContact(layout, config.rig)).map((s) => s.id));
     const eligible = shots.filter((s) => !carIds.has(s.code));
     const selected = shots.find((s) => s.code === sp.shot) ?? eligible.find((s) => !s.locked && s.needsCapture)
       ?? eligible.find((s) => !s.locked) ?? eligible[0] ?? shots[0];
     if (!selected) return <p className="nv-card">还没有分镜，请在专家工作台补好分镜再回来。</p>;
     const index = shots.indexOf(selected);
-    const auto = stageNoviceShot(v, v.shots[index], index, scenes, config);
+    const story = v.shots[index];
+    const auto = stageNoviceShot(v, story, index, scenes, config);
+    const saved = selected.edited;
+    const failed = contactFailed.has(story.id);
+    const handAdjusted = noviceHandAdjusted(story.layout);
+    const autoRepair = story.stage === "draft" && failed && !handAdjusted && auto !== null && !noviceMissingContact(auto, config.rig);
+    const stage = autoRepair || story.stage === "draft" && auto && !story.compFile && (!saved || saved.source === NOVICE_AUTO_STAGE) ? auto : saved;
+    const people = (castOf(v.families, story.family ?? 1)?.members ?? []).map(({ id, name }) => ({ id, name }));
     const items = v.studioProductOnly ? {} : sceneItems;
     const keepGround = !v.studioProductOnly || Boolean((selected.edited ?? auto)?.figures?.length);
     return <NoviceStage key={selected.code} projectId={id} videoId={videoId} selected={selected.code}
-      shot={carIds.has(selected.code) ? undefined : { ...selected, original: auto ?? selected.original, noviceAuto: auto ?? undefined }}
-      shots={v.shots.map((s, i) => ({ code: s.id, label: `第 ${i + 1} 镜 · ${s.beat}`,
+      shot={carIds.has(selected.code) ? undefined : { ...selected, edited: stage, needsCapture: selected.needsCapture || failed, original: auto ?? selected.original, noviceAuto: auto ?? undefined,
+        ...(failed ? { refs: selected.refs?.filter((ref) => ref.label !== "已保存的 3D 构图"), cameraExport: undefined } : {}) }}
+      legacyContact={failed ? autoRepair ? "auto" : "manual" : undefined}
+      story={story} people={people}
+      shots={v.shots.map((s, i) => ({ code: s.id, label: `第 ${i + 1} 镜 · ${noviceBeat(s.beat)}`,
         status: carIds.has(s.id) ? "不用摆位" : s.stage !== "draft" ? STAGE_LABELS[s.stage] :
+          contactFailed.has(s.id) ? noviceHandAdjusted(s.layout) ? "待修正" : "待重新保存" :
           !shots[i].needsCapture ? "已保存" : !s.layout || s.layout.source === NOVICE_AUTO_STAGE ? NOVICE_AUTO_STAGE : "待保存" }))}
       sceneItems={items} noviceKeepGround={keepGround}
       glbUrl={model ? `/api/models/${model.id}` : null}

@@ -87,7 +87,7 @@ export function castLayout(l: SetLayout, text: string, members: CastMember[], le
   const halfL = Math.max(0.2, len / 2);
   const halfW = Math.max(0.2, len * 0.28);
   // 孩子自己的那段写了踩脚踏 / 蹬：是坐在车上做的（站在车旁够不着脚踏；只抓车把可以站着扶）
-  const rider = RIDE.test(text) ? named.find((m) => m.kind === "child") : named.find((m) => m.kind === "child" && KID_ON.test(ownText(text, m.name, allNames)));
+  const rider = named.find((m) => m.kind === "child" && (RIDE.test(ownText(text, m.name, allNames)) || KID_ON.test(ownText(text, m.name, allNames))));
   // 站位：摄影机方向转 ±100°、±140°（在车两侧、略靠后），不站在摄影机和车之间
   const slots = [100, -100, 140, -140];
   let k = 0;
@@ -124,14 +124,14 @@ const MARGIN: Partial<Record<string, number>> = { crouch: 0.55, sit: 0.85, hold:
 const GAP = 0.45;
 
 /** 人撞进产品里、两个人叠在一起：沿原方向挪到产品外、彼此分开（骑着 / 拿着产品的人不动） */
-export function clearOfProduct(figs: FigureSpec[], bikeYaw = 0, len = 0.8): { figures: FigureSpec[]; moved: string[] } {
+export function clearOfProduct(figs: FigureSpec[], bikeYaw = 0, len = 0.8, touching?: (figure: FigureSpec) => boolean): { figures: FigureSpec[]; moved: string[] } {
   const yr = (bikeYaw * Math.PI) / 180;
   const head = [-Math.sin(yr), Math.cos(yr)];
   const halfL = Math.max(0.2, len / 2);
   const halfW = Math.max(0.2, len * 0.28);
   const out = figs.map((f) => ({ ...f }));
   // 骑着 / 拿着 / 手按在车把上扶车的人不挪
-  const free = (f: FigureSpec) => !f.onProduct && !isCarry(f.pose) && !(f.pose === "hold" && f.custom?.handL);
+  const free = (f: FigureSpec) => !f.onProduct && !isCarry(f.pose) && !(f.pose === "hold" && f.custom?.handL) && !touching?.(f);
   const dir = (f: FigureSpec): [number, number] => {
     const d = Math.hypot(f.dx, f.dy);
     return d > 0.05 ? [f.dx / d, f.dy / d] : [head[1], -head[0]];

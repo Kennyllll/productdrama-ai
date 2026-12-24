@@ -4,17 +4,21 @@ import path from "node:path";
 import sharp from "sharp";
 import { getDb } from "../src/lib/db";
 import { addAsset, createProject, getProduct, saveProduct } from "../src/lib/repo";
-import { addColor } from "../src/lib/model-repo";
+import { addColor, addProductModel } from "../src/lib/model-repo";
+import { saveRig } from "../src/lib/product-rig-repo";
 import { listFamilies, portraitPath, updateMember } from "../src/lib/families-repo";
 import { DAILY, filmerId } from "../src/lib/families";
 import { createScene, addVersion, saveScene } from "../src/lib/shorts-scenes-repo";
 import { newItem, occasionRule, presetScenes } from "../src/lib/shorts-scenes";
-import { addLedgerEntry, createShortVideo, finalPath, getShortVideo, getShortVideoAny, insertJob, listNoviceShortVideos, listShortVideos, saveJobOutput, saveShortVideo, updateJob } from "../src/lib/shorts-repo";
+import { addLedgerEntry, createShortVideo, finalPath, getShortVideo, getShortVideoAny, insertJob, listNoviceShortVideos, listShortVideos, saveJobOutput, saveShortVideo, updateJob, videoDir } from "../src/lib/shorts-repo";
 import { draftNoviceShots } from "../src/lib/novice-draft";
-import { productPresentation } from "../src/lib/shorts-set";
+import { MOVES, productPresentation } from "../src/lib/shorts-set";
 import { figuresOf } from "../src/lib/figures";
 import { noviceStageConfig } from "../src/lib/novice-stage-repo";
-import { unsupportedBalanceBike } from "../src/lib/stage-rules";
+import { noviceMissingContact, noviceMotionIssues, noviceStagePose } from "../src/lib/novice-contact";
+import { noviceStageLayout } from "../src/lib/novice-stage";
+import { NOVICE_ACTIONS, noviceActionKeys } from "../src/lib/novice-framing";
+import { gripCount, unsupportedBalanceBike } from "../src/lib/stage-rules";
 import { hasChineseSpeech } from "../src/lib/short-speech";
 
 const [mode, videoId, familyId] = process.argv.slice(2);
@@ -29,6 +33,8 @@ if (mode === "verify") {
     assert.deepEqual(productPresentation(l, length, height, width), { safe: true, large: true }, shot.beat);
     const figures = figuresOf(l);
     assert.equal(figures.length, 1);
+    assert.deepEqual(noviceMotionIssues(l, rig, [length, height, width]), { overlap: new Set(), lostGrip: new Set() });
+    if (!figures[0].onProduct) assert.equal(gripCount(figures[0], noviceStagePose(l), rig), 2);
     assert.notEqual(figures[0].memberId, filmerId(video, shot, family.members));
     assert.equal(unsupportedBalanceBike({ ...l, figures, bikeYaw: l.bikeYaw ?? 0, bikePitch: l.bikePitch ?? 0,
       bikeRoll: l.bikeRoll ?? 0, bikeLift: l.bikeLift ?? 0, bikeGround: l.bikeGround ?? 0 }, rig, []), "");
@@ -38,6 +44,65 @@ if (mode === "verify") {
   assert.equal(video.shots[2].camera, "全景，向左环绕");
   assert.equal(video.shots[2].layout?.move?.kind, "orbitL");
   assert.ok(video.shots.some((s) => s.motionPrompt.includes("Want to see this?")));
+  if (process.env.PD_ACCEPTANCE_KB002_GLB) {
+    const cfg = noviceStageConfig(video);
+    assert.ok(cfg.model);
+    assert.ok(Math.abs(cfg.height - 0.529) < 0.002, "uses GLB height rather than the 0.60 m catalog fallback");
+    const cast = [{ id: "child", name: "Leo", kind: "child" as const, h: 1 }];
+    const storyActions = ["站在车旁看车", "蹲在车旁看车", "坐在地上看车", "双手扶住车把", "蹲下扶住车座", "推车向前", "骑车经过镜头"];
+    let cases = 0;
+    for (const description of storyActions) for (const move of MOVES) {
+      const l = noviceStageLayout({ ...video.shots[0], description: `Leo ${description}`, camera: `中景，${move.label}` }, 0,
+        { ...cfg, cast, offCamera: [], items: [], studio: false });
+      assert.equal(l.move?.kind, move.id);
+      const dims = [cfg.length, cfg.height, cfg.width] as const;
+      assert.equal(noviceMissingContact(l, cfg.rig), false, description);
+      assert.equal(noviceMotionIssues(l, cfg.rig, dims).overlap.size, 0, description);
+      for (const person of Object.keys(NOVICE_ACTIONS) as (keyof typeof NOVICE_ACTIONS)[]) {
+        for (const product of Object.keys(NOVICE_ACTIONS) as (keyof typeof NOVICE_ACTIONS)[]) {
+          const personKeys = noviceActionKeys(person);
+          const productKeys = noviceActionKeys(product);
+          const sceneMotion = [
+            ...(personKeys.length ? [{ target: `figure:${figuresOf(l)[0].id}`, keys: personKeys }] : []),
+            ...(productKeys.length ? [{ target: "product", keys: productKeys }] : []),
+          ];
+          const issues = noviceMotionIssues({ ...l, sceneMotion }, cfg.rig, dims);
+          if (person === "still") {
+            assert.equal(issues.lostGrip.size + issues.overlap.size, 0, description);
+          }
+          if (person === "slide" && product === "still" && description === "双手扶住车把") assert.equal(issues.lostGrip.size, 1);
+          cases++;
+        }
+      }
+    }
+    assert.equal(cases, 504);
+  }
+} else if (mode === "legacy-auto" || mode === "legacy-manual") {
+  const v = getShortVideo(videoId)!;
+  const s = v.shots[1];
+  const holding = v.shots[2];
+  const l = holding.layout!;
+  s.description = holding.description;
+  s.camera = holding.camera;
+  s.beat = "小冲突";
+  s.compFile = `comp-${s.id}.png`;
+  fs.mkdirSync(videoDir(v.projectId, v.id), { recursive: true });
+  await sharp({ create: { width: 90, height: 160, channels: 3, background: "#fff" } }).png()
+    .toFile(path.join(videoDir(v.projectId, v.id), s.compFile));
+  s.layout = { ...l, source: mode === "legacy-manual" ? "手动调整（验收）" : "按分镜自动摆的起始机位",
+    figures: figuresOf(l).map((f) => ({ ...f, pose: "hold", custom: undefined })) };
+  const { rig } = noviceStageConfig(v);
+  assert.equal(gripCount(figuresOf(s.layout)[0], noviceStagePose(s.layout), rig), 0);
+  assert.equal(noviceMissingContact(s.layout, rig), true);
+  saveShortVideo(v);
+  console.log(JSON.stringify([l.camPos, l.lookAt, l.lens, l.cameraPath]));
+} else if (mode === "legacy-fixed") {
+  const v = getShortVideo(videoId)!;
+  const { layout } = v.shots[1];
+  assert.ok(layout);
+  const { rig } = noviceStageConfig(v);
+  assert.equal(gripCount(figuresOf(layout)[0], noviceStagePose(layout), rig), 2);
+  console.log(JSON.stringify([layout.camPos, layout.lookAt, layout.lens, layout.cameraPath]));
 } else if (mode === "saved") {
   const v = getShortVideo(videoId)!;
   assert.ok(v.shots[0].compFile);
@@ -79,6 +144,11 @@ if (mode === "verify") {
   saveProduct(project, { ...product, category: "平衡车", rideKind: "balance",
     bible: product.bible.map((field) => field.key === "size" ? { ...field, value: "80 × 36 × 60 cm" } : field) });
   const color = addColor(project, "青绿色");
+  const glb = process.env.PD_ACCEPTANCE_KB002_GLB;
+  if (glb) {
+    const model = addProductModel({ projectId: project, originalName: "KB002.glb", bytes: fs.readFileSync(glb) });
+    saveRig(model.id, { seatBack: 0.09, seatY: 0.398, gripX: 0.155, gripY: 0.51, gripFwd: 0.14, footX: 0.11, footFwd: -0.03 });
+  }
   for (const angle of ["front", "left", "right"]) addAsset({ projectId: project, kind: "product_photo", angle, originalName: "fixture.png", bytes: plain, mime: "image/png", ext: "png" });
   addAsset({ projectId: project, kind: "color_photo", colorId: color.id, angle: "front", originalName: "fixture.png", bytes: plain, mime: "image/png", ext: "png" });
   const family = listFamilies()[0];
