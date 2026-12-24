@@ -6,8 +6,9 @@ import { NoviceResults } from "@/components/novice/NoviceResults";
 import { NoviceCreate } from "@/components/novice/NoviceCreate";
 import ShortSetPage from "@/components/shorts/ShortSetPage";
 import { noviceHref, noviceStep } from "@/lib/novice-flow";
+import { familyPhotoChoice, productPhoto, scenePhotoChoice } from "@/lib/novice-photos";
 import { listLocalProjects, listAssets } from "@/lib/repo";
-import { modelFor } from "@/lib/model-repo";
+import { listColors, modelFor } from "@/lib/model-repo";
 import { finalPath, getJob, getShortVideo, listShortVideos } from "@/lib/shorts-repo";
 import { trialProject } from "@/lib/trial";
 import { arkPublicInfo } from "@/lib/ark";
@@ -19,7 +20,6 @@ import { ensureScenes } from "@/lib/shorts-scenes-repo";
 import { listTemplates } from "@/lib/shorts-templates-repo";
 import { SHORT_TEMPLATES, shortTemplateDisplay } from "@/lib/shorts";
 import { productGapsOf } from "@/lib/product-readiness-repo";
-import { loadKit } from "@/lib/product-kit";
 import "./novice.css";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +34,7 @@ export default async function MakePage({ searchParams }: { searchParams: Promise
   const video = candidate && candidate.projectId === project?.id ? candidate : null;
   const step = noviceStep(query.step, Boolean(video));
   const offerSetup = step === 1 && query.new === "1" && project;
+  const setupAssets = offerSetup ? listAssets(offerSetup.id) : [];
   const projectVideos = project ? listShortVideos(project.id) : [];
   const workbench = project ? `/projects/${project.id}/shorts${video ? `/${video.id}${step === 2 ? `/set${query.shot ? `?shot=${encodeURIComponent(query.shot)}` : ""}` : ""}` : ""}` : "/dashboard";
   const exportUrl = video && fs.existsSync(finalPath(video)) ? `/api/shorts/${video.id}?final=1` : null;
@@ -60,15 +61,16 @@ export default async function MakePage({ searchParams }: { searchParams: Promise
       styles={[...SHORT_TEMPLATES.map((t) => ({ id: t.id, label: shortTemplateDisplay(t).label, shots: t.beats.map((b) => ({ beat: b.label.replace(/CTA/g, "引导字幕"), description: b.hint, useSeconds: b.seconds, caption: "" })) })),
         ...listTemplates().map((t) => ({ id: `tpl:${t.id}`, label: `${t.name}（我的模板）`, theme: t.theme, themeText: t.themeText,
           resolution: t.resolution, shots: t.shots.map(({ beat, description, useSeconds, caption }) => ({ beat, description, useSeconds, caption })) }))]}
-      families={listFamilies().map((f) => ({ id: f.id, label: `${f.name}（${f.members.map((m) => m.name).join("、")}）` }))}
-      scenes={ensureScenes(offerSetup.id, projectVideos).map((s) => ({ id: s.id, label: s.name }))}
-      colors={loadKit(offerSetup.id).colors.map((c) => ({ id: c.id, label: c.name }))}
+      families={listFamilies().map(familyPhotoChoice)}
+      scenes={ensureScenes(offerSetup.id, projectVideos).map(scenePhotoChoice)}
+      colors={[{ id: "", name: "产品原色" }, ...listColors(offerSetup.id)].map((c) => ({
+        id: c.id, label: c.name, photos: [{ id: c.id, label: c.name, src: productPhoto(setupAssets, c.id || null) }],
+      }))}
       readiness={productGapsOf(offerSetup.id)} /> : null}
     {step === 1 && !offerSetup ? <ProductPicker limited={Boolean(only)} product={project?.id}
-      products={projects.map((p) => {
-        const photo = listAssets(p.id).find((a) => a.kind === "product_photo" || a.kind === "white_photo");
-        return { id: p.id, name: p.name, photo: photo ? `/api/assets/${photo.id}` : undefined, model: !!modelFor(p.id) };
-      })}
+      products={projects.map((p) => ({
+        id: p.id, name: p.name, photo: productPhoto(listAssets(p.id)), model: !!modelFor(p.id),
+      }))}
       videos={projectVideos.map((v) => ({ id: v.id, title: v.title, editable: v.shots.length > 0, finished: fs.existsSync(finalPath(v)) || v.shots.some((s) => s.videoJobId) }))}
     /> : null}
     <footer className="nv-foot">摆位、预览三维动画和下载已有成片不收费。生成前会先显示费用。</footer>

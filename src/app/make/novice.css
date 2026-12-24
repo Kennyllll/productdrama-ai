@@ -22,10 +22,24 @@
 .nv-picker { max-width: 860px; margin: 38px auto 0; }
 .nv-upload { border: 1px dashed #bdcada; background: #f6f8fb; border-radius: 14px; padding: 26px; display: grid; justify-items: center; gap: 10px; text-align: center; margin-top: 22px; }
 .nv-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 14px; }
-.nv .nv-tile { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid #dbe3ee; border-radius: 11px; }
-.nv .nv-tile button { border: 0; background: transparent; text-align: left; flex: 1; }
+.nv .nv-tile { position: relative; display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid #dbe3ee; border-radius: 11px; }
+.nv .nv-tile > button { border: 0; background: transparent; text-align: left; flex: 1; }
+.nv .nv-tile > button:not(:disabled):active { transform: none; }
 .nv .nv-tile[data-selected=true] { border-color: #1558db; box-shadow: 0 0 0 1px #1558db; background: #f2f7ff; }
-.nv-thumb { display: grid; place-items: center; width: 64px; height: 64px; flex-shrink: 0; border-radius: 8px; background: #eef3f8; color: #1558db; }
+.nv-thumb { display: grid; place-items: center; width: 64px; min-height: 64px; flex-shrink: 0; border-radius: 8px; background: #eef3f8; color: #1558db; }
+.nv-thumb img { height: 64px; }
+.nv-photo-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr)); gap: 8px; }
+.nv-photo-families { grid-template-columns: 1fr; }
+.nv-photo-choice { position: relative; padding: 8px; border: 1px solid #dbe3ee; border-radius: 8px; }
+.nv-photo-choice[data-selected=true] { border-color: #1558db; box-shadow: inset 0 0 0 1px #1558db; background: #f2f7ff; }
+.nv-photo-choice:has(:focus-visible), .nv-tile:has(> button:focus-visible) { outline: 2px solid #1558db; outline-offset: 2px; }
+.nv-photo-label::after { content: ""; position: absolute; inset: 0; border-radius: inherit; cursor: pointer; }
+.nv-photo-label:disabled::after { content: none; }
+.nv-photo-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(80px, 100%), 1fr)); gap: 8px; margin-top: 6px; text-align: center; }
+.nv-photo-frame { display: grid; place-items: center; min-height: 82px; border-radius: 6px; background: #eef3f8; }
+.nv-photo-frame img { height: 88px; }
+.nv-photo-families .nv-photo-frame img { height: 108px; }
+.nv-photo-frame button, .nv-thumb button { position: relative; z-index: 1; }
 .nv-tile small { display: block; color: #526176; font-size: 11px; margin-top: 4px; }
 .nv button, .nv .nv-button, .nv select, .nv input:not([type=range]), .nv textarea { color: #24344a; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 10px; font-size: 13px; }
 .nv button:not(:disabled), .nv .nv-button, .nv select, .nv summary { cursor: pointer; }

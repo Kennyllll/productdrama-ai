@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PhotoChoices } from "@/components/novice/PhotoChoices";
 import { createNoviceDraft } from "@/app/make/actions";
 import { confirmBibleAction } from "@/app/actions";
 import { noviceHref } from "@/lib/novice-flow";
@@ -12,6 +13,7 @@ import { useUpdateDraft } from "@/lib/use-update-draft";
 import { THEMES } from "@/lib/shorts-scenes";
 import { VIDEO_MAX_SEC, VIDEO_USD_PER_SEC, type VideoResolution } from "@/lib/shorts";
 import type { ProductGap } from "@/lib/product-readiness";
+import type { PhotoChoice } from "@/lib/novice-photos";
 
 type Choice = { id: string; label: string };
 type Style = Choice & { shots?: NoviceShot[]; theme?: string; themeText?: string; resolution?: VideoResolution };
@@ -19,7 +21,7 @@ const opening: NoviceShot = { beat: "开头", description: "展示产品全貌�
 const steps = ["这条短片怎么拍？", "谁出镜？", "在哪里拍？", "每一镜拍什么？", "确认短片设定"];
 
 export function NoviceCreate({ product, styles, families, scenes, colors, readiness }: {
-  product: { id: string; name: string }; styles: Style[]; families: Choice[]; scenes: Choice[]; colors: Choice[]; readiness: ProductGap[];
+  product: { id: string; name: string }; styles: Style[]; families: PhotoChoice[]; scenes: PhotoChoice[]; colors: PhotoChoice[]; readiness: ProductGap[];
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -77,7 +79,7 @@ export function NoviceCreate({ product, styles, families, scenes, colors, readin
           update({ style: e.target.value, ...(e.target.value.startsWith("tpl:") ? { scene: "" } : {}),
             ...(style?.theme ? { theme: style.theme, themeText: style.themeText ?? "" } : {}), ...(style?.resolution ? { resolution: style.resolution } : {}) });
         }}><option value="cinematic">自由拍摄（自己安排镜头）</option>{options(styles.filter((s) => s.id !== "cinematic"))}</select></label>
-        {colors.length ? <label>拍哪个颜色 <select value={form.color} onChange={(e) => update({ color: e.target.value })}><option value="">产品原色</option>{options(colors)}</select></label> : null}
+        {colors.length ? <PhotoChoices name="color" title="拍哪个颜色" choices={colors} value={form.color} onChange={(color) => update({ color })} /> : null}
         <p className="nv-sub">新建和手写镜头不收费。AI 创意和开头模板库仍可在专家模式使用。</p>
         {readiness.length ? <details className="nv-sub space-y-2"><summary>查看产品资料建议</summary><ul className="list-disc pl-5">{readiness.map((item) => <li key={item.text}>{item.text}</li>)}</ul>
           {fields.map((field) => <label key={field.key}>{field.label} <input maxLength={200} value={facts[field.key] ?? ""}
@@ -87,12 +89,13 @@ export function NoviceCreate({ product, styles, families, scenes, colors, readin
         </details> : null}
         {savedFacts ? <p role="status" className="nv-sub">产品资料已保存。</p> : null}
       </> : null}
-      {step === 1 ? <label>选择出镜家庭 <select value={form.family} onChange={(e) => update({ family: e.target.value })}><option value="">不指定家庭</option>{options(families)}</select>
-        <span className="nv-sub">可以不选家庭；想让谁出镜，也可以直接在下一步写进镜头说明。拍摄者不出镜。</span></label> : null}
+      {step === 1 ? <>
+        <PhotoChoices name="family" title="选择出镜家庭" choices={[{ id: "", label: "不选家庭" }, ...families]} value={form.family} onChange={(family) => update({ family })} family />
+        <p className="nv-sub">可以不选家庭；想让谁出镜，也可以在「每一镜拍什么？」里写进镜头说明。拍摄者不出镜。</p>
+      </> : null}
       {step === 2 ? <>
-        <label>拍摄场地 <select value={form.scene} disabled={copy} onChange={(e) => update({ scene: e.target.value })}>
-          <option value="">{copy ? "沿用模板场地" : "不指定场地"}</option>{!copy ? options(scenes) : null}
-        </select></label>
+        {copy ? <p>拍摄场地：沿用模板场地</p> : <PhotoChoices name="scene" title="拍摄场地"
+          choices={[{ id: "", label: "不指定场地" }, ...scenes]} value={form.scene} onChange={(scene) => update({ scene })} />}
         <label>节日或场合 <select value={form.theme} onChange={(e) => update({ theme: e.target.value })}>{options(THEMES)}</select></label>
         {form.theme === "custom" ? <label>写明自定义场合 <input required maxLength={300} value={form.themeText} onChange={(e) => update({ themeText: e.target.value })} /></label> : null}
       </> : null}
@@ -114,7 +117,7 @@ export function NoviceCreate({ product, styles, families, scenes, colors, readin
         </>}
       </> : null}
       {step === 4 ? <>
-        <p>{form.title} · {label(styles, form.style, "自由拍摄")} · {label(families, form.family, "不指定家庭")} · {copy ? "模板场地" : label(scenes, form.scene, "未指定场地")}</p>
+        <p>{form.title} · {label(styles, form.style, "自由拍摄")} · {label(families, form.family, "不选家庭")} · {copy ? "模板场地" : label(scenes, form.scene, "未指定场地")}</p>
         <p className="nv-sub">共 {(copy ? selected?.shots : form.shots)?.length ?? 0} 镜 · 9:16 竖版。品牌标志沿用产品设置，可在专家模式集中调整。</p>
         <label>画质 <select value={form.resolution} onChange={(e) => update({ resolution: e.target.value as VideoResolution })}>{Object.keys(VIDEO_USD_PER_SEC).map((r) => <option key={r}>{r}</option>)}</select></label>
         <label><input type="checkbox" checked={form.sound} onChange={(e) => update({ sound: e.target.checked })} /> 加入声音（不要生成中文人声）</label>

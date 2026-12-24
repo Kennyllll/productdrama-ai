@@ -45,8 +45,8 @@ export function ProductPicker({ products, product, videos, limited }: { products
     {products.length ? <>
       <p className="nv-sub mt-6 mb-3">已有产品</p>
       <div className="nv-tiles">{products.map((p) => <div key={p.id} className="nv-tile" data-selected={p.id === product}>
-        <span className="nv-thumb">{p.photo ? <RecoverableImage src={p.photo} alt={p.name} className="h-full w-full object-contain" /> : <span aria-hidden="true">◇</span>}</span>
-        <button type="button" aria-pressed={p.id === product} disabled={busy} onClick={() => { setNotice(""); router.push(noviceHref(p.id)); }}>
+        <div className="nv-thumb">{p.photo ? <RecoverableImage src={p.photo} alt={p.name} className="h-full w-full object-contain" /> : <span className="nv-sub text-center">暂无照片</span>}</div>
+        <button className="nv-photo-label" type="button" aria-pressed={p.id === product} disabled={busy} onClick={() => { setNotice(""); router.push(noviceHref(p.id)); }}>
           <strong>{p.name}</strong><small>{p.model ? "有 3D 模型" : p.photo ? "有产品照片" : "还没有素材"}</small>
         </button>
       </div>)}</div>
