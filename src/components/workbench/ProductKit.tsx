@@ -1,5 +1,7 @@
 "use client";
 
+import { RecoverableImage } from "@/components/RecoverableImage";
+
 // 产品资料里的建模素材：白底 10 面照 → AI 建白模；车身贴纸（多张 + 位置）；颜色款（实物照 → 给白模贴色）。
 // 花钱的两步（建白模、贴色）都先看价格、点同意才提交；结果先进「待审核」。
 import { askConfirm } from "@/components/ConfirmHost";
@@ -83,21 +85,18 @@ export function PhotoSlots({
           const f = assets.find((x) => x.angle === a);
           return (
             <li key={a} className="text-center">
+              {f ? (
+                <div className="aspect-square rounded-md border border-white/10 bg-white/5">
+                  <RecoverableImage src={`/api/assets/${f.id}`} alt={`${a}角度照`} className="h-full w-full rounded-md bg-white object-contain" />
+                </div>
+              ) : null}
               <button
                 type="button"
                 disabled={!!busy}
                 onClick={() => inputs.current[a]?.click()}
-                title={f ? "点击替换" : "点击上传"}
-                className={`flex aspect-square w-full items-center justify-center overflow-hidden rounded-md border bg-white/5 text-[11px] ${f ? "border-white/10" : required.includes(a) ? "border-dashed border-amber-400/60 text-amber-200" : "border-dashed border-white/15 text-neutral-500"}`}
+                className={f ? "mt-1 text-[11px] text-amber-200 underline" : `flex aspect-square w-full items-center justify-center rounded-md border bg-white/5 text-[11px] ${required.includes(a) ? "border-dashed border-amber-400/60 text-amber-200" : "border-dashed border-white/15 text-neutral-500"}`}
               >
-                {f ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={`/api/assets/${f.id}`} alt={a} className="h-full w-full bg-white object-contain" />
-                ) : busy === a ? (
-                  "上传中…"
-                ) : (
-                  "＋ 上传"
-                )}
+                {busy === a ? "上传中…" : f ? `替换${a}照片` : "＋ 上传"}
               </button>
               <input
                 ref={(el) => {
@@ -147,8 +146,7 @@ export function PhotoSlots({
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-white/5 p-2 text-xs text-neutral-400">
           <span>从已传的产品照片里选</span>
           {pickId ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={`/api/assets/${pickId}`} alt="" className="h-10 w-10 rounded bg-white object-contain" />
+            <RecoverableImage src={`/api/assets/${pickId}`} alt="选中的产品参考照" className="h-10 w-10 rounded bg-white object-contain" />
           ) : null}
           <select value={pickId} onChange={(e) => setPickId(e.target.value)} className={field} aria-label="选已传的照片">
             {library.map((p) => (
@@ -418,8 +416,7 @@ export function StickersBody({ kit }: { kit: KitData }) {
         <ul className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4">
           {kit.stickers.map((s) => (
             <li key={s.id} className="text-xs text-neutral-400">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/api/assets/${s.id}`} alt={s.angle} className="aspect-square w-full rounded-md border border-white/10 bg-[repeating-conic-gradient(#2a2a2a_0_25%,#1a1a1a_0_50%)] bg-[length:16px_16px] object-contain" />
+              <RecoverableImage src={`/api/assets/${s.id}`} alt={`${s.angle}贴纸`} className="aspect-square w-full rounded-md border border-white/10 bg-[repeating-conic-gradient(#2a2a2a_0_25%,#1a1a1a_0_50%)] bg-[length:16px_16px] object-contain" />
               <p className="mt-1 flex justify-between gap-1">
                 <span>
                   {s.angle} · {s.note || "贴纸原图"}

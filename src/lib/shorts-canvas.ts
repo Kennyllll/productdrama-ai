@@ -178,6 +178,7 @@ export function mergeCanvas(saved: CanvasState | undefined, inp: CanvasInputs): 
   const nodes = (saved?.nodes ?? []).filter(keep);
   const has = (id: string) => nodes.some((n) => n.id === id);
   const shotsX = 300;
+  const previousCount = saved?.nodes.filter((n) => n.kind === "shot").length ?? 0;
   inp.shotIds.forEach((ref, i) => {
     const id = nodeId("shot", ref);
     // 新镜头放到最右边那张镜头卡后面
@@ -193,7 +194,13 @@ export function mergeCanvas(saved: CanvasState | undefined, inp: CanvasInputs): 
     const id = nodeId("scene", ref);
     if (!has(id)) nodes.push({ id, kind: "scene", ref, x: 0, y: 260 + (inp.familySlots.length + i) * 240 });
   });
-  if (!has("preview")) nodes.push({ id: "preview", kind: "preview", x: shotsX + inp.shotIds.length * 250 + 30, y: 0 });
+  const previewX = shotsX + inp.shotIds.length * 250 + 30;
+  const previewIndex = nodes.findIndex((n) => n.id === "preview");
+  const preview = nodes[previewIndex];
+  if (!preview) nodes.push({ id: "preview", kind: "preview", x: previewX, y: 0 });
+  else if (preview.y === 0 && preview.x === shotsX + previousCount * 250 + 30 && previousCount !== inp.shotIds.length) {
+    nodes[previewIndex] = { ...preview, x: previewX };
+  }
   const ids = new Set(nodes.map((n) => n.id));
   return { nodes, seq: cleanSeq(saved?.seq ?? [], ids) };
 }

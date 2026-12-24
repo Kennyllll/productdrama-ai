@@ -121,6 +121,10 @@ import { isUnscriptedPropIssue } from "@/lib/short-props";
 import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
 import { LogoLockPanel } from "@/components/shorts/LogoLockPanel";
+import { ShortSteps } from "@/components/shorts/ShortSteps";
+import { ShortBrand } from "@/components/shorts/ShortBrand";
+import { RecoverableImage } from "@/components/RecoverableImage";
+import { noviceError } from "@/lib/novice-error";
 import { ColorKits } from "@/components/workbench/ProductKit";
 import { ExportGate } from "@/components/shorts/ExportGate";
 import { ShotCanvas } from "@/components/shorts/ShotCanvas";
@@ -179,6 +183,7 @@ export function ShortStudio({
   initialShot = null,
   initialView = "canvas",
   canvasData,
+  brand,
   kit,
   hasBase = false,
   families = [],
@@ -199,6 +204,7 @@ export function ShortStudio({
   initialShot?: string | null;
   initialView?: "canvas" | "list";
   canvasData?: CanvasData;
+  brand?: Omit<React.ComponentProps<typeof ShortBrand>, "projectId" | "children">;
   kit?: KitData;
   hasBase?: boolean;
   /** 现在在用的产品模型精度：工作台上提示新手 3D 构图是按精确还是近似模型摆的 */
@@ -224,15 +230,16 @@ export function ShortStudio({
     setShots(draft.shots);
     setDirty(draft.dirty);
     setBrief(draft.brief);
-  });
+  }, true);
   const [pending, setPending] = useState<Pending | null>(null);
   const [autopilotQuote, setAutopilotQuote] = useState<AutopilotQuoteView | null>(null);
   const [autopilotQuoteBusy, setAutopilotQuoteBusy] = useState(false);
   const [finalAt, setFinalAt] = useState(initialFinalAt);
   const [view, setViewState] = useState<"canvas" | "list">(initialView);
-  const [panel, setPanelState] = useState<"export" | null>(null);
+  const [panel, setPanelState] = useState<"export" | "brand" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rw, setRw] = useState<{ shotId: string; text: string } | null>(null);
+  useUpdateDraft(`redo-note:${initial.video.id}`, rw, setRw, true);
   const [rechecking, setRechecking] = useState<string | null>(null);
   const [proposal, setProposal] = useState<{
     shotId: string;
@@ -244,6 +251,7 @@ export function ShortStudio({
   } | null>(null);
   const v = st.video;
   const canvasMode = view === "canvas" && shots.length > 0 && !!canvasData;
+  const onCanvas = view === "canvas" && !!canvasData;
   const repairStory = async (reprice = false) => {
     if (dirty) {
       setMsg({ tone: "err", text: "先保存你的修改，再检查剧本。" });
@@ -280,7 +288,7 @@ export function ShortStudio({
       setMsg(null);
       setAutopilotQuote(r.result);
     } catch (e) {
-      setMsg({ tone: "err", text: e instanceof Error ? e.message : "暂时不能报价，请稍后再试" });
+      setMsg({ tone: "err", text: noviceError(e, "请重新打开报价。") });
     } finally {
       setAutopilotQuoteBusy(false);
     }
@@ -297,7 +305,7 @@ export function ShortStudio({
       }
       if (!r.error) setAutopilotQuote(null);
     } catch (e) {
-      setMsg({ tone: "err", text: e instanceof Error ? e.message : "暂时没能开始制作，请再试一次" });
+      setMsg({ tone: "err", text: noviceError(e, "请返回画布后再试。") });
     } finally {
       setAutopilotQuoteBusy(false);
     }
@@ -313,7 +321,7 @@ export function ShortStudio({
     if (canvasMode) document.getElementById("short-drawer")?.scrollTo({ top: 0 });
     else window.scrollTo({ top: 0 });
   };
-  const setPanel = (next: "export" | null) => {
+  const setPanel = (next: "export" | "brand" | null) => {
     setPanelState(next);
     if (next) {
       setFocusState(null);
@@ -344,7 +352,7 @@ export function ShortStudio({
     }
     setMsg(
       r.error
-        ? { tone: "err", text: r.error }
+        ? { tone: "err", text: noviceError(r.error) }
         : ok
           ? { tone: "ok", text: ok }
           : null,
@@ -671,7 +679,7 @@ export function ShortStudio({
       if (r.result.note) setAutoRes({ ok: true, text: r.result.note });
       return r.result.state.video.shots;
     } catch (e) {
-      const error = e instanceof Error ? e.message : "未知错误";
+      const error = noviceError(e);
       setMsg({ tone: "err", text: error });
       setAutoRes({ ok: false, text: `自动检查剧本没成功：${error}` });
       return shots;
@@ -745,7 +753,7 @@ export function ShortStudio({
     if (run.autopilot && bad.length) {
       setAutoRes({
         ok: false,
-        text: `还有镜头的 3D 没摆好：${bad.join("；")}。处理后再点「开始做：自动做完整条」。`,
+        text: `还有镜头的 3D 没摆好：${bad.join("；")}。处理后再点「开始做」。`,
       });
       return;
     }
@@ -1112,28 +1120,26 @@ export function ShortStudio({
                   </li>
                 ) : null,
                 <li key={s.id} id={`shot-${s.id}`}>
-                  <button
-                    onClick={() => setFocus(s.id)}
+                  <div
                     className={`block w-full rounded-lg border p-2 text-left hover:border-amber-400/60 ${runBusy ? "border-sky-400/60" : s.stage === "accepted" ? "border-emerald-400/30" : "border-white/10"}`}
                   >
                     {thumb ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={thumb} alt="" className="aspect-[9/16] w-full rounded bg-black object-cover" />
+                      <RecoverableImage src={thumb} alt={`镜头 ${i + 1} 的首图`} className="aspect-[9/16] w-full rounded bg-black object-cover" />
                     ) : (
                       <div className="flex aspect-[9/16] w-full items-center justify-center rounded bg-white/5 text-xs text-neutral-600">
                         还没有画面
                       </div>
                     )}
-                    <p className="mt-2 truncate text-sm text-white">
+                    <button type="button" onClick={() => setFocus(s.id)} className="mt-2 block w-full truncate text-left text-sm text-white hover:underline">
                       {s.hook ? `开头 · ${s.hook.name}` : `#${i + 1} ${s.beat || "（未命名）"}`}
-                    </p>
+                    </button>
                     <p className="text-xs text-neutral-500">{s.useSeconds} 秒 · {usd(shotSpent)}</p>
                     <p
                       className={`mt-1 text-xs ${s.stage === "accepted" ? "text-emerald-300" : runBusy ? "text-sky-300" : wait > 0 ? "text-neutral-500" : "text-amber-300"}`}
                     >
                       {runBusy ? "生成中…" : s.stage === "accepted" ? "已采用" : wait > 0 ? `等 #${wait} 采用` : STAGE_LABELS[s.stage]}
                     </p>
-                  </button>
+                  </div>
                   {s.hook?.libId ? (
                     <button className="mt-1 text-xs text-amber-300 underline" disabled={busy || dirty} onClick={() => setHookPanel({ shotId: s.id })}>
                       Hook 属性（{s.hook.libName}）
@@ -1532,19 +1538,16 @@ export function ShortStudio({
 
                 <div className="mt-3 flex flex-wrap items-start gap-3 border-t border-white/10 pt-3">
                   {saved?.compFile ? (
-                    <a
-                      href={`/api/shorts/${v.id}?comp=${s.id}&t=${encodeURIComponent(saved.compFile)}`}
-                      target="_blank"
-                      rel="noreferrer"
+                    <div
                       className="w-24 shrink-0"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <RecoverableImage
                         src={`/api/shorts/${v.id}?comp=${s.id}&t=${encodeURIComponent(saved.compFile)}`}
-                        alt="3D 构图"
+                        alt={`镜头 ${i + 1} 的 3D 构图`}
                         className="aspect-[9/16] w-full rounded border border-white/10 bg-black object-cover"
                       />
-                    </a>
+                      <a href={`/api/shorts/${v.id}?comp=${s.id}&t=${encodeURIComponent(saved.compFile)}`} target="_blank" rel="noreferrer" className="text-xs underline">看大图</a>
+                    </div>
                   ) : null}
                   <div className="space-y-1 text-xs text-neutral-400">
                     {wait ? (
@@ -1610,7 +1613,7 @@ export function ShortStudio({
                         <p className="font-medium">
                           #{i + 1} {name}这次没生成成功
                         </p>
-                        <p className="text-xs text-rose-200/80">{r.error}</p>
+                        <p className="text-xs text-rose-200/80">{noviceError(r.error, "请打开镜头，检查后再试。")}</p>
                         {storyFixButton(s.id, r.error)}
                         <button
                           className={`${btn} mt-2`}
@@ -1683,8 +1686,7 @@ export function ShortStudio({
                 ) : null}
                 {s.endCard ? (
                   <div className="mt-3 flex items-start gap-3 rounded-lg border border-emerald-400/40 bg-emerald-500/10 p-3 text-sm text-emerald-100">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={`/api/shorts/${v.id}?endcard=1`} alt="Logo 片尾" className="aspect-[9/16] w-24 rounded border border-white/10 bg-white object-cover" />
+                    <RecoverableImage src={`/api/shorts/${v.id}?endcard=1`} alt="Logo 片尾" className="aspect-[9/16] w-24 rounded border border-white/10 bg-white object-cover" />
                     <div className="min-w-0 flex-1 space-y-2">
                       <p className="font-medium">Logo 片尾 · 已采用 · 免费</p>
                       <p className="text-xs">白底 + 品牌 Logo + 这一镜的字幕，{s.useSeconds} 秒。平台直接合成，不用 AI 出图。</p>
@@ -2038,7 +2040,7 @@ export function ShortStudio({
                         );
                       })()}
                       {(s.stage === "video_ready" || s.stage === "accepted") && s.videoJobId && s.frameJobId && s.hook?.scene !== "car" ? (
-                        <LogoLockPanel videoId={v.id} shot={s} busy={busy} onResult={apply} />
+                        brand && view === "canvas" ? <button type="button" className={btn} onClick={() => setPanel("brand")}>查看品牌标志检查</button> : <LogoLockPanel videoId={v.id} shot={s} busy={busy} onResult={apply} />
                       ) : null}
                       {s.stage === "video_ready" && (s.issues ?? []).some((x) => x.status === "open") ? (
                         <span className="text-xs text-amber-300">先在下面逐条点「已解决」或「仍存在」，才能采用</span>
@@ -2592,9 +2594,12 @@ export function ShortStudio({
 
   return (
     <div className="mt-3 space-y-5 pb-24">
+      <ShortSteps current={finalAt ? 4 : shots.length && shots.every((s) => s.endCard || s.stage === "accepted") ? 3 : 2} />
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-white/10 pb-4">
         <div className="min-w-0 max-w-full space-y-2">
+          <p className="text-sm font-medium text-neutral-400">我的画布</p>
           <input
+            aria-label="短片标题"
             defaultValue={v.title}
             onBlur={(e) =>
               e.target.value !== v.title &&
@@ -2602,9 +2607,10 @@ export function ShortStudio({
             }
             className="w-full min-w-0 bg-transparent text-2xl font-semibold text-white outline-none"
           />
-          <details open={canvasMode ? settingsOpen : true} onToggle={(e) => canvasMode && setSettingsOpen(e.currentTarget.open)} className="rounded-lg border border-amber-400/30 bg-amber-400/5">
-            <summary className={`cursor-pointer select-none px-3 py-2 text-sm font-semibold text-amber-300 ${canvasMode ? "" : "hidden"}`}>
-              你来定：{themeLabel} · {famName("1")} ▾
+          {brand && view === "canvas" ? <button type="button" className={btn} onClick={() => setPanel("brand")}>品牌标志（Logo）</button> : null}
+          <details open={onCanvas ? settingsOpen : true} onToggle={(e) => onCanvas && setSettingsOpen(e.currentTarget.open)} className="rounded-lg border border-amber-400/30 bg-amber-400/5">
+            <summary className={`cursor-pointer select-none px-3 py-2 text-sm font-semibold text-amber-300 ${onCanvas ? "" : "hidden"}`}>
+              更多
             </summary>
             <div className="flex flex-wrap items-center gap-3 p-3 text-sm text-neutral-100">
             {!canvasMode ? <span className="font-semibold text-amber-300">你来定</span> : null}
@@ -2673,12 +2679,17 @@ export function ShortStudio({
               ＋ 换 Hook
             </button>
             </div>
-            {canvasMode ? moreSettings : null}
+            {onCanvas ? (
+              <div className="space-y-2 px-3 pb-3">
+                {shots.length ? <button type="button" className={btn} onClick={() => setView("list")}>切到镜头列表</button> : null}
+                {moreSettings}
+              </div>
+            ) : null}
           </details>
-          {!canvasMode ? moreSettings : null}
+          {!onCanvas ? moreSettings : null}
         </div>
         <div className="min-w-72 rounded-lg border border-white/10 p-3 text-xs">
-          {shots.length ? (
+          {shots.length && !canvasMode ? (
             <div className="mb-2 flex justify-end">
               <div role="group" aria-label="显示方式" className="inline-flex rounded-md border border-white/10 bg-neutral-950 p-0.5">
                 <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")} className={`rounded px-3 py-1 ${view === "canvas" ? "bg-amber-400 text-neutral-950" : "text-neutral-300 hover:text-white"}`}>
@@ -2746,6 +2757,14 @@ export function ShortStudio({
         </div>
       </header>
 
+      {onCanvas && finalAt ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-400/25 bg-emerald-400/5 px-4 py-2 text-sm text-emerald-100">
+          <span className="mr-auto">已导出成片</span>
+          <button type="button" className={btn} onClick={() => setPanel("export")}>看成片</button>
+          <a href={`/api/shorts/${v.id}?final=1&t=${encodeURIComponent(finalAt)}`} download className={primary}>下载成片</a>
+        </div>
+      ) : null}
+
       {focus && !v.autopilot && !canvasMode ? null : (() => {
         const DO: Record<string, string> = {
           draft: "确认构图（可以先去 3D 页摆好）",
@@ -2770,7 +2789,7 @@ export function ShortStudio({
               : ["点「按选中创意出分镜」", null]
           : todo
             ? [`${todo.hook ? "开头" : `#${shots.indexOf(todo) + 1}`}「${todo.beat}」：${DO[todo.stage] ?? ""}${!todo.hook && shots.some((s) => s.hook && s.stage !== "accepted") ? "（先做正文，开头最后做）" : ""}`, todo.id]
-            : [canvasMode ? "镜头都做好了：点右边「成片」卡下载，或点下面按钮配乐、导出" : "镜头都采用了：到最下面「预览与导出」出成片", null];
+            : [canvasMode ? finalAt ? "成片已导出，可在成片卡播放或下载。" : "镜头都做好了。到「成片」卡导出，免费。" : "镜头都采用了：到最下面「预览与导出」出成片", null];
         const autoStatus = (s: ShortShot) => {
           if (s.endCard || s.stage === "accepted") return "做好了 ✓";
           if (s.id !== activeId) return "等前面";
@@ -2834,17 +2853,17 @@ export function ShortStudio({
               )
             ) : shots.length && !allAccepted ? (
               <button className={`${primary} ml-auto px-4 py-2`} disabled={busy || storyFixing || !!autoFrame || autopilotQuoteBusy} onClick={() => void startAutopilot()}>
-                {storyFixing ? "正在检查剧本…" : autoFrame ? "正在摆 3D…" : autopilotQuoteBusy ? "正在报价…" : "开始做：自动做完整条"}
+                {storyFixing ? "正在检查剧本…" : autoFrame ? "正在摆 3D…" : autopilotQuoteBusy ? "正在报价…" : "开始做"}
               </button>
             ) : null}
-            {go ? (
+            {go && !canvasMode ? (
               <button className={`${primary} ml-auto`} disabled={!!autoFrame} onClick={() => setFocus(go)}>
                 {autoFrame ? "摆好 3D 再点" : "去做这一镜 →"}
               </button>
             ) : null}
             {gaps.length || noAngle.length ? (
               <p className="basis-full text-xs text-amber-200">
-                平台查到：{[...gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`), ...noAngle.map((h) => `#${h.i + 1} 同角度产品图没存上`)].join("；")}。点「开始做：自动做完整条」会先尝试自动改好。
+                平台查到：{[...gaps.map((g) => `#${g.i + 1} 分镜写了 ${g.names.join("、")}，3D 里没有`), ...noAngle.map((h) => `#${h.i + 1} 同角度产品图没存上`)].join("；")}。点「开始做」会先尝试自动改好。
               </p>
             ) : null}
             {autoRes ? (
@@ -3072,7 +3091,7 @@ export function ShortStudio({
       </details>
       )}
 
-      {canvasMode && canvasData ? (
+      {view === "canvas" && canvasData ? (
         <ShotCanvas
           video={st.video}
           jobs={st.jobs}
@@ -3094,22 +3113,35 @@ export function ShortStudio({
 
       {!canvasMode ? shotSection : null}
 
-      {!canvasMode ? exportSection : null}
+      {!onCanvas ? exportSection : null}
 
-      {canvasMode && (focus || panel === "export") ? (
+      {(canvasMode && focus) || (onCanvas && panel) ? (
         <aside id="short-drawer" className="fixed right-0 top-0 z-40 h-screen w-[min(44rem,100vw)] overflow-y-auto border-l border-white/10 bg-neutral-950 p-4 shadow-2xl">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-white">
-              {panel === "export" ? "成片：配乐 · 导出 · 下载" : focusedShot?.hook ? "开头" : `#${shots.findIndex((shot) => shot.id === focus) + 1} ${focusedShot?.beat ?? ""}`}
+              {panel === "brand" ? "品牌标志（Logo）" : panel === "export" ? "成片：配乐 · 导出 · 下载" : focusedShot?.hook ? "开头" : `#${shots.findIndex((shot) => shot.id === focus) + 1} ${focusedShot?.beat ?? ""}`}
             </h2>
-            <button type="button" className={btn} onClick={() => (panel === "export" ? setPanel(null) : setFocus(null))}>
+            <button type="button" className={btn} onClick={() => (panel ? setPanel(null) : setFocus(null))}>
               × 关上
             </button>
           </div>
           {panel !== "export" && focusedShot && v.storyCheck && (v.storyCheck.error || (!storyStale(v) && v.storyCheck.issues.some((i) => i.shotId === focusedShot.id))) ? (
             <div className="mb-4 rounded-xl border border-rose-400/40 bg-rose-950/20 p-3">{storySection}</div>
           ) : null}
-          {panel === "export" ? exportSection : shotSection}
+          {panel === "brand" && brand ? (
+            <ShortBrand projectId={v.projectId} {...brand}>
+              {shots.some((s) => (s.stage === "accepted" || s.stage === "video_ready") && s.videoJobId && s.frameJobId && s.hook?.scene !== "car") ? (
+                <ul className="space-y-2">
+                  {shots.map((s, i) => (s.stage === "accepted" || s.stage === "video_ready") && s.videoJobId && s.frameJobId && s.hook?.scene !== "car" ? (
+                    <li key={s.id} className="space-y-1 rounded-lg border border-white/10 p-2">
+                      <p>镜头 {i + 1} · {s.beat}</p>
+                      <LogoLockPanel videoId={v.id} shot={s} busy={busy} onResult={apply} />
+                    </li>
+                  ) : null)}
+                </ul>
+              ) : <p className="text-neutral-400">等镜头生成视频后，就能在这里检查。</p>}
+            </ShortBrand>
+          ) : panel === "export" ? exportSection : shotSection}
         </aside>
       ) : null}
 
@@ -3228,14 +3260,14 @@ function JobThumb({ job, current }: { job: GenJob; current: boolean }) {
             className="aspect-[9/16] w-full rounded bg-black object-cover"
           />
         ) : (
-          <a href={`/api/shorts/${job.id}`} target="_blank" rel="noreferrer">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+          <div>
+            <RecoverableImage
               src={`/api/shorts/${job.id}`}
-              alt=""
+              alt={job.kind === "frame" ? "这一版首帧" : "这一版场地参考图"}
               className="aspect-[9/16] w-full rounded bg-black object-cover"
             />
-          </a>
+            <a href={`/api/shorts/${job.id}`} target="_blank" rel="noreferrer" className="text-xs underline">看大图</a>
+          </div>
         )
       ) : (
         <div className="flex aspect-[9/16] items-center justify-center rounded bg-white/5 text-center">
@@ -3253,8 +3285,8 @@ function JobThumb({ job, current }: { job: GenJob; current: boolean }) {
         </p>
       ) : null}
       {job.error ? (
-        <p className="truncate text-rose-300" title={job.error}>
-          {job.error}
+        <p className="text-rose-300">
+          {noviceError(job.error, job.status === "unknown" ? "请点「继续等待」，不要重复提交。" : "请回到镜头，检查后再试。")}
         </p>
       ) : null}
     </div>

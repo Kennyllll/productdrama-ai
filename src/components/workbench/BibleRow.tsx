@@ -2,6 +2,7 @@
 
 // 产品细节一行：没填不能勾「已确认」；适用年龄用 最小 / 最大 / 单位。
 import { useState } from "react";
+import { useUpdateDraft } from "@/lib/use-update-draft";
 import { checkAgeRange, formatAge, parseAge, type AgeUnit } from "@/lib/age-range";
 import type { ProductBibleField } from "@/lib/types";
 import { canConfirm, needsPhotoCheck, photoChecked } from "@/lib/bible-photo-check";
@@ -15,6 +16,14 @@ export function BibleRow({ f, form }: { f: ProductBibleField; form: string }) {
   const [max, setMax] = useState(old ? String(old.max) : "");
   const [unit, setUnit] = useState<AgeUnit>(old?.unit ?? "岁");
   const [checked, setChecked] = useState(!f.needsConfirmation);
+  const edited = value !== f.value || min !== (old ? String(old.min) : "") || max !== (old ? String(old.max) : "") || unit !== (old?.unit ?? "岁") || checked === f.needsConfirmation;
+  useUpdateDraft(`${form}:${f.key}`, edited ? { value, min, max, unit, checked } : null, (draft) => {
+    setValue(draft.value);
+    setMin(draft.min);
+    setMax(draft.max);
+    setUnit(draft.unit);
+    setChecked(draft.checked);
+  }, true);
   const age = f.key === "age" ? checkAgeRange(min, max, unit) : null;
   const ageErr = age && "error" in age ? age.error : "";
   const filled = f.key === "age" ? !!age && "range" in age && !!age.range : !!value.trim();

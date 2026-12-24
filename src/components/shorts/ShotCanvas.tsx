@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- 图片走带权限的 /api 路由，不经 next/image */
 
 import "@xyflow/react/dist/style.css";
 import Link from "next/link";
@@ -23,10 +22,12 @@ import {
   type NodeChange,
   type NodeProps,
 } from "@xyflow/react";
-import { canvasExportAction, canvasLinkAction, pickFrameAction, saveCanvasAction, type StudioState } from "@/app/short-actions";
+import { canvasExportAction, canvasLinkAction, pickFrameAction, renderShortAction, saveCanvasAction, type StudioState } from "@/app/short-actions";
 import { askConfirm } from "@/components/ConfirmHost";
+import { RecoverableImage } from "@/components/RecoverableImage";
+import { noviceError } from "@/lib/novice-error";
 import type { GenJob, ShortShot, ShortVideo } from "@/lib/shorts";
-import { canvasViewportForBounds, cleanSeq, nodeId, seqChains, type CanvasFamily, type CanvasNode, type CanvasScene, type CanvasState, type CardStatus } from "@/lib/shorts-canvas";
+import { canvasViewportForBounds, cleanSeq, mergeCanvas, nodeId, seqChains, type CanvasFamily, type CanvasNode, type CanvasScene, type CanvasState, type CardStatus } from "@/lib/shorts-canvas";
 
 export type { CanvasFamily, CanvasScene } from "@/lib/shorts-canvas";
 interface Props {
@@ -115,6 +116,15 @@ function ShotNode({ data }: NodeProps<Node<{ shotId: string }>>) {
   const border = status?.tone === "done" ? "border-emerald-400" : status?.tone === "busy" ? "border-amber-400" : status?.tone === "attention" ? "border-rose-400" : "border-white/15";
   const badge = status?.tone === "done" ? "bg-emerald-500/20 text-emerald-200" : status?.tone === "busy" ? "bg-amber-400/20 text-amber-200" : status?.tone === "attention" ? "bg-rose-500/20 text-rose-200" : "bg-neutral-700 text-neutral-200";
   const n = framesOf(c.jobs, s.id).length;
+  const next = {
+    draft: ["等构图", "摆好人、产品和镜头后确认构图。", "去确认构图"],
+    comp_ok: ["等首帧", "构图已确认，可以生成第一张画面。", "去生成首帧"],
+    frame_ready: ["等你检查", "先看第一张画面，没问题再做视频。", "检查首帧"],
+    frame_ok: ["等视频", "首帧已通过，可以生成视频。", "去生成视频"],
+    video_ready: ["等你检查", "看视频，合格后点采用。", "检查视频"],
+    accepted: ["已采用", "这段已可用于成片。", "查看镜头"],
+  }[s.stage];
+  const active = status?.tone === "busy" || !!status?.why;
   return (
     <div className={`relative w-56 rounded-xl border bg-neutral-900 p-2 shadow-xl ${c.embedded ? border : "border-white/15"}`}>
       <Pins />
@@ -123,12 +133,13 @@ function ShotNode({ data }: NodeProps<Node<{ shotId: string }>>) {
         <span className="text-base font-bold text-white">{labelOf(c.video, s)}</span>
         <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ${c.embedded ? badge : st.tone}`}>
           {c.embedded && status?.tone === "busy" ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-300 border-t-transparent" /> : null}
-          {c.embedded ? status?.text ?? "还没做" : st.text}
+          {c.embedded ? active ? status?.text : next[0] : st.text}
         </span>
       </div>
-      {img ? <img src={img} alt="" className="h-40 w-full rounded-md bg-neutral-800 object-cover" draggable={false} /> : <div className="flex h-40 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有画面</div>}
+      {img ? <RecoverableImage src={img} alt={`${labelOf(c.video, s)} 的画面`} className="h-40 w-full rounded-md bg-neutral-800 object-cover" /> : <div className="flex h-40 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有画面</div>}
       <p className="mt-1 line-clamp-2 text-xs text-neutral-300">{s.description || s.beat}</p>
-      {c.embedded && status?.why ? <p className="mt-1 line-clamp-3 text-[11px] text-rose-300">{status.why}</p> : null}
+      {c.embedded && status?.why ? <p className="mt-1 text-[11px] text-rose-300">{noviceError(status.why, "请打开镜头查看。")}</p> : null}
+      {c.embedded && !status?.why ? <p className="mt-1 text-[11px] text-neutral-400">{active ? "做好后会在这里显示。" : next[1]}</p> : null}
       {c.embedded ? (
         <>
           <button
@@ -136,11 +147,12 @@ function ShotNode({ data }: NodeProps<Node<{ shotId: string }>>) {
             className={`${btn} mt-2 w-full ${status?.tone === "attention" ? "border-rose-400 bg-rose-500 text-white hover:bg-rose-400" : "border-white/20 bg-neutral-800"}`}
             onClick={() => c.embedded?.open(s.id)}
           >
-            {status?.button ?? "看一看"}
+            {active ? status?.button : next[2]}
           </button>
-          <button type="button" className="nodrag mt-1 w-full text-center text-[11px] text-neutral-400 underline hover:text-white" onClick={() => c.branch(s.id)} title={n < 2 ? "这一镜只有 1 张首帧" : ""}>
-            分版本{n > 1 ? `（${n}）` : ""}
-          </button>
+          {n > 1 ? <details className="nodrag mt-1 text-center text-[11px] text-neutral-400">
+            <summary className="cursor-pointer">更多</summary>
+            <button type="button" className={btn} onClick={() => c.branch(s.id)}>在画布对比版本（{n}）</button>
+          </details> : null}
         </>
       ) : (
         <div className="mt-2 flex gap-1.5">
@@ -172,7 +184,7 @@ function VersionNode({ data }: NodeProps<Node<{ shotId: string; job: string }>>)
         </span>
         {cur ? <span className="rounded bg-emerald-500/20 px-1.5 text-[11px] text-emerald-200">正在用</span> : null}
       </div>
-      <img src={`/api/shorts/${data.job}`} alt="" className="h-48 w-full rounded-md bg-neutral-800 object-cover" draggable={false} />
+      <RecoverableImage src={`/api/shorts/${data.job}`} alt={`${labelOf(c.video, s)} 的版本 ${LETTERS[k] ?? ""}`} className="h-48 w-full rounded-md bg-neutral-800 object-cover" />
       {!cur ? (
         <button type="button" disabled={c.busy} className={`${btn} mt-2 w-full`} onClick={() => c.pick(s.id, data.job)}>
           用这一版（免费）
@@ -198,7 +210,7 @@ function ProductNode() {
   return (
     <Res title={`产品 · ${c.product.name}`} tone="border-amber-400/60">
       {c.product.img ? (
-        <img src={c.product.img} alt="" className="h-28 w-full rounded-md bg-white object-contain" draggable={false} />
+        <RecoverableImage src={c.product.img} alt={`${c.product.name}的实物照`} className="h-28 w-full rounded-md bg-white object-contain" />
       ) : (
         <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-md bg-neutral-800 px-2 text-center text-xs text-neutral-400">
           还没有实物照，出图只能照 3D 模型画
@@ -207,6 +219,7 @@ function ProductNode() {
           </Link>
         </div>
       )}
+      {c.product.img ? <Link className={`${btn} mt-2 inline-block`} href={`/projects/${c.video.projectId}/product`}>查看产品资料</Link> : null}
     </Res>
   );
 }
@@ -214,18 +227,21 @@ function ProductNode() {
 function FamilyNode({ data }: NodeProps<Node<{ slot: string }>>) {
   const c = useCtx();
   const f = c.families.find((x) => x.slot === data.slot);
+  const assigned = Boolean(f?.members.length);
   return (
     <Res title={`模特家庭 · ${f?.name ?? ""}`} tone="border-sky-400/60">
       <div className="grid grid-cols-3 gap-1">
         {(f?.members ?? []).map((m) => (
           <div key={m.name} className="text-center">
-            {m.img ? <img src={m.img} alt="" className="aspect-square w-full rounded bg-neutral-800 object-cover" draggable={false} /> : <div className="aspect-square w-full rounded bg-neutral-800" />}
+            {m.img ? <RecoverableImage src={m.img} alt={`${m.name}的参考照`} className="aspect-square w-full rounded bg-neutral-800 object-cover" /> : <div className="aspect-square w-full rounded bg-neutral-800" />}
             <div className="truncate text-[11px] text-neutral-300">
               {m.name} {m.age}岁
             </div>
           </div>
         ))}
       </div>
+      <p className="mt-1 text-[11px] text-neutral-400">{assigned ? "已选出镜家庭" : "还没有指定出镜家庭"}</p>
+      <Link className={`${btn} mt-2 inline-block`} href="/families">{assigned ? "查看家庭资料" : "打开家庭库"}</Link>
     </Res>
   );
 }
@@ -233,9 +249,12 @@ function FamilyNode({ data }: NodeProps<Node<{ slot: string }>>) {
 function SceneNode({ data }: NodeProps<Node<{ sceneId: string }>>) {
   const c = useCtx();
   const sc = c.scenes.find((x) => x.id === data.sceneId);
+  const shot = c.video.shots.find((s) => s.scene?.id === data.sceneId) ?? c.video.shots[0];
   return (
     <Res title={`场景 · ${sc?.name ?? ""}`} tone="border-emerald-400/60">
-      {sc?.img ? <img src={sc.img} alt="" className="h-28 w-full rounded-md bg-neutral-800 object-cover" draggable={false} /> : <div className="flex h-28 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有场地照片</div>}
+      {sc?.img ? <RecoverableImage src={sc.img} alt={`${sc.name}的场地照片`} className="h-28 w-full rounded-md bg-neutral-800 object-cover" /> : <div className="flex h-28 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有场地照片</div>}
+      <p className="mt-1 text-[11px] text-neutral-400">{sc?.img ? "场地有参考照片" : "可先使用 3D 场地安排布置"}</p>
+      {shot ? <Link className={`${btn} mt-2 inline-block`} href={`/projects/${c.video.projectId}/shorts/${c.video.id}/set?shot=${shot.id}&mode=stage`}>查看场地</Link> : null}
     </Res>
   );
 }
@@ -252,35 +271,30 @@ function NoteNode({ id, data }: NodeProps<Node<{ text: string }>>) {
 function PreviewNode() {
   const c = useCtx();
   if (c.embedded) {
-    const shots = c.video.shots.filter((shot) => !shot.endCard);
+    const shots = c.video.shots.filter((shot) => !shot.endCard && !shot.hook);
     const ready = shots.filter((shot) => shot.stage === "accepted").length;
     return (
       <div className="relative w-56 rounded-xl border-2 border-amber-400 bg-neutral-900 p-3 shadow-xl">
         <div className="text-base font-bold text-white">成片</div>
-        <ul className="mt-2 space-y-1 text-xs text-neutral-300">
-          <li>{ready === shots.length ? "☑" : "☐"} 镜头 {ready}/{shots.length} 做好了</li>
-          <li>{c.video.music ? "☑" : "☐"} 配乐</li>
-          <li>{c.finalUrl ? "☑" : "☐"} 导出</li>
-        </ul>
+        <p className="mt-2 text-xs text-neutral-300">{c.finalUrl ? "已导出 · 可播放和下载" : !shots.length ? "等镜头安排好后开始做。" : ready < shots.length ? `等待镜头完成（${ready}/${shots.length}）` : "镜头已做好，等导出。"}</p>
         {c.finalUrl ? (
           <>
             <video controls playsInline className="nodrag mt-2 max-h-64 w-full rounded-md bg-black" src={c.finalUrl} />
             <a href={c.finalUrl} download className="nodrag mt-2 block w-full rounded-md bg-amber-300 px-2 py-1.5 text-center text-sm font-semibold text-neutral-900 hover:bg-amber-200">
-              ⬇ 下载成片
+              下载成片
             </a>
           </>
+        ) : shots.length > 0 && ready === shots.length ? (
+          <button type="button" disabled={c.busy} className={`${btn} mt-2 w-full`} onClick={c.exportChain}>{c.busy ? "正在导出…" : "导出成片（免费）"}</button>
         ) : null}
-        <button type="button" className={`${btn} mt-2 w-full`} onClick={c.embedded.openExport}>
-          配乐 · 导出 · 以前的版本
-        </button>
-        <div className="mt-2 flex flex-col gap-1">
-          <button type="button" className={btn} onClick={c.play}>
-            ▶ 按连线预览
-          </button>
-          <button type="button" disabled={c.busy} className={btn} onClick={c.exportChain}>
-            按连线顺序导出（免费）
-          </button>
-        </div>
+        <details className="nodrag mt-2 text-xs text-neutral-400">
+          <summary className="cursor-pointer">更多</summary>
+          <div className="mt-2 flex flex-col gap-1">
+            <button type="button" className={btn} onClick={c.embedded.openExport}>配乐、导出设置和以前的版本</button>
+            <button type="button" className={btn} onClick={c.play}>按连线预览</button>
+            <button type="button" disabled={c.busy} className={btn} onClick={c.exportChain}>重新导出（免费）</button>
+          </div>
+        </details>
       </div>
     );
   }
@@ -345,7 +359,7 @@ function Player({ clips, onClose }: { clips: Clip[]; onClose: () => void }) {
             onEnded={next}
           />
         ) : c.img ? (
-          <img src={c.img} alt="" className="h-[70vh] rounded-lg bg-black object-contain" />
+          <RecoverableImage src={c.img} alt="当前镜头的预览图" className="h-[70vh] rounded-lg bg-black object-contain" />
         ) : (
           <div className="flex h-[70vh] w-[40vh] items-center justify-center rounded-lg bg-neutral-800 text-neutral-400">还没有画面</div>
         )}
@@ -403,7 +417,7 @@ export function ShotCanvas(p: Props) {
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(async () => {
         const r = await saveCanvasAction(video.id, next);
-        if (r.error) setMsg(r.error);
+        if (r.error) setMsg(noviceError(r.error, "请再改动画布，重新保存。"));
         else setSaved(true);
       }, 600);
     },
@@ -421,6 +435,21 @@ export function ShotCanvas(p: Props) {
     [],
   );
   const [nodes, setNodes] = useState<Node[]>(() => p.initial.nodes.map(toRf));
+  useEffect(() => {
+    if (!isEmbedded) return;
+    const shotIds = p.video.shots.filter((shot) => !shot.hook?.partOf).map((shot) => shot.id);
+    const frames = Object.fromEntries(shotIds.map((id) => [id, framesOf(p.jobs, id).map((job) => job.id)]));
+    setCanvas((current) => mergeCanvas(current, { shotIds, frames, familySlots: p.families.map((f) => f.slot), sceneIds: p.scenes.map((s) => s.id) }));
+  }, [isEmbedded, p.video.shots, p.jobs, p.families, p.scenes]);
+  useEffect(() => {
+    setNodes((current) => {
+      const existing = new Map(current.map((n) => [n.id, n]));
+      return canvas.nodes.map((n) => {
+        const prev = existing.get(n.id);
+        return prev?.dragging ? prev : { ...prev, ...toRf(n) };
+      });
+    });
+  }, [canvas.nodes, toRf]);
   const syncNodes = (next: CanvasState) => setNodes((cur) => next.nodes.map((n) => ({ ...(cur.find((x) => x.id === n.id) ?? {}), ...toRf(n), selected: cur.find((x) => x.id === n.id)?.selected })));
 
   const update = (fn: (c: CanvasState) => CanvasState) => {
@@ -503,7 +532,7 @@ export function ShotCanvas(p: Props) {
 
   const apply = (r: { error?: string; result?: StudioState }, ok: string) => {
     p.embedded?.onResult(r);
-    if (r.error) return setMsg(r.error);
+    if (r.error) return setMsg(noviceError(r.error));
     if (r.result) {
       setVideo(r.result.video);
       setJobs(r.result.jobs);
@@ -541,11 +570,11 @@ export function ShotCanvas(p: Props) {
     },
     setText: (id, text) => update((c) => ({ ...c, nodes: c.nodes.map((n) => (n.id === id ? { ...n, text: text.slice(0, 500) } : n)) })),
     exportChain: async () => {
-      if (!chain.length) return setMsg("还没连线：从一张镜头卡右边的「结尾」拉到下一张左边的「开头」");
-      if (!(await askConfirm(`按 ${order} 的顺序正式导出成片？\n\n免费，在服务器上拼。镜头页里的镜头顺序也会改成这个顺序。`, "导出"))) return;
+      if (!chain.length && !p.embedded) return setMsg("还没连线：从一张镜头卡右边的「结尾」拉到下一张左边的「开头」");
+      if (!(await askConfirm(chain.length ? `按 ${order} 的顺序正式导出成片？\n\n免费，在服务器上拼。镜头页里的镜头顺序也会改成这个顺序。` : "按镜头列表顺序导出成片？这一步免费。", "导出"))) return;
       setBusy(true);
       if (timer.current) clearTimeout(timer.current);
-      const r = await canvasExportAction(video.id, canvas);
+      const r = chain.length ? await canvasExportAction(video.id, canvas) : await renderShortAction(video.id);
       setSaved(true);
       apply(r, p.embedded ? "成片导出好了" : "成片导出好了：点「看已导出的正式成片」");
       if (!r.error) {
@@ -679,7 +708,10 @@ export function ShotCanvas(p: Props) {
   return (
     <CanvasCtx.Provider value={ctx}>
       <div className={`${p.embedded ? "h-[78vh] min-h-[32rem] flex flex-col" : "h-[calc(100vh-5rem)] min-h-[32rem]"} w-full overflow-hidden rounded-xl border border-white/10`}>
-        {p.embedded ? <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-neutral-900/95 p-2 text-sm">{toolbar}</div> : null}
+        {p.embedded ? <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-neutral-900/95 px-3 py-2 text-sm">
+          <span className="text-neutral-300">从左到右做，下一步就在卡片上。<span className="ml-2 text-xs text-neutral-500">{saved ? "画布已保存" : "正在保存…"}</span></span>
+          <details className="text-neutral-300"><summary className="cursor-pointer">更多画布工具</summary><div className="mt-2 flex flex-wrap gap-2">{toolbar}</div></details>
+        </div> : null}
         <div ref={box} className={p.embedded ? "min-h-0 flex-1" : "h-full w-full"}>
         <ReactFlow
           nodes={nodes}

@@ -2,6 +2,7 @@
 
 import { askConfirm } from "@/components/ConfirmHost";
 import { useState, useTransition } from "react";
+import { useUpdateDraft } from "@/lib/use-update-draft";
 import { deleteHookAction, saveHookAction } from "@/app/hook-actions";
 import { HOOK_ENTRIES, type HookData, type HookDef, type HookEntry, type HookField } from "@/lib/hooks";
 import { effectDef, HOOK_EFFECTS, type HookEffectId } from "@/lib/hook-effects";
@@ -17,6 +18,7 @@ function HookCard({ h, onDone }: { h: HookDef | null; onDone?: () => void }) {
   const [open, setOpen] = useState(!h);
   const [msg, setMsg] = useState("");
   const [dirty, setDirty] = useState(false);
+  useUpdateDraft(`opening:${h?.id ?? "new"}`, dirty ? d : null, (draft) => { setD(draft); setDirty(true); setOpen(true); }, true);
   const [pending, start] = useTransition();
   const admin = useIsAdmin();
   const set = (p: Partial<HookData>) => {

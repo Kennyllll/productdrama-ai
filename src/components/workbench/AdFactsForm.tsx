@@ -2,6 +2,7 @@
 
 // 产品资料第 5 步：广告里会出现的数字和说法，每个都要写依据。Hook 和字幕里出现时拿这里对照。
 import { useActionState, useState } from "react";
+import { useUpdateDraft } from "@/lib/use-update-draft";
 import { saveAdFactsAction } from "@/app/actions";
 import { factsErrors, type AdFacts } from "@/lib/ad-compliance";
 import type { FormState } from "@/lib/types";
@@ -19,6 +20,7 @@ const ROWS: { k: keyof AdFacts; label: string; ph: string; srcPh: string }[] = [
 export function AdFactsForm({ projectId, initial }: { projectId: string; initial: AdFacts }) {
   const [f, setF] = useState(initial);
   const [st, action, saving] = useActionState<FormState, FormData>(saveAdFactsAction, {});
+  useUpdateDraft(`ad-facts:${projectId}`, JSON.stringify(f) !== JSON.stringify(initial) ? f : null, setF, true);
   const errs = factsErrors(f);
   const bad = Object.keys(errs).length > 0;
   return (

@@ -3,6 +3,9 @@
 // 产品资料：一页 4 步（基本信息 → 照片 → 3D 模型 → 产品细节），做完的步骤默认收起；顶部列出还差什么。
 import { skippable } from "@/lib/product-readiness";
 import { askConfirm } from "@/components/ConfirmHost";
+import { RecoverableImage } from "@/components/RecoverableImage";
+import { noviceError } from "@/lib/novice-error";
+import { useUpdateDraft } from "@/lib/use-update-draft";
 import Link from "next/link";
 import { useActionState, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -89,8 +92,7 @@ function Thumbs({ items, busy, onRemove, label, warnings = {} }: { items: AssetV
     <ul className="mt-3 grid grid-cols-5 gap-2 sm:grid-cols-8 lg:grid-cols-10">
       {items.map((p) => (
         <li key={p.id}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`/api/assets/${p.id}`} alt={p.originalName} className="aspect-square w-full rounded-md border border-white/10 bg-white object-contain" />
+          <RecoverableImage src={`/api/assets/${p.id}`} alt={p.originalName} className="aspect-square w-full rounded-md border border-white/10 bg-white object-contain" />
           <p className="mt-0.5 flex items-center justify-between gap-1 text-[11px] text-neutral-400">
             <span className="truncate" title={p.originalName}>
               {label ? label(p) : p.angle}
@@ -146,6 +148,9 @@ export function LocalProductWorkbench({
   const [saveState, saveAction, saving] = useActionState<FormState, FormData>(saveProductAction, {});
 
   const kind = rideKindOf(product.rideKind, product.category);
+  const basicSaved = { name: product.name, category: product.category, kind, symmetric: product.symmetric ?? "", points: product.sellingPoints.join("\n") };
+  const [basic, setBasic] = useState(basicSaved);
+  useUpdateDraft(`product-basic:${projectId}`, JSON.stringify(basic) === JSON.stringify(basicSaved) ? null : basic, setBasic, true);
   const unconfirmed = product.bible.filter((f) => f.needsConfirmation);
   const confirmed = product.bible.filter((f) => !f.needsConfirmation);
   const missingWhite = WHITE_REQUIRED.filter((a) => !kit.white.some((w) => w.angle === a));
@@ -180,12 +185,12 @@ export function LocalProductWorkbench({
       const data = (await res.json()) as { added: number; errors: string[] };
       const parts: string[] = [];
       if (data.added) parts.push(`已保存 ${data.added} 个文件`);
-      if (data.errors.length) parts.push(data.errors.join("；"));
+      if (data.errors.length) parts.push(`${data.errors.join("；")}。请检查图片后重新上传。`);
       setNotice({ tone: res.ok && data.errors.length === 0 ? "ok" : "error", text: parts.join("。") });
       if (input) input.value = "";
       router.refresh();
     } catch {
-      setNotice({ tone: "error", text: "上传失败：无法连接本地服务" });
+      setNotice({ tone: "error", text: `${Array.from(files).map((f) => `「${f.name}」`).join("、")}没上传成功。请检查本地服务后再试。` });
     } finally {
       setBusy(false);
     }
@@ -247,7 +252,7 @@ export function LocalProductWorkbench({
         {saving ? "保存中…" : "保存"}
       </button>
       {saveState.ok ? <span className="text-sm text-emerald-300">{saveState.ok}</span> : null}
-      {saveState.error ? <span className="text-sm text-rose-300">{saveState.error}</span> : null}
+      {saveState.error ? <span className="text-sm text-rose-300">{noviceError(saveState.error, "请检查后再点保存。")}</span> : null}
     </div>
   );
 
@@ -284,15 +289,15 @@ export function LocalProductWorkbench({
           <input type="hidden" name="projectId" value={projectId} />
           <label className="block">
             <span className="text-xs text-neutral-400">产品名称</span>
-            <input name="name" defaultValue={product.name} maxLength={80} className={`${inputClass} mt-1`} />
+            <input name="name" value={basic.name} onChange={(e) => setBasic({ ...basic, name: e.target.value })} maxLength={80} className={`${inputClass} mt-1`} />
           </label>
           <label className="block">
             <span className="text-xs text-neutral-400">品类</span>
-            <input name="category" defaultValue={product.category} maxLength={80} placeholder="例如：儿童三轮车" className={`${inputClass} mt-1`} />
+            <input name="category" value={basic.category} onChange={(e) => setBasic({ ...basic, category: e.target.value })} maxLength={80} placeholder="例如：儿童三轮车" className={`${inputClass} mt-1`} />
           </label>
           <label className="block sm:col-span-2">
             <span className="text-xs text-neutral-400">产品类型（决定人偶骑车时脚放哪）</span>
-            <select name="rideKind" defaultValue={kind} className={`${inputClass} mt-1`}>
+            <select name="rideKind" value={basic.kind} onChange={(e) => setBasic({ ...basic, kind: e.target.value as typeof kind })} className={`${inputClass} mt-1`}>
               {RIDE_KINDS.map((o) => (
                 <option key={o.k} value={o.k}>
                   {o.label}
@@ -302,7 +307,7 @@ export function LocalProductWorkbench({
           </label>
           <label className="block sm:col-span-2">
             <span className="text-xs text-neutral-400">左右两边长得一样吗（决定缺一面实物照时怎么办）</span>
-            <select name="symmetric" defaultValue={product.symmetric ?? ""} className={`${inputClass} mt-1`}>
+            <select name="symmetric" value={basic.symmetric} onChange={(e) => setBasic({ ...basic, symmetric: e.target.value as typeof basic.symmetric })} className={`${inputClass} mt-1`}>
               <option value="">没选：缺哪一面的照片，出图前就拦下</option>
               <option value="yes">一样：缺一面时，自动把另一面的照片左右翻转来用</option>
               <option value="no">不一样（比如方向盘只在一边）：缺哪一面就要上传</option>
@@ -310,7 +315,7 @@ export function LocalProductWorkbench({
           </label>
           <label className="block sm:col-span-2">
             <span className="text-xs text-neutral-400">卖点（每行一条，最多 10 条）</span>
-            <textarea name="sellingPoints" defaultValue={product.sellingPoints.join("\n")} rows={3} className={`${inputClass} mt-1`} />
+            <textarea name="sellingPoints" value={basic.points} onChange={(e) => setBasic({ ...basic, points: e.target.value })} rows={3} className={`${inputClass} mt-1`} />
           </label>
         </form>
         {saveRow}
@@ -339,8 +344,7 @@ export function LocalProductWorkbench({
         <Part title="Logo" hint="最好是透明背景的 PNG 或 SVG。" aside={<Tag tone={logo ? "emerald" : "amber"}>{logo ? "已上传" : "未上传"}</Tag>}>
           <div className="flex flex-wrap items-center gap-3">
             {logo ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
+              <RecoverableImage
                 src={`/api/assets/${logo.id}`}
                 alt={`Logo · ${logo.originalName}`}
                 className="h-16 w-16 rounded-md border border-white/10 bg-[repeating-conic-gradient(#2a2a2a_0_25%,#1a1a1a_0_50%)] bg-[length:16px_16px] object-contain p-1"

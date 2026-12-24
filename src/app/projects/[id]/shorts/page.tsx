@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NewShortForm } from "@/components/shorts/NewShortForm";
+import { ShortSteps } from "@/components/shorts/ShortSteps";
 import { Card, PageHeader, Tag } from "@/components/ui";
 import { findLocalProject, getProduct, listAssets } from "@/lib/repo";
 import { budgetOf, finalSeconds, findTemplate, MAX_USD_PER_SECOND, SHORT_TEMPLATES } from "@/lib/shorts";
@@ -35,9 +36,10 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
   return (
     <>
       <PageHeader
-        title="产品短视频"
-        description="点一条视频接着做，或者新建一条。每条视频按镜头一步步出图、出视频。"
+        title="开始做短片"
+        description="新建一条打开画布，或者接着做已有短片。已经导出的成片可以直接下载。"
       />
+      <div className="mb-4"><ShortSteps current={2} /></div>
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <Card title={`这个产品的视频（${videos.length}）`} className="self-start" aside={<span className="text-xs text-neutral-400">这些视频共花 ${total.toFixed(2)}</span>}>
           {videos.length === 0 ? (
@@ -50,8 +52,8 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
                 const per = secs ? spent / secs : 0;
                 const accepted = v.shots.filter((s) => s.stage === "accepted").length;
                 return (
-                  <li key={v.id}>
-                    <Link href={`/projects/${id}/shorts/${v.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 p-3 hover:border-amber-400/50">
+                  <li key={v.id} className="flex flex-wrap items-center gap-2">
+                    <Link href={`/projects/${id}/shorts/${v.id}`} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 p-3 hover:border-amber-400/50">
                       <div>
                         <p className="font-medium text-white">{v.title}</p>
                         <p className="text-xs text-neutral-400">
@@ -66,6 +68,7 @@ export default async function ShortsPage({ params }: { params: Promise<{ id: str
                         {fs.existsSync(finalPath(v)) ? <Tag tone="amber">已出成片</Tag> : null}
                       </div>
                     </Link>
+                    {fs.existsSync(finalPath(v)) ? <a href={`/api/shorts/${v.id}?final=1`} download className="rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-neutral-950">下载成片</a> : null}
                   </li>
                 );
               })}

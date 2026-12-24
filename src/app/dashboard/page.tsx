@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Card, PageHeader } from "@/components/ui";
+import { ShortSteps } from "@/components/shorts/ShortSteps";
 import { DeleteProjectButton, NewProjectForm } from "@/components/workbench/NewProjectForm";
 import { getProductModel } from "@/lib/model-repo";
 import { listFamilyLedger } from "@/lib/families-repo";
@@ -25,7 +26,8 @@ export default function DashboardPage() {
   const projects = listLocalProjects();
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
-      <PageHeader title="项目中心" description="每个产品一张卡片。先把「产品资料」填完整，再点「短视频」开始做。" />
+      <PageHeader title="选产品" description="选好这次要拍的产品，再打开它的短片画布。" />
+      <div className="mb-5"><ShortSteps current={1} /></div>
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           {projects.length === 0 ? (
@@ -71,7 +73,7 @@ export default function DashboardPage() {
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Link href={`${base}/shorts`} className={shortFirst ? primary : secondary}>
-                    短视频
+                    选这个产品
                   </Link>
                   <Link href={`${base}/product`} className={secondary}>
                     产品资料

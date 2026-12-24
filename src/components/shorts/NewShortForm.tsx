@@ -1,6 +1,7 @@
 "use client";
 
 import { useUpdateDraft } from "@/lib/use-update-draft";
+import { noviceError } from "@/lib/novice-error";
 
 import { askConfirm } from "@/components/ConfirmHost";
 import { useRouter } from "next/navigation";
@@ -60,7 +61,7 @@ export function NewShortForm({
     setFam(draft.fam);
     setColor(draft.color);
     setFacts(draft.facts);
-  });
+  }, true);
   const confirmFacts = () =>
     start(async () => {
       const r = await confirmBibleAction(projectId, facts);
@@ -130,7 +131,7 @@ export function NewShortForm({
       ) : null}
       {needsPackaging && !hasPackaging ? <p className="text-xs text-amber-300">这个模板是开箱视频，要先在产品资料里上传真实包装照片。</p> : null}
       <label className="block text-sm">
-        <span className="text-neutral-400">家庭（从家庭库选，所有产品共用）</span>
+        <span className="text-neutral-400">出镜家庭</span>
         <select value={fam} onChange={(e) => setFam(e.target.value)} className={inputClass}>
           {fam === "?" ? <option value="?">— 选一个家庭 —</option> : null}
           {families.map((f) => (
@@ -141,6 +142,8 @@ export function NewShortForm({
           <option value="">不指定（人物只写大人 / 小孩）</option>
         </select>
       </label>
+      <details className="space-y-2 rounded-lg border border-white/10 p-3">
+      <summary className="cursor-pointer text-sm text-neutral-300">更多</summary>
       <label className="block text-sm">
         <span className="text-neutral-400">{tp ? "节日（整套镜头一键换，不花钱）" : "节日"}</span>
         <select value={theme} onChange={(e) => setTheme(e.target.value)} className={inputClass}>
@@ -207,6 +210,7 @@ export function NewShortForm({
         </select>
         <span className="mt-1 block text-xs text-neutral-500">要新颜色：建好视频后在「视频设定 → 产品颜色」里建，传这个颜色的实物照。</span>
       </label>
+      </details>
       <label className="block text-sm">
         <span className="text-neutral-400">标题（可空）</span>
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="例如：圣诞 · 爷爷奶奶送礼" className={inputClass} />
@@ -230,10 +234,10 @@ export function NewShortForm({
           </button>
         </div>
       ) : null}
-      {error ? <p className="text-sm text-rose-300">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-rose-300">{noviceError(error, "请检查产品资料或重试。")}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <button disabled={pending || gaps.length > 0} className="rounded-lg bg-amber-400 px-3 py-1.5 text-sm font-medium text-black disabled:cursor-not-allowed disabled:opacity-50">
-          {pending ? "创建中…" : "新建短视频"}
+          {pending ? "正在打开画布…" : "打开新画布"}
         </button>
         {gaps.length ? (
           <span className="text-xs text-amber-300">

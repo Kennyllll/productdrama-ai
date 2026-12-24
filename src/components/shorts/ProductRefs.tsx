@@ -1,5 +1,8 @@
 "use client";
 
+import { RecoverableImage } from "@/components/RecoverableImage";
+import { noviceError } from "@/lib/novice-error";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { saveProductRefAction } from "@/app/short-actions";
@@ -53,9 +56,8 @@ export function ProductRefs({ projectId, modelUrl, urls }: { projectId: string; 
       <p>3D 模型：{modelUrl ? "已上传" : "还没有（到产品页上传 GLB）"} · 模型渲染参考图 {urls.length} 张</p>
       {urls.length ? (
         <div className="flex gap-1">
-          {urls.map((u) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img key={u} src={u} alt="" className="h-16 w-16 rounded border border-white/10 bg-white object-contain" />
+          {urls.map((u, i) => (
+            <RecoverableImage key={u} src={u} alt={`产品参考图 ${i + 1}`} className="h-16 w-16 rounded border border-white/10 bg-white object-contain" />
           ))}
         </div>
       ) : null}
@@ -70,11 +72,11 @@ export function ProductRefs({ projectId, modelUrl, urls }: { projectId: string; 
               const refs = await renderRefs(modelUrl);
               for (const x of refs) {
                 const r = await saveProductRefAction(projectId, x.name, x.png);
-                if (r.error) return setMsg(r.error);
+                if (r.error) return setMsg(noviceError(r.error, "请再次点渲染参考图。"));
               }
               setMsg(`已渲染 ${refs.length} 张`);
-            } catch (e) {
-              setMsg(`渲染失败：${e instanceof Error ? e.message : String(e)}`);
+            } catch {
+              setMsg("没能从 3D 模型生成参考图。请检查产品的 3D 文件，再试一次。");
             }
             router.refresh();
           })

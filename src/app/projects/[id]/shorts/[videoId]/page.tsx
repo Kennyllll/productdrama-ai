@@ -9,7 +9,7 @@ import { getAdFacts } from "@/lib/ad-facts-repo";
 import { productRefFiles } from "@/app/short-actions";
 import { getProductModel } from "@/lib/model-repo";
 import { loadKit } from "@/lib/product-kit";
-import { findLocalProject } from "@/lib/repo";
+import { findLocalProject, getProduct, listAssets } from "@/lib/repo";
 import { SHORT_TEMPLATES } from "@/lib/shorts";
 import { finalPath, getJob, getShortVideo, listJobs, shortCheckSpend, toJobView } from "@/lib/shorts-repo";
 import { syncOf } from "@/lib/shorts-sync-state";
@@ -26,7 +26,7 @@ export default async function ShortVideoPage({ params, searchParams }: { params:
   const video = getShortVideo(videoId);
   if (!findLocalProject(id) || !video || video.projectId !== id) notFound();
   const jobs = listJobs(videoId).map(toJobView);
-  const canvasData = video.shots.length ? loadCanvasData(id, video, jobs) : undefined;
+  const canvasData = loadCanvasData(id, video, jobs);
   let finalAt: string | null = null;
   try {
     finalAt = fs.statSync(finalPath(video)).mtime.toISOString();
@@ -34,6 +34,7 @@ export default async function ShortVideoPage({ params, searchParams }: { params:
     finalAt = null;
   }
   const base = getProductModel(id);
+  const logo = listAssets(id).find((asset) => asset.kind === "logo");
   return (
     <>
       <ShortStudio
@@ -55,6 +56,10 @@ export default async function ShortVideoPage({ params, searchParams }: { params:
         initialShot={shot && video.shots.some((s) => s.id === shot) ? shot : null}
         initialView={view === "list" ? "list" : "canvas"}
         canvasData={canvasData}
+        brand={{
+          asset: logo ? { id: logo.id, name: logo.originalName } : null,
+          position: getProduct(id)?.bible.find((field) => field.key === "logo") ?? null,
+        }}
       />
     </>
   );

@@ -113,3 +113,15 @@ test("自动制作暂停时只把正文顺序中的第一个未完成镜头标�
 test("镜头卡状态跳过片尾", () => {
   assert.deepEqual(canvasCardStatus([shot("end", "draft", { endCard: true })], undefined, {}), {});
 });
+
+test("空画布生成镜头后，默认成片卡移到镜头后面，手动摆过的卡不动", () => {
+  const empty = { shotIds: [], frames: {}, familySlots: [], sceneIds: [] };
+  const initial = mergeCanvas(undefined, empty);
+  const inputs = { ...empty, shotIds: ["first", "second"] };
+  const populated = mergeCanvas(initial, inputs);
+  const preview = populated.nodes.find((n) => n.kind === "preview")!;
+  const last = populated.nodes.find((n) => n.ref === "second")!;
+  assert.ok(preview.x >= last.x + 230);
+  const moved = { ...initial, nodes: initial.nodes.map((n) => n.kind === "preview" ? { ...n, x: 42, y: 500 } : n) };
+  assert.deepEqual(mergeCanvas(moved, inputs).nodes.find((n) => n.kind === "preview"), { id: "preview", kind: "preview", x: 42, y: 500 });
+});
