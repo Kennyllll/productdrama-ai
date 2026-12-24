@@ -178,7 +178,7 @@ export function StageEditor({
   const [doc, setDoc] = useState<Doc>(init.current);
   const [past, setPast] = useState<Doc[]>([]);
   const [future, setFuture] = useState<Doc[]>([]);
-  const [sel, setSel] = useState<string | null>(lastSel.has(shotCode) ? (lastSel.get(shotCode) ?? null) : initialSel && figuresOf(layout).some((f) => f.id === initialSel) ? `fig:${initialSel}` : compact && layout.bike ? "product" : null);
+  const [sel, setSel] = useState<string | null>(cameraSelected ? null : lastSel.has(shotCode) ? (lastSel.get(shotCode) ?? null) : initialSel && figuresOf(layout).some((f) => f.id === initialSel) ? `fig:${initialSel}` : compact && layout.bike ? "product" : null);
   const [mode, setMode] = useState<Mode>("translate");
   const [rigMode, setRigMode] = useState(false);
   const [shotView, setShotView] = useState(false);

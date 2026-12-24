@@ -1062,6 +1062,7 @@ export function ShortStudio({
                 reason: reason || (js.some((j) => j.kind === kind) ? redoGuess(s, kind) : ""),
                 overLimit: false,
                 quote: null,
+                ...(kind === "video" && !shotHasPeople(s) && !arkReady && hfReady ? { useReferenceVideo: true } : {}),
               });
             const shotSpent = shortSpend(js, st.checkSpend, s.id);
             const locked = s.stage !== "draft";
@@ -1957,8 +1958,7 @@ export function ShortStudio({
                         disabled={
                           busy ||
                           dirty ||
-                          (!arkReady && !shotHasPeople(s)) ||
-                          (!hfReady && shotHasPeople(s)) ||
+                          (!hfReady && (shotHasPeople(s) || !arkReady)) ||
                           wait > 0 ||
                           runBusy ||
                           (s.hook?.selfie && !s.hook.line?.trim())
@@ -1968,7 +1968,7 @@ export function ShortStudio({
                         {s.stage === "video_ready" ? "重做视频…" : "生成视频…"}
                       </button>
                       ) : null}
-                      {(s.stage === "frame_ok" || s.stage === "video_ready") && (shotHasPeople(s) ? !hfReady : !arkReady) ? (
+                      {(s.stage === "frame_ok" || s.stage === "video_ready") && !hfReady && (shotHasPeople(s) || !arkReady) ? (
                         shotHasPeople(s) ? <NeedKey name="Higgsfield" anchor="higgsfield" /> : <NeedKey name="火山方舟" anchor="ark" />
                       ) : null}
                       {(() => {
@@ -2920,7 +2920,7 @@ export function ShortStudio({
       ) : null}
       {!arkReady ? (
         <p className="rounded-md bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-          尚未配置火山方舟 Key：只拍产品的镜头生成不了视频，到左边「设置」填写。
+          尚未配置火山方舟 Key：只拍产品的镜头不能用原有方式，可改用 Higgsfield 灰模动作参考。
         </p>
       ) : null}
       {productPhotos === 0 ? (
@@ -3140,6 +3140,10 @@ export function ShortStudio({
           videoId={v.id}
           onStoryFix={storyRecovery(v, pending.shotId) ? () => void repairStory() : undefined}
           pending={pending}
+          videoRoutes={pending.kind === "video" ? {
+            original: shotHasPeople(shots.find((s) => s.id === pending.shotId)!) ? hfReady : arkReady,
+            reference: hfReady,
+          } : undefined}
           shotIndex={shots.findIndex((s) => s.id === pending.shotId) + 1}
           busy={busy}
           onChange={(p) =>
@@ -3251,6 +3255,7 @@ function Approval({
   videoId,
   loss,
   pending,
+  videoRoutes,
   shotIndex,
   busy,
   onChange,
@@ -3265,6 +3270,7 @@ function Approval({
   /** 这一镜已有结果的花费：新的出来会替换它（旧的进回收站） */
   loss: number;
   pending: Pending;
+  videoRoutes?: { original: boolean; reference: boolean };
   shotIndex: number;
   busy: boolean;
   onChange: (p: Partial<Pending>) => void;
@@ -3297,8 +3303,8 @@ function Approval({
           <label className="flex items-center justify-between gap-2 text-neutral-400">
             生成方式
             <select className={input} value={pending.useReferenceVideo ? "greybox" : "default"} onChange={(e) => { setAck(false); onChange({ useReferenceVideo: e.target.value === "greybox" }); }}>
-              <option value="default">原有方式</option>
-              <option value="greybox">灰模动作参考 · Higgsfield</option>
+              <option value="default" disabled={!videoRoutes?.original}>原有方式</option>
+              <option value="greybox" disabled={!videoRoutes?.reference}>灰模动作参考 · Higgsfield</option>
             </select>
           </label>
           {pending.useReferenceVideo ? <p className="text-xs text-neutral-400">480p。估价会把首帧和灰模上传给 Higgsfield，不会生成视频。还没导出？<a className="underline" href={`/projects/${projectId}/shorts/${videoId}/set?shot=${pending.shotId}&camera=1`}>打开 3D 运镜时间轴</a>。</p> : null}

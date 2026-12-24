@@ -17,6 +17,8 @@ import { estimateRig, figuresOf, KB002_RIG, rideOf, type FigureSpec, type Produc
 import { freeHand, OP_HANDS, OP_POSES, operatorOrigin, parseOp } from "@/lib/shorts-operator";
 import { short3dSave } from "@/lib/short-3d-save";
 import { MAX_MOTION_KEYS, productProxySize, sampleMotion, type MotionKey, type MotionPose } from "@/lib/scene-motion";
+import { fitProductFraming, framingError, projectProduct, toThree as toV, verticalFov } from "@/lib/product-framing";
+import { FirstFrameFraming } from "./FirstFrameFraming";
 
 export interface SetShot {
   code: string;
@@ -37,10 +39,6 @@ export interface SetShot {
   cameraExport?: { url: string; revision: string; ready: boolean };
 }
 
-type V3 = [number, number, number];
-/** Blender 坐标（x 东、y 北、z 上）→ three.js（y 上） */
-const toV = (p: V3) => new THREE.Vector3(p[0], p[2], -p[1]);
-const hfov = (lens: number) => 2 * Math.atan(18 / lens);
 /** 镜头朝向：北 = 0°，东 = 90° */
 const heading = (l: SetLayout) => ((Math.atan2(l.lookAt[0] - l.camPos[0], l.lookAt[1] - l.camPos[1]) * 180) / Math.PI + 360) % 360;
 const angleDiff = (a: number, b: number) => {
@@ -155,6 +153,7 @@ export function Set3D({
   const [pending, start] = useTransition();
   const camCanvas = useRef<HTMLCanvasElement>(null);
   const productShotRef = useRef<(() => string | null) | null>(null);
+  const productPointsRef = useRef<((layout: SetLayout) => THREE.Vector3[]) | null>(null);
   const proxyRef = useRef<((on: boolean) => void) | null>(null);
   const [modelReady, setModelReady] = useState(!glbUrl);
   const [modelError, setModelError] = useState("");
@@ -363,6 +362,26 @@ export function Set3D({
     const opGroup = new THREE.Group();
     scene.add(opGroup);
     let opKey = "-";
+    const placeProduct = (l: SetLayout, time: number) => {
+      if (!l.bike) return;
+      const m = sampleMotion(l.sceneMotion?.find((track) => track.target === "product")?.keys, time);
+      bike.position.set(l.bike[0] + m.x, (l.bikeLift ?? 0) + m.z, -(l.bike[1] + m.y));
+      bike.rotation.set(((l.bikeRoll ?? 0) * Math.PI) / 180, (((l.bikeYaw ?? 0) + m.yaw - 90) * Math.PI) / 180, (-(l.bikePitch ?? 0) * Math.PI) / 180, "YXZ");
+    };
+    productPointsRef.current = (l) => {
+      if (!l.bike) return [];
+      placeProduct(l, 0);
+      bike.updateWorldMatrix(true, true);
+      const points: THREE.Vector3[] = [];
+      for (const root of bike.children) root.traverseVisible((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const position = object.geometry.getAttribute("position");
+        for (let i = 0; i < (position?.count ?? 0); i++) {
+          points.push(object.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(object.matrixWorld));
+        }
+      });
+      return points;
+    };
 
     const marker = (color: string, r: number) => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color, depthTest: false }));
@@ -475,10 +494,10 @@ export function Set3D({
       const v = viewRef.current;
       const cam = toV(l.camPos);
       const target = toV(l.lookAt);
-      const hf = hfov(l.lens);
+      const hf = 2 * Math.atan(18 / l.lens);
       if (!output) fit(camR, camEl);
       shotCam.aspect = l.aspect;
-      shotCam.fov = (2 * Math.atan(Math.tan(hf / 2) / l.aspect) * 180) / Math.PI;
+      shotCam.fov = verticalFov(l.lens, l.aspect);
       shotCam.position.copy(cam);
       shotCam.lookAt(target);
       shotCam.rotateZ(pose?.roll ?? sampled?.roll ?? 0);
@@ -488,10 +507,7 @@ export function Set3D({
       bike.visible = hasBike;
       bikeMark.visible = hasBike;
       if (l.bike) {
-        const m = subject("product");
-        bike.position.set(l.bike[0] + m.x, (l.bikeLift ?? 0) + m.z, -(l.bike[1] + m.y));
-        // KB002 模型车头朝 -x；转 yaw-90 后，朝向 0° 时车头朝世界 -z（地图上方）
-        bike.rotation.set(((l.bikeRoll ?? 0) * Math.PI) / 180, (((l.bikeYaw ?? 0) + m.yaw - 90) * Math.PI) / 180, (-(l.bikePitch ?? 0) * Math.PI) / 180, "YXZ");
+        placeProduct(l, motionTime);
         bikeMark.position.set(bike.position.x, 0.02, bike.position.z);
       }
       const figs = figuresOf(l);
@@ -714,6 +730,7 @@ export function Set3D({
       mapR?.dispose();
       propsRef.current = null;
       productShotRef.current = null;
+      productPointsRef.current = null;
       drawRef.current = null;
       renderFramesRef.current = null;
     };
@@ -989,16 +1006,22 @@ export function Set3D({
               </> : null}
             </div>
             {!shot.locked || trial ? <>
-              {shot.firstFrameUrl && shot.edited && !shot.needsCapture ? <div className="space-y-1">
-                <button type="button" className={cameraButton} onClick={() => {
-                  if (!shot.edited) return;
-                  const fitted = alignCameraStart(layout, path, shot.edited, Boolean(shot.selfie));
-                  update({ ...cameraPose(fitted), cameraPath: fitted.cameraPath });
+              {shot.firstFrameUrl && layout.bike ? <FirstFrameFraming key={shot.firstFrameUrl} url={shot.firstFrameUrl}
+                disabled={!modelReady || Boolean(modelError || drawError || exportState?.busy)}
+                onFit={(box) => {
+                  const points = productPointsRef.current?.(layout) ?? [];
+                  const pose = fitProductFraming(points, path.keys[0], layout.aspect, box);
+                  if (!pose) return "没能算出这个构图，请重新框选产品。";
+                  const selfie = Boolean(shot.selfie);
+                  const fitted = alignCameraStart(layout, path, pose, selfie);
+                  if (!cleanCameraPath(fitted.cameraPath)) return "框选的位置超出了可用的机位范围。";
+                  const projected = projectProduct(points, sampleCamera(fitted, fitted.cameraPath!, 0, seconds, code, selfie), layout.aspect);
+                  if (!projected || framingError(projected, box) > 0.035) return "这个框与模型能拍到的形状差别太大，请重新框选或手动调整机位。";
+                  setLayout(fitted);
+                  if (!trial) setDirty(true);
                   scrub(0);
-                }}>一键对齐起幅</button>
-                {" · "}<a className="underline" href={shot.firstFrameUrl} target="_blank" rel="noreferrer">查看首帧</a>
-                <p>用生成首帧时的已保存构图对齐起幅，保留后续运镜。若首帧本身有偏移，可以再微调起幅关键帧。</p>
-              </div> : null}
+                  return "已对齐起幅。可以预览或微调。";
+                }} /> : null}
               <p>拖到想拍的时间，点「调整此刻机位」，再拖地图上的机位和看向点、调整焦段。点「记一个关键帧」才会记下这个机位；{trial ? "改完直接导出灰模。" : "改完点页面顶部的保存。"}</p>
               <label className="flex flex-wrap items-center gap-2">运镜预设
                 <select value="" onChange={async (e) => {
