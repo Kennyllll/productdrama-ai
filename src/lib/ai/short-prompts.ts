@@ -1,8 +1,10 @@
 // 产品短视频的 AI 提示词：创意（3–5 个）与分镜。
 import { MAX_USD_PER_SECOND, VIDEO_MIN_SEC, VIDEO_USD_PER_SEC, type ShortConcept, type ShortTemplate, type VideoResolution } from "@/lib/shorts";
+import { SPOKEN_LANGUAGE_RULE } from "@/lib/short-speech";
 
 const RULES = `必须遵守：
 - 拍摄者只在镜头后说话，不在画面里做动作。把本来想写的指、挥手或伸手改成服务于同一剧情的简短画外台词；写清楚说什么。其他出镜人物的动作照常写。
+- 不改变字段语言，只把说出口的话用英文引号标出来，例如「Look over here!」。${SPOKEN_LANGUAGE_RULE}
 - 产品保真：只使用产品资料里写明的信息，不编造功能、配件、颜色、尺寸、认证或数据。
 - 面向北美消费者：真实的美国/加拿大家庭、房间、节日和生活细节；人物和场景要让人一看就信，避免明显 AI 感的梦幻场景。
 - 不使用任何用户手机实拍素材：所有画面都由平台生成或用产品原始素材合成。

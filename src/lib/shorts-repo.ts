@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { castOf } from "@/lib/families-repo";
 import { filmerId } from "@/lib/families";
 import { migrateFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
+import { migrateSpokenLine, migrateSpokenQuotes } from "@/lib/short-speech";
 import { migrateOperator } from "@/lib/shorts-operator";
 import { localPath, putFile, removePrefix, storageKey } from "@/lib/storage";
 import { emptyShortData, type CheckSpend, type GenJob, type JobKind, type JobStatus, type ShortVideo, type ShortVideoData } from "@/lib/shorts";
@@ -30,6 +31,14 @@ function migrateShots(v: ShortVideoData) {
   });
 }
 
+function migrateVoice(v: ShortVideoData) {
+  if (!v.voice) return v.voice;
+  return { ...v.voice, lines: v.voice.lines.map((line) => {
+    const text = migrateSpokenLine(line.text);
+    return text === line.text ? line : { shotId: line.shotId, text };
+  }) };
+}
+
 function toVideo(r: VideoRow): ShortVideo {
   let data: Partial<ShortVideoData> = {};
   try {
@@ -44,6 +53,7 @@ function toVideo(r: VideoRow): ShortVideo {
     v.hooksReady = true;
   }
   v.shots = migrateShots(v);
+  v.voice = migrateVoice(v);
   return v;
 }
 
@@ -78,7 +88,7 @@ export function createShortVideo(projectId: string, title: string, templateId: s
 export function saveShortVideo(v: ShortVideo) {
   const { id, projectId, title, updatedAt: _u, ...data } = v;
   void _u;
-  getDb().prepare("UPDATE short_videos SET title = ?, data = ?, updated_at = ? WHERE id = ? AND project_id = ?").run(title, JSON.stringify({ ...data, shots: migrateShots(data) }), now(), id, projectId);
+  getDb().prepare("UPDATE short_videos SET title = ?, data = ?, updated_at = ? WHERE id = ? AND project_id = ?").run(title, JSON.stringify({ ...data, shots: migrateShots(data), voice: migrateVoice(data) }), now(), id, projectId);
 }
 
 /** 删除 = 放进回收站（数据、生成记录、文件都留着，能恢复） */
@@ -153,7 +163,7 @@ const toJob = (r: JobRow): JobRecord => ({
   status: r.status as JobStatus,
   requestId: r.request_id,
   idempotencyKey: r.idempotency_key,
-  reason: rewriteFilmerVoice(r.reason, undefined, true),
+  reason: migrateSpokenQuotes(rewriteFilmerVoice(r.reason, undefined, true)),
   isTest: r.is_test === 1,
   hasOutput: !!r.output_file,
   outputFile: r.output_file,

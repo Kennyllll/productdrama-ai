@@ -1,4 +1,5 @@
 import type { ShortShot } from "@/lib/shorts";
+import { migrateSpokenLine, migrateSpokenQuotes, SPEECH_FIELDS } from "@/lib/short-speech";
 
 export const FILMER_VOICE_RULE = "The camera operator is voice-only from behind the camera. Replace any intended visible gesture or action (pointing, waving, reaching, appearing) with a brief spoken cue serving the same story beat. Never put the operator or a body part in the picture; other cast members can still act normally.";
 
@@ -22,29 +23,31 @@ export function rewriteFilmerVoice(text: string, name?: string, note = false): s
     const greet = /挥手|\bwave/i.test(part);
     const who = named?.test(part) ? name : zh ? "拍摄者" : "The camera operator";
     const spoken = zh
-      ? `${who}在镜头后${guide ? "开口提醒孩子：「看这边」" : greet ? "开口说：「你好」" : "用声音回应"}`
-      : `${who} ${guide ? 'says “Look over here”' : greet ? 'says “Hi”' : "speaks briefly"} from behind the camera`;
+      ? `${who}在镜头后${guide ? "开口提醒孩子：「Look over here!」" : greet ? "开口说：「Hi!」" : "用声音回应"}`
+      : `${who} ${guide ? 'says “Look over here!”' : greet ? 'says “Hi!”' : "speaks briefly"} from behind the camera`;
     return part.replace(/\S[\s\S]*?\S(?=\s*$)|\S(?=\s*$)/, spoken);
   }).join("");
 }
 
-export const VOICE_FIELDS = ["description", "camera", "productNote", "framePrompt", "motionPrompt", "checkNote"] as const;
-
 export function migrateFilmerVoice(shot: ShortShot, name?: string): ShortShot {
   let next = shot;
   const set = (patch: Partial<ShortShot>) => { next = { ...next, ...patch }; };
-  for (const field of VOICE_FIELDS) {
+  for (const field of SPEECH_FIELDS) {
     const old = shot[field];
     if (typeof old !== "string") continue;
-    const text = rewriteFilmerVoice(old, name, field === "checkNote");
+    const text = migrateSpokenQuotes(field === "special" ? old : rewriteFilmerVoice(old, name, field === "checkNote"));
     if (text !== old) set({ [field]: text });
   }
   if (shot.issues?.length) {
     const issues = shot.issues.map((issue) => {
-      const text = rewriteFilmerVoice(issue.text, name, true);
+      const text = migrateSpokenQuotes(rewriteFilmerVoice(issue.text, name, true));
       return text === issue.text ? issue : { ...issue, text };
     });
     if (issues.some((issue, i) => issue !== shot.issues![i])) set({ issues });
+  }
+  if (shot.hook?.selfie && shot.hook.line) {
+    const line = migrateSpokenLine(shot.hook.line);
+    if (line !== shot.hook.line) set({ hook: { ...shot.hook, line } });
   }
   return next;
 }

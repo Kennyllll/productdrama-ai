@@ -116,6 +116,7 @@ import type { Conflict, StoryIssueKind } from "@/lib/shorts";
 import { AUTO_RUN, readAutoRun, type AutoRun } from "@/lib/auto-run";
 import { isFilmerHandIssue } from "@/lib/shorts-operator";
 import { hasFilmerVoice, migrateFilmerVoice } from "@/lib/filmer-voice";
+import { shotHasChineseSpeech, SPEECH_BLOCK } from "@/lib/short-speech";
 import { isUnscriptedPropIssue } from "@/lib/short-props";
 import { filmerId, type MemberRole } from "@/lib/families";
 import { PromptPreview } from "@/components/shorts/PromptPreview";
@@ -1517,10 +1518,11 @@ export function ShortStudio({
                   const members = cast.flatMap((m) => m.age === undefined || m.role === undefined ? [] : [{ ...m, age: m.age, role: m.role }]);
                   const name = s.hook?.selfie ? undefined : cast.find((m) => m.id === filmerId(v, s, members))?.name;
                   const fixed = migrateFilmerVoice(s, name);
-                  return fixed === s ? null : (
+                  const chinese = shotHasChineseSpeech(s);
+                  return fixed === s && !chinese ? null : (
                     <p className="flex flex-wrap items-center gap-2 text-xs text-rose-300">
-                      剧本写了拍摄者入镜做动作；拍摄者只能在镜头后说话。
-                      <button type="button" className={btn} disabled={busy} onClick={() => act(() => saveShortVideoAction(v.id, { shots: shots.map((x, k) => k === i ? fixed : x) }), "已改成画外说话并保存")}>一键改成画外说话（免费）</button>
+                      {chinese ? SPEECH_BLOCK : "剧本写了拍摄者入镜做动作；拍摄者只能在镜头后说话。"}
+                      {fixed !== s ? <button type="button" className={btn} disabled={busy} onClick={() => act(() => saveShortVideoAction(v.id, { shots: shots.map((x, k) => k === i ? fixed : x) }), "已保存台词修正")}>{chinese ? "一键修正已知中文台词（免费）" : "一键改成画外说话（免费）"}</button> : null}
                     </p>
                   );
                 })()}

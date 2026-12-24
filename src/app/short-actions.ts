@@ -30,6 +30,7 @@ import { afterLogoLock, trimAdvice } from "@/lib/video-trim";
 import { applySelfie, buildHookLayout, cleanHookPeople, DEFAULT_STAGE, peopleText, renameText, VIEW_LABEL, type HookPerson, addNamedPeople } from "@/lib/hook-stage";
 import { shortConceptPrompt, shortShotsPrompt } from "@/lib/ai/short-prompts";
 import { FILMER_VOICE_RULE, hasFilmerVoice, rewriteFilmerVoice } from "@/lib/filmer-voice";
+import { hasChineseSpeech, hasHan, migrateSpokenQuotes, shotHasChineseSpeech, SPEECH_BLOCK, SPOKEN_LANGUAGE_RULE } from "@/lib/short-speech";
 import { allowedPropPrompt } from "@/lib/short-props";
 import { PRODUCT_FRAMING_RULE, productGroundBlock } from "@/lib/shorts-set";
 import { deleteRequest, estimate, getStatus, HiggsfieldError, submit, uploadFile, type HfRequest } from "@/lib/higgsfield";
@@ -393,6 +394,7 @@ export async function draftHookAction(videoId: string, libId: string, values: Re
       system:
         'You write the opening hook shot (the first 2-4 seconds) of a North American TikTok product video. Follow the hook recipe and the filled values exactly. The hook must flow straight into the first body shot (nextShot): same location, same people and family, same product color. The holiday is given in holiday and overrides anything written in nextShot; if it is none, there are no holiday decorations, trees, gifts, bows or holiday outfits at all; otherwise the place clearly shows the typical decorations of that holiday, never write that there are no holiday decorations. The camera operator always stays behind the camera and may speak off-screen; never put their hands, arms or other parts in frame. If selfie is true, selfiePerson is an on-screen presenter, not the camera operator. Name the presenter in description and framePrompt but not in people. The presenter faces a mounted phone with hands and arms below the crop, face and shoulders on the right and product behind them on the left. If carScene is true, the first shot happens inside a parked car instead of the usual place: selfiePerson sits in the driver\'s seat with the seat belt on and talks to the mounted phone; the product is NOT in the first shot at all (never mention or show it in description, productNote, framePrompt or motionPrompt, and people is an empty list); carScene overrides where the product goes in a selfie. The product appears only in the second shot. For carScene never write which side of the frame the face is on and never describe clothes (wardrobe comes from the family data). If productEntry says no box, there is no box, packaging or wrapping anywhere in the frame. First decide who is in frame (people), following the story (story, brief, nextShotPeople) and the hook recipe: pick only from family by memberId, never the filmer; at most 3 people; if only one adult is in frame it is the mom (role mom), unless she is the filmer or the family has no mom; only a child can ride the product and at most one rider; return an empty list only when the story and recipe are clearly better with the product alone. presetPeople is the recipe default and only a suggestion. The program places exactly these people in 3D around the product (side = left, right or behind the product) with exactly these poses, and the camera comes from camera3d. Nobody except the rider touches the product: in 3D the people beside it cannot reach the handlebar, seat or frame, so never write them holding, steadying or touching any part of it (looking at it, pointing at it or cheering is fine). Anyone riding follows rideRule exactly in action, actionEn, description and framePrompt: describe exactly these people doing exactly these poses and actions, and nobody else. Frame it like a parent\'s real phone video: the parent stands and holds the phone at chest height, looking slightly down, with the phone\'s normal main camera (no ultra-wide look); the product and child are clearly visible and fill a good part of the frame, with little empty ground below the wheels; an adult beside the product may be cut off by the frame edge; never a wide shot with an adult standing full-length and the product small at their feet. People behave like an unposed home video: they talk to the filmer, look at the child or the product, or adjust something; they never pose, present the product, make sales gestures or (unless selfie) look into the lens. Refer to each person by their family name and role (for example: Maya, the mom). Never describe the age, ethnicity, hair or clothes (they come from the family data). Never write glints, sparkles, glow, shine or lens flare. Name the product and its color only; never describe its logo, lettering, materials or parts (they come from the product photos). Use only product facts from productFacts; never invent features, prices, parts or packaging. The on-screen caption is fixed and added in editing (caption): write the picture so it supports that caption, and never put text into the image. Values marked showsInPicture must be visible in the picture; the others only live in the caption. Return JSON {"people":[{"memberId":"family 里的 memberId","pose":"stand|crouch|ride|point|reach|hold","onProduct":false,"side":"left|right|behind","action":"中文：这个人在做什么，一句话","actionEn":"the same action in English"}],"description":"中文：画面里有谁、在哪、在做什么、产品怎么出场","camera":"中文：机位和景别","productNote":"中文：产品在画面里的状态","framePrompt":"English first-frame image prompt, concrete and visual, max 900 characters","motionPrompt":"English motion prompt for the clip, max 500 characters","line":"only if selfie is true: the one English sentence selfiePerson says to the camera, like talking to a friend (a reaction, a confession or a question that fits THIS hook recipe: for a price hook react to the deal itself), written fresh for this video, never a stock phrase, max 20 words, never just repeat the caption, only facts from productFacts and the filled values, no holiday unless holiday is set; empty string otherwise","lineZh":"台词的中文意思","notes":["中文提醒，最多 3 条"]}. If secondShot is not null, the hook is two shots joined by a hard cut at hook.seconds: everything above describes the first shot; also return "second" with the same fields (people, description, camera, productNote, framePrompt, motionPrompt) for the shot after the cut, following secondShot.recipe, secondShot.camera3d and secondShot.presetPeople, with the same place, family, product color and holiday, never a selfie; the people rules above apply to it too.',
       user: JSON.stringify({
+        speechRule: SPOKEN_LANGUAGE_RULE,
         hook: { name: lib.name, recipe: lib.about, productEntry: en.en, seconds: lib.seconds },
         selfie: selfie || car,
         carScene: car,
@@ -1884,7 +1886,7 @@ function selfieMe(v: ShortVideo, s: ShortShot, crew: HookPerson[]): HookPerson {
 }
 
 function framePromptOf(v: ShortVideo, s: ShortShot): string {
-  if (s.hook?.scene === "car") return carFramePrompt(v, s);
+  if (s.hook?.scene === "car") return `${carFramePrompt(v, s)}\n${SPOKEN_LANGUAGE_RULE}`;
   const p = getProduct(v.projectId);
   const look = findTemplate(v.templateId).look;
   const me = shotScene(v, s);
@@ -1895,6 +1897,7 @@ function framePromptOf(v: ShortVideo, s: ShortShot): string {
     const NOTES = "@@NOTES@@";
   const parts = [
     allowedPropPrompt(shotSetDressing(v, s)),
+    SPOKEN_LANGUAGE_RULE,
     s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : "",
     s.hook?.selfie ? SELFIE_STYLE : me?.sc.outdoor ? (FRAME_STYLE[look] ?? FRAME_STYLE.ugc).replace("filmed it at home: natural indoor light", "filmed it outside the house: natural outdoor daylight") : (FRAME_STYLE[look] ?? FRAME_STYLE.ugc),
     ...refLines([
@@ -2060,13 +2063,13 @@ function soundPrompt(v: ShortVideo, s: ShortShot, filmer: string): string {
     return `${DIRECT_ADDRESS_RULE} ${filmer || "The presenter"} looks into the lens and says: "${line}". Audio: only that spoken line plus ambient sound and the sounds of the actions on screen; no music, nobody else speaks.`;
   }
   if (!shotSound(v, s)) return "";
-  const voice = [s.motionPrompt, s.description].find(hasFilmerVoice);
-  if (voice) return `Audio: carry out the operator's scripted off-screen speech in natural English, behind the camera only. If no exact words are given, use one brief line matching the cue. No music. Spoken cue in the shot: ${voice}`;
-  return "Audio: ambient sound and the sound effects of the actions on screen. If scripted, the operator may speak from behind the camera only; no music.";
+  const voice = [s.description, s.motionPrompt].find(hasFilmerVoice);
+  if (voice) return `Audio: carry out the operator's scripted off-screen speech from behind the camera only. If no exact words are given, use one brief English line matching the cue. No music. Spoken cue in the shot: ${voice}`;
+  return "Audio: ambient sound and the sound effects of the actions on screen. Use only explicitly scripted dialogue; no music.";
 }
 
 function videoPromptOf(v: ShortVideo, s: ShortShot): string {
-  return [videoDirection(v, s), allowedPropPrompt(shotSetDressing(v, s)), s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : ""].filter(Boolean).join("\n");
+  return [videoDirection(v, s), SPOKEN_LANGUAGE_RULE, allowedPropPrompt(shotSetDressing(v, s)), s.layout?.bike && !s.endCard && !/特写|近景|close/i.test(s.camera) ? PRODUCT_FRAMING_RULE : ""].filter(Boolean).join("\n");
 }
 
 function videoDirection(v: ShortVideo, s: ShortShot): string {
@@ -2131,6 +2134,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const s = v.shots.find((x) => x.id === shotId);
   if (!s) throw new Error("镜头不存在");
   if (kind !== "scene") {
+    if (shotHasChineseSpeech(s) || hasChineseSpeech(migrateSpokenQuotes(reason))) throw new Error(SPEECH_BLOCK);
     const physicsBlock = balanceBikeBlock(v, s);
     if (physicsBlock) throw new Error(physicsBlock);
     const l = s.layout;
@@ -2169,7 +2173,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
     const { width = 0, height = 0 } = await sharp(file).metadata();
     const plan = barPatchPlan(width, height, fc.bar.points, fc.bar.expected, fc.bar.seen);
     if (!plan) throw new Error("车把标的点不清楚，裁不出车把这一块：只能整张重出");
-    const prompt = `${barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "")} ${OFF_CAMERA_RULE} ${allowedPropPrompt(shotSetDressing(v, s))}`;
+    const prompt = `${barPatchPrompt(plan, getProduct(v.projectId)?.name ?? "")} ${OFF_CAMERA_RULE} ${SPOKEN_LANGUAGE_RULE} ${allowedPropPrompt(shotSetDressing(v, s))}`;
     const hash = paramsKey("frame", { prompt, resolution: BAR_PATCH_MODEL, frameJobId: base.id });
     const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: BAR_PATCH_USD, seconds: 0, reason, overLimit, ...checks });
     quote.model = BAR_PATCH_MODEL;
@@ -2184,6 +2188,7 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   if (kind === "scene" && !me) throw new Error("本镜还没有场地");
   if (kind === "frame") await ensureHandlebar(v.projectId);
   const prompt = kind === "video" ? videoPromptOf(v, s) : kind === "scene" ? scenePromptOf(me!, !!sceneComp(v, s)) : framePromptOf(v, s);
+  if (kind !== "scene" && hasChineseSpeech(prompt)) throw new Error(SPEECH_BLOCK);
   // 5000 字上限只有 Sunburst（首帧选 Sunburst、场地参考图）有；Seedream 不拦
   if ((kind === "scene" || (kind === "frame" && frameModelOf(s).id === "sunburst")) && prompt.length > 5000) throw new Error(`提示词 ${prompt.length} 字符，超过 Sunburst 的 5000 上限：首帧换成 Seedream 4.5 就能出`);
   const hash = paramsKey(kind, { prompt, seconds: secs, resolution: kind === "video" ? v.resolution : kind === "frame" ? jobModelOf(kind, s) : "", frameJobId: kind === "video" ? s.frameJobId : kind === "scene" ? `${me!.sc.id}:v${me!.ver.v}` : s.compFile });
@@ -2871,7 +2876,7 @@ async function runInBackground(key: string, videoId: string, shotId: string, kin
         paramsHash: p.hash,
         seconds: p.seconds,
         estUsd: p.quote.costUsd,
-        reason: rewriteFilmerVoice(reason, undefined, true).trim().slice(0, 400),
+        reason: migrateSpokenQuotes(rewriteFilmerVoice(reason, undefined, true)).trim().slice(0, 400),
       });
     if (sent.length) logAction(null, { action: "参考图存档", projectId: p.v.projectId, videoId, shotId, refId: job.id, model: job.model, detail: `发给供应商的参考图 ${sent.length} 张（存在 sent-refs/）：${sent.map((r) => `${r.name}=${r.sha256.slice(0, 16)}`).join("，")}` });
     runs.set(key, { ...runs.get(key)!, step: "gen", jobId: job.id });
@@ -2994,6 +2999,7 @@ const STORY_SYSTEM = [
   `4. people: when a family is bound, people must match those members. Flag any on-screen camera operator action as a people issue and fix it in the rewrite. ${FILMER_VOICE_RULE}`,
   "5. continuity: openings (labels starting with 开头) and body shots must show the same people, the same place and the same time of day. A selfie opening (selfie=true) is filmed somewhere else on purpose (for example in a car): do not flag its place or light.",
   "place is the real 3D set each shot is filmed in. For place problems, flag the shot whose text names a different place than its own place (that text is wrong), never a shot whose text matches its place.",
+  `Flag Chinese spoken words as a people issue (not Chinese descriptions); fix only the quoted speech, preserving meaning. ${SPOKEN_LANGUAGE_RULE}`,
   "Flag only real problems from these 5 kinds, not style or wording taste. quote = the exact words from the shot. why = one short sentence in plain Simplified Chinese for a non-technical user.",
   "editable says what you may rewrite: true = every field; \"caption\" = only caption (its picture is already being made, so return only caption for that shot); false = nothing.",
   "For every shot with editable true or \"caption\" that has a problem you can fix within what it may rewrite, return a corrected version that fixes every problem while keeping its beat, length, camera and role in the story. Use only features in productFacts. Keep the language of each field (caption in English, the others as they are).",
@@ -3161,6 +3167,10 @@ export async function resumeJobAction(jobId: string): Promise<Result<StudioState
 async function drive(job: JobRecord): Promise<void> {
   let requestId = job.requestId;
   if (!requestId) {
+    if (job.kind === "video" && (typeof job.input.prompt !== "string" || !job.input.prompt.includes(SPOKEN_LANGUAGE_RULE) || hasChineseSpeech(job.input.prompt))) {
+      updateJob(job.id, { status: "failed", error: SPEECH_BLOCK });
+      throw new Error(SPEECH_BLOCK);
+    }
     let req;
     try {
       req = isArkModel(job.model)
@@ -3908,6 +3918,7 @@ export async function quoteVoiceAction(videoId: string): Promise<Result<{ lines:
     const v = load(videoId);
     const todo = voicePending(v);
     if (!todo.length) throw new Error("没有要配音的句子：先写旁白");
+    if (todo.some((line) => hasHan(line.text))) throw new Error(SPEECH_BLOCK);
     const chars = todo.reduce((a, l) => a + l.text.trim().length, 0);
     return { result: { lines: todo.length, chars, usd: voiceUsd(chars), voice: voiceLabel(v.voice?.voiceId) } };
   } catch (e) {
@@ -3929,6 +3940,7 @@ export async function makeVoiceAction(videoId: string, approvedUsd: number): Pro
     const v = load(videoId);
     const todo = voicePending(v);
     if (!todo.length) throw new Error("没有要配音的句子：先写旁白");
+    if (todo.some((line) => hasHan(line.text))) throw new Error(SPEECH_BLOCK);
     const chars = todo.reduce((a, l) => a + l.text.trim().length, 0);
     const usd = voiceUsd(chars);
     if (usd > approvedUsd + 1e-9) throw new Error(`价格变了：现在要 $${usd.toFixed(2)}，没做。请重新点一次`);
