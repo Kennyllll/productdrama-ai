@@ -67,8 +67,11 @@
 .nv-home { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: 32px; margin: 38px auto 0; }
 .nv-home > :is(.nv-picker, .nv-library) { width: 100%; min-width: 0; margin: 0; }
 .nv-library { border: 1px solid #dbe3ee; border-radius: 14px; padding: 16px; background: #f8fafc; }
-.nv-library-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.nv-library-header { display: grid; gap: 8px; flex: none; margin-bottom: 12px; }
+.nv-library-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nv .nv-new-short { display: inline-flex; align-items: center; min-height: 36px; padding-inline: 12px; font-weight: 650; white-space: nowrap; }
 .nv-library-filters, .nv-short-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.nv-library-filters > a, .nv-short-actions > :is(a, button) { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .nv-library-filters [aria-current] { color: #174eb6; background: #eef5ff; border-color: #9bb6e3; }
 .nv-library-grid { display: grid; gap: 12px; }
 .nv-short-card { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: start; gap: 12px; padding: 10px; border: 1px solid #dbe3ee; border-radius: 12px; background: #fff; }
@@ -117,14 +120,16 @@
 @media (min-width: 901px) and (min-height: 480px) {
   .nv:has(.nv-home) { height: 100dvh; }
   .nv-inner:has(> .nv-home) { display: flex; flex-direction: column; height: 100%; }
-  .nv-home { flex: 1; min-height: 0; margin-inline: 0; }
-  .nv-home > :is(.nv-picker, .nv-library) {
-    max-height: 100%;
+  .nv-home { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); margin-inline: 0; }
+  .nv-home > :is(.nv-picker, .nv-library) { max-height: 100%; }
+  .nv-home > .nv-library { display: flex; flex-direction: column; }
+  .nv-home > .nv-picker, .nv-library-body {
     overflow-y: auto;
     overscroll-behavior-y: contain;
     scrollbar-gutter: stable;
   }
   .nv-home > .nv-picker { padding: 3px; }
+  .nv-library-body { min-height: 0; }
 }
 @media(max-width: 900px) {
   .nv-home { grid-template-columns: minmax(0, 1fr); max-width: 860px; }

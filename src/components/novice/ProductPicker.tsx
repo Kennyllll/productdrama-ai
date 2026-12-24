@@ -3,7 +3,6 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PhotoTile } from "./PhotoTile";
-import Link from "next/link";
 import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
 
@@ -14,7 +13,6 @@ export function ProductPicker({ products, product, limited }: { products: PickPr
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const selected = products.find((p) => p.id === product);
   const perform = async (work: () => Promise<void>) => {
     setBusy(true);
     setNotice("");
@@ -51,8 +49,5 @@ export function ProductPicker({ products, product, limited }: { products: PickPr
       </div>)}</div>
     </> : null}
     {notice ? <p className="nv-error mt-4" role="status">{notice}</p> : null}
-    <div className="mt-6 flex justify-end">
-      {selected && (selected.photo || selected.model) ? <Link className="nv-primary" href={`${noviceHref(selected.id)}&new=1`}>新建短片 →</Link> : null}
-    </div>
   </section>;
 }

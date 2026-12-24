@@ -45,6 +45,7 @@ export default async function MakePage({ searchParams }: { searchParams: Promise
   const products = step === 1 && !offerSetup ? projects.map((p) => ({
     id: p.id, name: p.name, photo: productPhoto(listAssets(p.id)), model: !!modelFor(p.id),
   })) : [];
+  const canCreateShort = products.some((p) => p.id === project?.id && (p.photo || p.model));
   const cards: ShortCard[] = products.filter((p) => !project || p.id === project.id).flatMap((p) =>
     listNoviceShortVideos(p.id).map(({ video: v, exported, archived }): ShortCard => {
       const frame = v.shots.find((s) => {
@@ -90,7 +91,7 @@ export default async function MakePage({ searchParams }: { searchParams: Promise
       readiness={productGapsOf(offerSetup.id)} /> : null}
     {step === 1 && !offerSetup ? <div className="nv-home">
       <ProductPicker limited={Boolean(only)} product={project?.id} products={products} />
-      <ExistingShorts selectedProduct={project?.id} cards={cards} filter={query.shorts} />
+      <ExistingShorts selectedProduct={project?.id} newShortHref={canCreateShort ? `${noviceHref(project?.id)}&new=1` : undefined} cards={cards} filter={query.shorts} />
     </div> : null}
     <footer className="nv-foot">摆位、预览三维动画和下载已有成片不收费。生成前会先显示费用。</footer>
   </div></main>;

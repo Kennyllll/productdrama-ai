@@ -116,10 +116,10 @@ try {
   const pick = (name, value) => until(() => ev(`(()=>{const input=[...document.querySelectorAll("input[name=" + ${q(name)} + "]")].find(x=>x.value===${q(value)}); if(!input || !Object.keys(input).some(k=>k.startsWith("__reactProps"))) return false; if(!input.checked) input.click(); return input.checked})()`), name);
   const select = (value, selector = "select", index = 0) => until(() => ev(`(()=>{const el=[...document.querySelectorAll(${q(selector)})].filter(x=>[...x.options].some(o=>o.value===${q(value)})&&Object.keys(x).some(k=>k.startsWith("__reactProps")))[${index}];if(!el)return false;el.value=${q(value)};el.dispatchEvent(new Event("change",{bubbles:true}));return true})()`), value);
   const next = () => click("下一步 →");
-  const picture = async (name) => {
+  const picture = async (name, size) => {
     const data = Buffer.from((await cdp("Page.captureScreenshot", { format: "png" })).data, "base64");
     const { width, height } = await sharp(data).metadata();
-    assert.ok(width >= 1000 && height >= 700 && data.length > 15000, `截图为空：${name}`);
+    assert.ok((size ? width === size[0] && height === size[1] : width >= 1000 && height >= 700) && data.length > 15000, `截图为空或尺寸不符：${name}`);
     fs.writeFileSync(path.join(run, name), data);
     images.push(name);
   };
@@ -181,7 +181,7 @@ try {
     await has("先选一个产品");
     await photo(".nv-photo-img");
     await picture("01-产品.png");
-    await click("新建短片 →");
+    await click("＋ 新建短片");
     await select("pov-gift");
     await pick("color", fixtureData.color);
     await photo("fieldset .nv-photo-img");
@@ -324,18 +324,36 @@ try {
     await has("这里还没有短片。");
     fixture("verify-delete", fixtureData.finished);
   });
-  await check("桌面端两栏独立滚动；窄屏使用整页滚动", async () => {
+  await check("桌面端两栏独立滚动；新建短片按钮固定在栏头；窄屏整页滚动", async () => {
     fixture("long-library", fixtureData.project);
     await viewport(1440, 900);
     await cdp("Page.navigate", { url: base + "/make?product=" + fixtureData.project });
     await has("骑行练习 · 12");
-    const sides = [".nv-picker", ".nv-library"];
+    const sides = [".nv-picker", ".nv-library-body"];
     const scrolls = () => ev(`[... ${q(sides)}.map(s=>document.querySelector(s).scrollTop), window.scrollY]`);
+    const reviewLayout = () => ev(`(()=>{
+      const title=document.querySelector("#nv-short-library"), action=document.querySelector(".nv-new-short"), library=document.querySelector(".nv-library");
+      if(!action || !action.closest(".nv-library-header") || action.closest(".nv-library-body") || document.querySelectorAll('a[href*="new=1"]').length !== 1) return false;
+      const a=action.getBoundingClientRect(), t=title.getBoundingClientRect(), l=library.getBoundingClientRect(), style=getComputedStyle(action);
+      return a.left > t.right && a.top < t.bottom && a.bottom > t.top && l.right - a.right <= 22 &&
+        style.backgroundColor === "rgb(21, 88, 219)" && style.color === "rgb(255, 255, 255)" && parseFloat(style.borderRadius) >= 6 &&
+        parseFloat(style.paddingLeft) >= 10 && a.height >= 36 &&
+        document.documentElement.scrollWidth <= innerWidth &&
+        [...library.querySelectorAll(".nv-short-actions > *")].every(control=>{
+          const c=control.getBoundingClientRect(), card=control.closest(".nv-short-card").getBoundingClientRect(), css=getComputedStyle(control);
+          return c.left >= card.left && c.right <= card.right && parseFloat(css.borderRadius) >= 6;
+        });
+    })()`);
     const wheel = async (selector) => {
       const { x, y } = await ev(`(()=>{const r=document.querySelector(${q(selector)}).getBoundingClientRect(); return {x:Math.round(r.left+r.width/2), y:Math.round(r.top+r.height/2)}})()`);
       await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: 400 });
     };
-    assert.ok(await ev(`${q(sides)}.every(s=>{const el=document.querySelector(s);return el.scrollHeight > el.clientHeight && el.getBoundingClientRect().bottom <= innerHeight})`));
+    const panes = await ev(`${q(sides)}.map(s=>{const el=document.querySelector(s); return {selector:s,
+      height:el.clientHeight, content:el.scrollHeight, bottom:el.getBoundingClientRect().bottom, viewport:innerHeight}})`);
+    assert.ok(panes.every(p => p.content > p.height && p.bottom <= p.viewport), JSON.stringify(panes));
+    assert.ok(await reviewLayout(), "新建按钮在短片栏头右侧，且按钮和卡片样式正确");
+    const buttonTop = () => ev('document.querySelector(".nv-new-short").getBoundingClientRect().top');
+    const fixedTop = await buttonTop();
     assert.deepEqual(await scrolls(), [0, 0, 0]);
     await wheel(sides[0]);
     const left = await until(async () => (await scrolls())[0], "左栏可以单独滚动");
@@ -343,14 +361,21 @@ try {
     await wheel(sides[1]);
     const right = await until(async () => (await scrolls())[1], "右栏可以单独滚动");
     assert.deepEqual(await scrolls(), [left, right, 0]);
+    assert.equal(await buttonTop(), fixedTop, "滚动短片时新建按钮不动");
     await ev(`${q(sides)}.forEach(s=>document.querySelector(s).scrollTop=0)`);
-    await until(() => ev(`[...document.querySelectorAll(".nv-short-card img")].some(img=>img.complete && img.naturalWidth)`), "长列表缩略图");
+    await until(() => ev(`[...document.querySelectorAll(".nv-tile[data-selected=true] img, .nv-short-card:nth-child(-n+3) img")]
+      .filter(img=>img.getBoundingClientRect().top < innerHeight).every(img=>img.complete && img.naturalWidth && getComputedStyle(img).visibility === "visible")`), "长列表可见缩略图");
     await picture("11-已有短片独立滚动.png");
+    await viewport(1648, 1580);
+    await until(reviewLayout, "宽屏短片栏头与卡片排版");
+    await picture("12-新建短片-宽屏.png", [1648, 1580]);
     await viewport(390, 844);
     await until(() => ev(`${q(sides)}.every(s=>{const el=document.querySelector(s);return getComputedStyle(el).overflowY==="visible" && el.scrollHeight===el.clientHeight})`), "窄屏无内部滚动条");
     await ev("window.scrollTo(0, document.querySelector('.nv-library').offsetTop)");
     assert.deepEqual((await scrolls()).slice(0, 2), [0, 0]);
     assert.ok((await scrolls())[2] > 0);
+    await until(reviewLayout, "窄屏短片栏头与卡片排版");
+    await picture("13-新建短片-窄屏.png", [390, 844]);
   });
 } catch (error) {
   console.error(error);
