@@ -1,4 +1,5 @@
 import { fileResponse } from "@/lib/file-response";
+import { photoResponse } from "@/lib/photo-response";
 import { shotClipPath } from "@/lib/logo-lock";
 import path from "node:path";
 import { previewPath } from "@/lib/export-paths";
@@ -15,7 +16,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ jobId: s
     const v = getShortVideo(jobId);
     const s = v?.shots.find((x) => x.id === comp);
     if (!v || !s?.compFile || !/^comp-[a-z0-9-]+\.png$/.test(s.compFile)) return new Response("Not found", { status: 404 });
-    return fileResponse(req, path.join(videoDir(v.projectId, v.id), s.compFile), "image/png", csp);
+    const file = path.join(videoDir(v.projectId, v.id), s.compFile);
+    return (await photoResponse(req, file, "image/png", csp)) ?? fileResponse(req, file, "image/png", csp);
   }
   if (new URL(req.url).searchParams.get("endcard") === "1") {
     const v = getShortVideo(jobId);
@@ -61,5 +63,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ jobId: s
     if (locked && locked !== p) return fileResponse(req, locked, "video/mp4", csp);
   }
   if (!j || !p || !j.outputMime) return new Response("Not found", { status: 404 });
-  return fileResponse(req, p, j.outputMime, csp);
+  return (await photoResponse(req, p, j.outputMime, csp)) ?? fileResponse(req, p, j.outputMime, csp);
 }

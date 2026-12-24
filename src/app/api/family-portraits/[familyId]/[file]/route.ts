@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { fileResponse } from "@/lib/file-response";
+import { photoResponse } from "@/lib/photo-response";
 import { portraitKey } from "@/lib/families-repo";
 import { localPath } from "@/lib/storage";
 
@@ -11,5 +12,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ familyId
   const p = localPath(portraitKey(familyId, file));
   if (!fs.existsSync(p)) return new Response("Not found", { status: 404 });
   const mime = m[1] === "jpg" ? "image/jpeg" : `image/${m[1]}`;
-  return fileResponse(req, p, mime, { "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" });
+  const csp = { "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" };
+  return (await photoResponse(req, p, mime, csp)) ?? fileResponse(req, p, mime, csp);
 }

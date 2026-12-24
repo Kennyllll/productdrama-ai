@@ -26,6 +26,7 @@ import { canvasExportAction, canvasLinkAction, pickFrameAction, renderShortActio
 import { askConfirm } from "@/components/ConfirmHost";
 import { RecoverableImage } from "@/components/RecoverableImage";
 import { noviceError } from "@/lib/novice-error";
+import { photoUrl } from "@/lib/photo-size";
 import type { GenJob, ShortShot, ShortVideo } from "@/lib/shorts";
 import { canvasViewportForBounds, cleanSeq, mergeCanvas, nodeId, seqChains, type CanvasFamily, type CanvasNode, type CanvasScene, type CanvasState, type CardStatus } from "@/lib/shorts-canvas";
 
@@ -136,7 +137,7 @@ function ShotNode({ data }: NodeProps<Node<{ shotId: string }>>) {
           {c.embedded ? active ? status?.text : next[0] : st.text}
         </span>
       </div>
-      {img ? <RecoverableImage src={img} alt={`${labelOf(c.video, s)} 的画面`} className="h-40 w-full rounded-md bg-neutral-800 object-cover" /> : <div className="flex h-40 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有画面</div>}
+      {img ? <RecoverableImage src={photoUrl(img, "card")} loading="lazy" skeleton alt={`${labelOf(c.video, s)} 的画面`} className="h-40 w-full rounded-md bg-neutral-800 object-cover" /> : <div className="flex h-40 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有画面</div>}
       <p className="mt-1 line-clamp-2 text-xs text-neutral-300">{s.description || s.beat}</p>
       {c.embedded && status?.why ? <p className="mt-1 text-[11px] text-rose-300">{noviceError(status.why, "请打开镜头查看。")}</p> : null}
       {c.embedded && !status?.why ? <p className="mt-1 text-[11px] text-neutral-400">{active ? "做好后会在这里显示。" : next[1]}</p> : null}
@@ -184,7 +185,7 @@ function VersionNode({ data }: NodeProps<Node<{ shotId: string; job: string }>>)
         </span>
         {cur ? <span className="rounded bg-emerald-500/20 px-1.5 text-[11px] text-emerald-200">正在用</span> : null}
       </div>
-      <RecoverableImage src={`/api/shorts/${data.job}`} alt={`${labelOf(c.video, s)} 的版本 ${LETTERS[k] ?? ""}`} className="h-48 w-full rounded-md bg-neutral-800 object-cover" />
+      <RecoverableImage src={photoUrl(`/api/shorts/${data.job}`, "card")} loading="lazy" skeleton alt={`${labelOf(c.video, s)} 的版本 ${LETTERS[k] ?? ""}`} className="h-48 w-full rounded-md bg-neutral-800 object-cover" />
       {!cur ? (
         <button type="button" disabled={c.busy} className={`${btn} mt-2 w-full`} onClick={() => c.pick(s.id, data.job)}>
           用这一版（免费）
@@ -210,7 +211,7 @@ function ProductNode() {
   return (
     <Res title={`产品 · ${c.product.name}`} tone="border-amber-400/60" hint="每一镜都用这个产品，不用拖卡片或连线。">
       {c.product.img ? (
-        <RecoverableImage src={c.product.img} alt={`${c.product.name}的实物照`} className="h-28 w-full rounded-md bg-white object-contain" />
+        <RecoverableImage src={photoUrl(c.product.img, "card")} loading="lazy" skeleton alt={`${c.product.name}的实物照`} className="h-28 w-full rounded-md bg-white object-contain" />
       ) : (
         <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-md bg-neutral-800 px-2 text-center text-xs text-neutral-400">
           还没有实物照，出图只能照 3D 模型画
@@ -233,7 +234,7 @@ function FamilyNode({ data }: NodeProps<Node<{ slot: string }>>) {
       <div className="grid grid-cols-3 gap-1">
         {(f?.members ?? []).map((m) => (
           <div key={m.name} className="text-center">
-            {m.img ? <RecoverableImage src={m.img} alt={`${m.name}的参考照`} className="aspect-square w-full rounded bg-neutral-800 object-cover" /> : <div className="aspect-square w-full rounded bg-neutral-800" />}
+            {m.img ? <RecoverableImage src={photoUrl(m.img, "card")} loading="lazy" skeleton alt={`${m.name}的参考照`} className="aspect-square w-full rounded bg-neutral-800 object-cover" /> : <div className="aspect-square w-full rounded bg-neutral-800" />}
             <div className="truncate text-[11px] text-neutral-300">
               {m.name} {m.age}岁
             </div>
@@ -252,7 +253,7 @@ function SceneNode({ data }: NodeProps<Node<{ sceneId: string }>>) {
   const shot = c.video.shots.find((s) => s.scene?.id === data.sceneId) ?? c.video.shots[0];
   return (
     <Res title={`场景 · ${sc?.name ?? ""}`} tone="border-emerald-400/60" hint="不用连线。想让某一镜改用这个场地，把这张卡拖到那一镜上，或从右侧圆点拉线到镜头卡顶部的圆点。">
-      {sc?.img ? <RecoverableImage src={sc.img} alt={`${sc.name}的场地照片`} className="h-28 w-full rounded-md bg-neutral-800 object-cover" /> : <div className="flex h-28 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有场地照片</div>}
+      {sc?.img ? <RecoverableImage src={photoUrl(sc.img, "card")} loading="lazy" skeleton alt={`${sc.name}的场地照片`} className="h-28 w-full rounded-md bg-neutral-800 object-cover" /> : <div className="flex h-28 items-center justify-center rounded-md bg-neutral-800 text-xs text-neutral-500">还没有场地照片</div>}
       <p className="mt-1 text-[11px] text-neutral-400">{sc?.img ? "场地有参考照片" : "可先使用 3D 场地安排布置"}</p>
       {shot ? <Link className={`${btn} mt-2 inline-block`} href={`/projects/${c.video.projectId}/shorts/${c.video.id}/set?shot=${shot.id}&mode=stage`}>查看场地</Link> : null}
     </Res>

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { RecoverableImage } from "@/components/RecoverableImage";
+import { PhotoTile } from "./PhotoTile";
 import Link from "next/link";
 import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
@@ -44,8 +44,8 @@ export function ProductPicker({ products, product, videos, limited }: { products
     </div> : null}
     {products.length ? <>
       <p className="nv-sub mt-6 mb-3">已有产品</p>
-      <div className="nv-tiles">{products.map((p) => <div key={p.id} className="nv-tile" data-selected={p.id === product}>
-        <div className="nv-thumb">{p.photo ? <RecoverableImage src={p.photo} alt={p.name} className="h-full w-full object-contain" /> : <span className="nv-sub text-center">暂无照片</span>}</div>
+      <div className="nv-tiles">{products.map((p, index) => <div key={p.id} className="nv-tile" data-selected={p.id === product}>
+        <PhotoTile src={p.photo} label={p.name} eager={index < 3} />
         <button className="nv-photo-label" type="button" aria-pressed={p.id === product} disabled={busy} onClick={() => { setNotice(""); router.push(noviceHref(p.id)); }}>
           <strong>{p.name}</strong><small>{p.model ? "有 3D 模型" : p.photo ? "有产品照片" : "还没有素材"}</small>
         </button>
