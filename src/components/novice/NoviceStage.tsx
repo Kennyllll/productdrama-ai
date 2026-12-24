@@ -9,7 +9,7 @@ import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
 import { askConfirm } from "@/components/ConfirmHost";
 
-type SetProps = Pick<ComponentProps<typeof Set3D>, "sceneItems" | "glbUrl" | "productSize" | "productLengthCm" | "productLen" | "productWidth" | "productHeight" | "rig">;
+type SetProps = Pick<ComponentProps<typeof Set3D>, "sceneItems" | "glbUrl" | "productSize" | "productLengthCm" | "productLen" | "productWidth" | "productHeight" | "rig" | "noviceKeepGround">;
 
 export function NoviceStage({ projectId, videoId, shot, shots, selected, ...props }: SetProps & {
   projectId: string; videoId: string; shot?: SetShot; selected: string; shots: { code: string; label: string; status: string }[];

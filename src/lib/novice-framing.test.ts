@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sampleCamera } from "./camera-path";
-import { frameNoviceLayout, noviceCameraPreset, noviceProductDimensions, restNoviceBalanceBike } from "./novice-framing";
-import { autoLayout, MOVES, productPresentation } from "./shorts-set";
+import { autoFrameNovice, frameNoviceLayout, noviceActionKeys, noviceActionOf, noviceCameraPreset, noviceProductDimensions, restNoviceBalanceBike } from "./novice-framing";
+import { autoLayout, MAX_GROUND_PCT, MOVES, productGroundPct, productPresentation } from "./shorts-set";
 import { KB002_RIG } from "./figures";
+import { project } from "./brain-camera";
 import { unsupportedBalanceBike } from "./stage-rules";
 
 test("the unedited novice camera frames generic products with the same dimensions used in the quote guard", () => {
@@ -31,4 +32,33 @@ test("a solo balance bike rests on its side without bypassing the support or fra
   const fitted = frameNoviceLayout(restNoviceBalanceBike(original, width), length, height, width);
   assert.equal(unsupportedBalanceBike({ ...original, ...fitted, figures: [] }, KB002_RIG, []), "");
   assert.deepEqual(productPresentation(fitted, length, height, width), { safe: true, large: true });
+});
+
+test("one-click framing centers a product dragged away from the saved camera without moving the product or dropping path keys", () => {
+  const initial = autoLayout({ camera: "全景，固定机位", description: "展示完整产品" }, 0);
+  const saved = { ...initial, bike: [1.7, -0.8] as [number, number], cameraPath: noviceCameraPreset(initial, { kind: "push", amount: 0.5 }, 0.8, 0.6, 0.36) };
+  const fitted = autoFrameNovice(saved, 0.8, 0.6, 0.36, [], false);
+  assert.deepEqual(fitted.bike, saved.bike);
+  assert.deepEqual(fitted.lookAt, [1.7, -0.8, 0.3]);
+  assert.deepEqual(productPresentation(fitted), { safe: true, large: true });
+  assert.deepEqual(fitted.cameraPath?.keys.map((key) => key.time), saved.cameraPath.keys.map((key) => key.time));
+  assert.deepEqual(fitted.cameraPath?.keys[0].lookAt, fitted.lookAt);
+});
+
+test("one-click framing keeps a child and a complete, large product together", () => {
+  const initial = autoLayout({ camera: "全景，固定机位", description: "展示完整产品" }, 0);
+  const fitted = autoFrameNovice({ ...initial, figures: [{ id: "child", kind: "child", pose: "stand", onProduct: false, dx: 0.35, dy: 0, yaw: 0 }] }, 0.8, 0.6, 0.36);
+  assert.deepEqual(productPresentation(fitted), { safe: true, large: true });
+  assert.ok((productGroundPct(fitted) ?? Infinity) <= MAX_GROUND_PCT);
+  for (const point of [[0.35, 0, 0], [0.35, 0, 0.95]] as const) {
+    const p = project(fitted, [...point]);
+    assert.ok(p && p.every((v) => Math.abs(v) <= 0.92));
+  }
+});
+
+test("saved novice action tracks resolve to their dropdown option; expert tracks remain custom", () => {
+  for (const action of ["still", "slide", "turn"] as const) assert.equal(noviceActionOf(noviceActionKeys(action)), action);
+  const keys = noviceActionKeys("turn");
+  keys[1].yaw = 45;
+  assert.equal(noviceActionOf(keys), "custom");
 });

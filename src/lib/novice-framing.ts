@@ -1,7 +1,11 @@
 import type { SetLayout } from "@/lib/production-repo";
 import { cameraPreset, rebaseCameraPath, sampleCamera } from "@/lib/camera-path";
-import { productProxySize } from "@/lib/scene-motion";
-import { lowerProductFrame, productPresentation } from "@/lib/shorts-set";
+import { productProxySize, type MotionKey } from "@/lib/scene-motion";
+import { fitPeople, lowerProductFrame, MAX_GROUND_PCT, productGroundPct, productPresentation } from "@/lib/shorts-set";
+import { project } from "@/lib/brain-camera";
+import { figuresOf, type P3 } from "@/lib/figures";
+import { itemAt, productPoint, wallBetween } from "@/lib/stage-rules";
+import type { SceneItem } from "@/lib/shorts-scenes";
 
 export function noviceProductDimensions(size: string | undefined, model?: { lengthCm: number | null; cad?: { ok: boolean; widthCm: number | null; heightCm: number | null } | null } | null, gripY?: number) {
   if (!model) {
@@ -35,6 +39,72 @@ export function frameNoviceLayout(layout: SetLayout, length: number, height: num
     lookAt: [x, y, z + height / 2],
   }, length, height, width);
   return rebaseCameraPath(scaled, layout, false);
+}
+
+export function autoFrameNovice(layout: SetLayout, length: number, height: number, width: number, items: SceneItem[] = [], keepGround = true): SetLayout {
+  const [x, y] = layout.bike ?? [0, 0];
+  const people = figuresOf(layout).flatMap((f): P3[] => {
+    const h = f.h ?? (f.kind === "adult" ? 1.75 : 0.95);
+    const half = h * 0.14;
+    const riding = f.onProduct && !!layout.bike;
+    const px = x + (riding ? 0 : f.dx), py = y + (riding ? 0 : f.dy);
+    const head = riding ? Math.max(height, (layout.bikeLift ?? 0) + h * 0.9) : h * (f.pose === "sit" ? 0.62 : f.pose === "crouch" ? 0.72 : 1);
+    return [-half, half].flatMap((dx) => [-half, half].flatMap((dy): P3[] =>
+      [[px + dx, py + dy, riding ? (layout.bikeLift ?? 0) : 0], [px + dx, py + dy, head]]));
+  });
+  if (!layout.bike && !people.length) return layout;
+  const [cx, cz, ny] = productPoint({ ...layout, bikeLift: layout.bikeLift ?? layout.bikeGround }, [0, height / 2, 0]);
+  const subjects: P3[] = layout.bike ? [...people, [cx, -ny, cz]] : people;
+  const range = ([0, 1, 2] as const).map((axis) => [Math.min(...subjects.map((pt) => pt[axis])), Math.max(...subjects.map((pt) => pt[axis]))]);
+  const aim = range.map(([lo, hi]) => (lo + hi) / 2) as P3;
+  const dx = layout.camPos[0] - aim[0], dy = layout.camPos[1] - aim[1];
+  const heading = dx || dy ? Math.atan2(dy, dx) : -Math.PI / 2;
+  const scale = Math.max(layout.bike ? Math.max(length, width, height) : 0, ...range.map(([lo, hi]) => hi - lo)) * layout.lens / 28;
+  const poses = [aim[2], aim[2] - scale * 0.12, aim[2] - scale * 0.25, aim[2] - scale * 0.4, aim[2] - scale * 0.6];
+  let best: { layout: SetLayout; score: number } | undefined;
+  const consider = (candidate: SetLayout) => {
+    const at: [number, number] = [candidate.camPos[0], candidate.camPos[1]];
+    if (items.length && (wallBetween(at, candidate.camPos[2], items) || itemAt(at, candidate.camPos[2], items))) return;
+    const pts = people.map((p) => project(candidate, p));
+    if (pts.some((p) => !p || p.some((v) => Math.abs(v) > 0.92))) return;
+    if (candidate.bike) {
+      const fit = productPresentation(candidate, length, height, width);
+      if (!fit.safe || !fit.large || (keepGround && (productGroundPct(candidate, length) ?? Infinity) > MAX_GROUND_PCT)) return;
+    }
+    const score = Math.hypot(candidate.camPos[0] - aim[0], candidate.camPos[1] - aim[1]) + Math.abs(candidate.lookAt[2] - aim[2]);
+    if (!best || score < best.score) best = { layout: candidate, score };
+  };
+  for (const angle of [0, 25, -25, 55, -55]) {
+    const a = heading + angle * Math.PI / 180;
+    for (const k of [1.05, 1.25, 1.5, 1.75, 2, 2.35, 2.7, 3.1, 3.6]) {
+      const d = scale * k;
+      for (const z of keepGround ? poses : [aim[2]]) {
+        consider({ ...layout, lookAt: [aim[0], aim[1], z],
+          camPos: [aim[0] + d * Math.cos(a), aim[1] + d * Math.sin(a), Math.max(0.25, aim[2] + Math.min(0.45, d * 0.23))] });
+      }
+    }
+    if (best) break;
+  }
+  if (best) return rebaseCameraPath(best.layout, layout, false);
+  const fallback = people.length && layout.bike ? fitPeople({ ...layout, figures: figuresOf(layout) }, length, items) : layout;
+  return rebaseCameraPath(frameNoviceLayout(fallback, length, height, width), layout, false);
+}
+
+export const NOVICE_ACTIONS = { still: "保持不动", slide: "向侧边移动一点", turn: "轻轻转向" } as const;
+type NoviceAction = keyof typeof NOVICE_ACTIONS;
+
+export function noviceActionKeys(action: NoviceAction): MotionKey[] {
+  const start = { time: 0, x: 0, y: 0, z: 0, yaw: 0 };
+  return action === "still" ? [] : [start, { ...start, time: 1, x: action === "slide" ? 0.15 : 0, yaw: action === "turn" ? 15 : 0 }];
+}
+
+export function noviceActionOf(keys: MotionKey[]): NoviceAction | "custom" {
+  if (!keys.length) return "still";
+  return (["slide", "turn"] as const).find((action) => {
+    const preset = noviceActionKeys(action);
+    return keys.length === preset.length && keys.every((key, i) =>
+      (Object.keys(key) as (keyof MotionKey)[]).every((field) => Math.abs(key[field] - preset[i][field]) < 0.0001));
+  }) ?? "custom";
 }
 
 export function noviceCameraPreset(layout: SetLayout, move: NonNullable<SetLayout["move"]>, length: number, height: number, width: number) {

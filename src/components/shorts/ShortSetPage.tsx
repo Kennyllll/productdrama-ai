@@ -24,7 +24,7 @@ import { parseOp } from "@/lib/shorts-operator";
 import { cameraExportRevision, currentCameraExport } from "@/lib/camera-greybox";
 import { rebaseCameraPath } from "@/lib/camera-path";
 import { NoviceStage } from "@/components/novice/NoviceStage";
-import { frameNoviceLayout, noviceProductDimensions, restNoviceBalanceBike } from "@/lib/novice-framing";
+import { autoFrameNovice, noviceProductDimensions, restNoviceBalanceBike } from "@/lib/novice-framing";
 
 export interface ShortSetPageProps {
   params: Promise<{ id: string; videoId: string }>;
@@ -115,7 +115,7 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
       shots[i].edited = { ...s.layout, figures: cast.figures, figure: true, source: cast.source };
       shots[i].needsCapture = true;
     }
-    if (s.layout && s.stage === "draft" && !carIds.has(s.id) && !stage[s.id].noProduct) {
+    if (!novice && s.layout && s.stage === "draft" && !carIds.has(s.id) && !stage[s.id].noProduct) {
       const layout = stage[s.id].layout;
       const before = JSON.stringify([
         layout.figures ?? [],
@@ -143,7 +143,7 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
         shots[i].needsCapture = true;
       }
     }
-    if (s.layout && !s.compFile && s.stage === "draft" && !carIds.has(s.id) && !stage[s.id].noProduct && !stage[s.id].closeUp) {
+    if (!novice && s.layout && !s.compFile && s.stage === "draft" && !carIds.has(s.id) && !stage[s.id].noProduct && !stage[s.id].closeUp) {
       const layout = stage[s.id].layout;
       const framed = rebaseCameraPath(lowerProductFrame(layout, stage[s.id].productLen, stage[s.id].productHeight ?? (base ? getRig(base.id)?.gripY : undefined), stage[s.id].productWidth), layout, Boolean(s.hook?.selfie));
       stage[s.id].layout = framed;
@@ -170,13 +170,15 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
     const original = v.studioProductOnly && rideKindOf(product?.rideKind, product?.category) === "balance"
       ? restNoviceBalanceBike(selected.original, width)
       : selected.original;
+    const items = v.studioProductOnly ? {} : sceneItems;
+    const keepGround = !v.studioProductOnly || Boolean(original.figure || original.figures?.length || selected.edited?.figures?.length);
     return <NoviceStage key={selected.code} projectId={id} videoId={videoId} selected={selected.code}
-      shot={carIds.has(selected.code) ? undefined : { ...selected, original: !selected.locked && !stage[selected.code].closeUp && !stage[selected.code].noProduct
-        ? frameNoviceLayout(original, length, height, width, selected.selfie) : original }}
+      shot={carIds.has(selected.code) ? undefined : { ...selected, original: !selected.edited && !selected.locked && !selected.selfie && !stage[selected.code].closeUp
+        ? autoFrameNovice(original, length, height, width, items[selected.code] ?? [], keepGround) : original }}
       shots={v.shots.map((s, i) => ({ code: s.id, label: `第 ${i + 1} 镜 · ${s.beat}`,
         status: carIds.has(s.id) ? "不用摆位" : s.stage !== "draft" ? STAGE_LABELS[s.stage] :
           shots[i].needsCapture ? (s.layout ? "待保存" : "待摆位") : "已保存" }))}
-      sceneItems={v.studioProductOnly ? {} : sceneItems}
+      sceneItems={items} noviceKeepGround={keepGround}
       glbUrl={model ? `/api/models/${model.id}` : null}
       productSize={size} productLengthCm={base?.lengthCm}
       productLen={length} productWidth={width} productHeight={height}

@@ -9,7 +9,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { saveSetLayoutAction } from "@/app/production-actions";
 import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
 import { frameShot, MOVES } from "@/lib/shorts-set";
-import { frameNoviceLayout, noviceCameraPreset } from "@/lib/novice-framing";
+import { autoFrameNovice, frameNoviceLayout, NOVICE_ACTIONS, noviceActionKeys, noviceActionOf, noviceCameraPreset } from "@/lib/novice-framing";
 import { alignCameraStart, cameraDuration, cameraFrameCount, cameraFrameSize, cameraPose, cameraPreset, cameraStart, cleanCameraPath, MAX_CAMERA_BATCH, MAX_CAMERA_KEYS, MAX_CAMERA_UPLOAD, rebaseCameraPath, sampleCamera, type CameraPath, type CameraPose } from "@/lib/camera-path";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { itemAt, itemLabel, roomBox, wallBetween } from "@/lib/stage-rules";
@@ -102,8 +102,10 @@ export function Set3D({
   activeCode,
   controlsSlot,
   novice = false,
+  noviceKeepGround = true,
 }: {
   novice?: boolean;
+  noviceKeepGround?: boolean;
   /** 三栏 3D 页：机位设置渲染到右边属性栏 */
   controlsSlot?: HTMLElement | null;
   projectId: string;
@@ -221,6 +223,16 @@ export function Set3D({
   const recenter = (l: SetLayout, items: SceneItem[] | null = shotItems) => {
     const c = toV(l.camPos);
     const t = toV(l.lookAt);
+    if (novice) {
+      const [x, y] = l.bike ?? [0, 0];
+      const subjects = [...(l.bike ? [new THREE.Vector3(x, 0, -y)] : []),
+        ...figuresOf(l).map((f) => new THREE.Vector3(x + (f.onProduct ? 0 : f.dx), 0, -y - (f.onProduct ? 0 : f.dy)))];
+      const bounds = new THREE.Box3().setFromPoints([c, t, ...subjects]);
+      const center = bounds.getCenter(new THREE.Vector3());
+      const size = bounds.getSize(new THREE.Vector3());
+      viewRef.current = { cx: center.x, cz: center.z, span: Math.max(2.8, Math.hypot(size.x, size.z) * 0.9 + size.y * 0.7) };
+      return;
+    }
     const room = items?.length ? roomBox(items) : null;
     if (room) {
       const x0 = Math.min(room.x0, c.x, t.x);
@@ -400,9 +412,22 @@ export function Set3D({
       scene.add(m);
       return m;
     };
-    const camMark = marker("#fbbf24", 1);
-    const targetMark = marker("#38bdf8", 0.7);
-    const bikeMark = marker("#f43f5e", 0.7);
+    const camMark = novice ? new THREE.Group() : marker("#fbbf24", 1);
+    if (novice) {
+      const amber = new THREE.MeshBasicMaterial({ color: "#d97706", depthTest: false });
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.36, 0.8, 16), amber);
+      lens.rotation.x = Math.PI / 2;
+      lens.position.z = 0.85;
+      camMark.add(new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.08, 1.1), amber), lens);
+      camMark.traverse((o) => { o.layers.set(MARKER_LAYER); o.renderOrder = 11; });
+      scene.add(camMark);
+      const grid = new THREE.GridHelper(80, 160, "#a4b4c7", "#c4cfdd");
+      grid.position.y = 0.003;
+      grid.layers.set(MARKER_LAYER);
+      scene.add(grid);
+    }
+    const targetMark = novice ? null : marker("#38bdf8", 0.7);
+    const bikeMark = novice ? null : marker("#f43f5e", 0.7);
     const fovGeo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(12), 3));
     const fovLine = new THREE.Line(fovGeo, new THREE.LineBasicMaterial({ color: "#fbbf24", depthTest: false }));
     fovLine.renderOrder = 11;
@@ -413,8 +438,8 @@ export function Set3D({
     scene.add(shotCam);
     const mapCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
     mapCam.layers.enable(MARKER_LAYER);
-    mapCam.up.set(0, 0, -1);
-    let azimuth = 0.65;
+    if (!novice) mapCam.up.set(0, 0, -1);
+    let azimuth = Math.PI / 4;
     let camR: THREE.WebGLRenderer | null = null;
     let mapR: THREE.WebGLRenderer | null = null;
     try {
@@ -511,10 +536,10 @@ export function Set3D({
 
       const hasBike = Boolean(l.bike);
       bike.visible = hasBike;
-      bikeMark.visible = hasBike;
+      if (bikeMark) bikeMark.visible = hasBike;
       if (l.bike) {
         placeProduct(l, motionTime);
-        bikeMark.position.set(bike.position.x, 0.02, bike.position.z);
+        bikeMark?.position.set(bike.position.x, 0.02, bike.position.z);
       }
       const figs = figuresOf(l);
       const rg = rigRef.current;
@@ -550,22 +575,23 @@ export function Set3D({
         }
       });
 
-      camMark.position.set(cam.x, 0.03, cam.z);
-      targetMark.position.set(target.x, 0.03, target.z);
+      camMark.position.set(cam.x, novice ? cam.y : 0.03, cam.z);
+      if (novice) camMark.lookAt(target);
+      targetMark?.position.set(target.x, 0.03, target.z);
       const dir = new THREE.Vector3(target.x - cam.x, 0, target.z - cam.z).normalize();
-      const len = v.span * 0.6;
+      const len = novice ? Math.min(v.span * 0.65, cam.distanceTo(target)) : v.span * 0.6;
       const a = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), hf / 2).multiplyScalar(len).add(cam);
       const b = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -hf / 2).multiplyScalar(len).add(cam);
       const pos = fovGeo.getAttribute("position") as THREE.BufferAttribute;
       pos.setXYZ(0, a.x, 0.05, a.z);
-      pos.setXYZ(1, cam.x, 0.05, cam.z);
+      pos.setXYZ(1, cam.x, novice ? cam.y : 0.05, cam.z);
       pos.setXYZ(2, b.x, 0.05, b.z);
       pos.setXYZ(3, a.x, 0.05, a.z);
       pos.needsUpdate = true;
       const s = v.span / 30;
-      camMark.scale.setScalar(s);
-      targetMark.scale.setScalar(s);
-      bikeMark.scale.setScalar(s);
+      camMark.scale.setScalar(novice ? v.span / 23 : s);
+      targetMark?.scale.setScalar(s);
+      bikeMark?.scale.setScalar(s);
 
       if (output) {
         const previous = camR.getRenderTarget();
@@ -584,9 +610,11 @@ export function Set3D({
       mapCam.right = (v.span / 2) * mapAspect;
       mapCam.top = v.span / 2;
       mapCam.bottom = -v.span / 2;
-      mapCam.position.set(v.cx + (novice ? 150 * Math.sin(azimuth) : 0), 300, v.cz + (novice ? 150 * Math.cos(azimuth) : 0));
-      mapCam.lookAt(v.cx, 0, v.cz);
+      const centerY = novice ? 0.45 : 0;
+      mapCam.position.set(v.cx + (novice ? 300 * Math.sin(azimuth) : 0), 300 + centerY, v.cz + (novice ? 300 * Math.cos(azimuth) : 0));
+      mapCam.lookAt(v.cx, centerY, v.cz);
       mapCam.updateProjectionMatrix();
+      mapCam.updateMatrixWorld();
 
       mapR.render(scene, mapCam);
     };
@@ -951,22 +979,34 @@ export function Set3D({
     else previewRef.current = timelineTime;
     setPlaying(true);
   };
+  const dims = [productLen ?? 0.8, productHeight ?? 0.6, productWidth ?? 0.36] as const;
+  const autoFrame = () => {
+    const fitted = autoFrameNovice(layout, ...dims, shotItems ?? [], noviceKeepGround);
+    if (fitted === layout) {
+      scrub(0);
+      return;
+    }
+    update({ ...cameraPose(fitted), cameraPath: fitted.cameraPath });
+    recenter(fitted);
+    scrub(0);
+    setMsg("已调整相机画面。满意后点「保存这一镜」。");
+  };
   const applyCameraPreset = async (kind: SetMove["kind"]) => {
     if (!kind || (layout.cameraPath && !await askConfirm("套用预设会替换已有关键帧，继续吗？"))) return;
     const start = cameraStart(layout, Boolean(shot.selfie));
     const move = { kind, amount: kind === "static" ? 0 : 0.5 };
     const fit = novice && start.bike && !trial && !shot.selfie;
-    const dims = [productLen ?? 0.8, productHeight ?? 0.6, productWidth ?? 0.36] as const;
     const base = fit ? frameNoviceLayout(start, ...dims) : start;
     update({ ...cameraPose(base), move, cameraPath: fit ? noviceCameraPreset(base, move, ...dims) : cameraPreset(base, move, shot.selfie) });
     scrub(0);
   };
-  const applyActionPreset = async (action: string) => {
-    if (!action || !target) return;
+  const currentAction = noviceActionOf(motionKeys);
+  const applyActionPreset = async (action: keyof typeof NOVICE_ACTIONS) => {
+    if (!Object.hasOwn(NOVICE_ACTIONS, action) || action === currentAction || !target) return;
     if (motionKeys.length && !await askConfirm("会替换这个模型原来的动作，继续吗？")) return;
     const tracks = (layout.sceneMotion ?? []).filter((track) => track.target !== target);
-    const start = { time: 0, x: 0, y: 0, z: 0, yaw: 0 };
-    if (action !== "still") tracks.push({ target, keys: [start, { ...start, time: 1, x: action === "slide" ? 0.15 : 0, yaw: action === "turn" ? 15 : 0 }] });
+    const keys = noviceActionKeys(action);
+    if (keys.length) tracks.push({ target, keys });
     update({ sceneMotion: tracks.length ? tracks : undefined });
     scrub(0);
   };
@@ -1215,17 +1255,16 @@ export function Set3D({
 
       {novice ? <>
         <div className="nv-row flex-wrap">
-          <label>动作{target ? ` · ${motionTargets.find((item) => item.id === target)?.label ?? ""}` : ""} <select value="" disabled={!target || Boolean(shot.locked) || pending} onChange={(e) => void applyActionPreset(e.target.value)}>
-            <option value="">{motionKeys.length ? "已有动作 · 点击更改" : "保持不动"}</option>
-            <option value="still">保持不动</option>
-            <option value="slide">向侧边移动一点</option>
-            <option value="turn">轻轻转向</option>
+          <label>动作{target ? ` · ${motionTargets.find((item) => item.id === target)?.label ?? ""}` : ""} <select value={currentAction} disabled={!target || Boolean(shot.locked) || pending} onChange={(e) => void applyActionPreset(e.target.value as keyof typeof NOVICE_ACTIONS)}>
+            {currentAction === "custom" ? <option value="custom" disabled>自定义动作</option> : null}
+            {Object.entries(NOVICE_ACTIONS).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
           </select></label>
           <label>运镜 <select value="" disabled={Boolean(shot.locked || shot.selfie) || pending} onChange={(e) => void applyCameraPreset(e.target.value as SetMove["kind"])}>
             <option value="">{shot.selfie ? "固定（对镜讲解）" : MOVES.find((m) => m.id === layout.move?.kind)?.label ?? "选择镜头移动方式"}</option>
             {MOVES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select></label>
           <button type="button" className="nv-button" onClick={togglePlayback}>{playing ? "暂停" : "▶ 播放预览"}</button>
+          {!shot.locked && !shot.selfie && (layout.bike || figuresOf(layout).length > 0) ? <button type="button" className="nv-button" disabled={pending} onClick={autoFrame}>一键摆好</button> : null}
           {!shot.locked && (dirty || !shot.edited || shot.needsCapture) ? <button type="button" className="nv-primary" disabled={pending} onClick={() => save(layout)}>{pending ? "正在保存…" : "保存这一镜"}</button> : null}
         </div>
         {msg || drawError || modelError ? <p className="nv-sub" role="status">{drawError || modelError || msg}</p> : null}
