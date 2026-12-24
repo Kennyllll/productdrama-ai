@@ -53,8 +53,8 @@ const STATUS_MESSAGES: Record<number, string> = {
   503: "方舟服务暂不可用",
 };
 
-async function ark(pathname: string, opts: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<unknown> {
-  const key = getArkKey();
+async function ark(pathname: string, opts: { method?: string; body?: unknown; timeoutMs?: number; key?: string } = {}): Promise<unknown> {
+  const key = opts.key ?? getArkKey();
   if (!key) throw new ArkError("尚未配置方舟 API Key，请到左边「设置」填写");
   let res: Response;
   try {
@@ -160,9 +160,43 @@ const STATUS: Record<string, HfRequest["status"]> = {
   cancelled: "canceled",
 };
 
+export type ArkComparisonInput = {
+  prompt: string;
+  first: string;
+  ratio: "9:16" | "16:9";
+} & ({ end: string } | { referenceVideo: string });
+
+export function arkComparisonBody(input: ArkComparisonInput) {
+  const isReference = "referenceVideo" in input;
+  return {
+    model: ARK_VIDEO_MODEL,
+    content: [
+      { type: "text", text: input.prompt },
+      { type: "image_url", image_url: { url: input.first }, role: isReference ? "reference_image" : "first_frame" },
+      isReference
+        ? { type: "video_url", video_url: { url: input.referenceVideo }, role: "reference_video" }
+        : { type: "image_url", image_url: { url: input.end }, role: "last_frame" },
+    ],
+    resolution: "480p",
+    ratio: isReference ? input.ratio : "adaptive",
+    duration: 4,
+    generate_audio: false,
+    watermark: false,
+    ...(isReference ? { omni_reference_task_type: "reference" } : {}),
+  };
+}
+
+export async function arkSubmitComparison(input: ArkComparisonInput, key: string): Promise<string> {
+  const r = (await ark("/contents/generations/tasks", {
+    key, method: "POST", body: arkComparisonBody(input), timeoutMs: 180_000,
+  })) as { id?: string } | null;
+  if (!r?.id) throw new ArkError("方舟没有返回任务 ID");
+  return r.id;
+}
+
 /** 查任务，换成和 Higgsfield 一样的结构；usage 是方舟实际计费的 token */
-export async function arkGetTask(id: string): Promise<HfRequest & { tokens?: number }> {
-  const r = (await ark(`/contents/generations/tasks/${encodeURIComponent(id)}`)) as {
+export async function arkGetTask(id: string, key?: string): Promise<HfRequest & { tokens?: number }> {
+  const r = (await ark(`/contents/generations/tasks/${encodeURIComponent(id)}`, { key })) as {
     status?: string;
     content?: { video_url?: string };
     error?: { code?: string; message?: string } | null;

@@ -49,8 +49,8 @@ const STATUS_MESSAGES: Record<number, string> = {
   503: "该模型暂不可用",
 };
 
-async function hf(pathname: string, opts: { method?: string; body?: unknown; idempotencyKey?: string; timeoutMs?: number } = {}): Promise<unknown> {
-  const c = getHfCreds();
+async function hf(pathname: string, opts: { method?: string; body?: unknown; idempotencyKey?: string; timeoutMs?: number; creds?: HfCreds } = {}): Promise<unknown> {
+  const c = opts.creds ?? getHfCreds();
   if (!c.keyId || !c.secret) throw new HiggsfieldError("尚未配置 Higgsfield Key，请到左边「设置」填写");
   // 网络抖动自动再试 3 次：查进度、估价、要上传地址都不扣费；提交带幂等键，重发不会重复扣费
   let res: Response | null = null;
@@ -101,22 +101,37 @@ export interface HfRequest {
 }
 
 /** 估价：部分模型返回具体金额（usd），按 token 计费的模型只返回计价说明（description） */
-export async function estimate(endpoint: string, input: Record<string, unknown>): Promise<{ usd: number; description: string }> {
-  const r = (await hf(`/estimate/${endpoint}`, { method: "POST", body: input })) as { usd?: string; pricing_description?: string } | null;
-  return { usd: Number(r?.usd ?? NaN), description: typeof r?.pricing_description === "string" ? r.pricing_description : "" };
+export async function estimate(
+  endpoint: string, input: Record<string, unknown>, creds?: HfCreds, onMissingUsd?: (shape: string) => void,
+): Promise<{ usd: number; description: string }> {
+  const raw = await hf(`/estimate/${endpoint}`, { method: "POST", body: input, creds });
+  const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+  const value = r?.usd;
+  const usd = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+  if (onMissingUsd && (!Number.isFinite(usd) || usd <= 0)) {
+    const kind = (v: unknown) => v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
+    const known = ["usd", "pricing_description", "credits", "price", "cost", "currency", "data", "estimate", "detail", "error", "message"];
+    const fields = r ? known.filter((name) => Object.hasOwn(r, name)) : [];
+    onMissingUsd(JSON.stringify({
+      type: kind(raw),
+      ...(r && { fields: Object.fromEntries(fields.map((name) => [name, kind(r[name])])),
+        otherFields: Object.keys(r).length - fields.length }),
+    }));
+  }
+  return { usd, description: typeof r?.pricing_description === "string" ? r.pricing_description : "" };
 }
 
 /** idempotencyKey：同一个键重复提交不会重复扣费（断线重连时用原来的键） */
-export function submit(endpoint: string, input: Record<string, unknown>, idempotencyKey: string = randomUUID()): Promise<HfRequest> {
-  return hf(`/${endpoint}`, { method: "POST", body: input, idempotencyKey }) as Promise<HfRequest>;
+export function submit(endpoint: string, input: Record<string, unknown>, idempotencyKey: string = randomUUID(), creds?: HfCreds): Promise<HfRequest> {
+  return hf(`/${endpoint}`, { method: "POST", body: input, idempotencyKey, creds }) as Promise<HfRequest>;
 }
 
-export function getStatus(requestId: string): Promise<HfRequest> {
-  return hf(`/requests/${encodeURIComponent(requestId)}/status`) as Promise<HfRequest>;
+export function getStatus(requestId: string, creds?: HfCreds): Promise<HfRequest> {
+  return hf(`/requests/${encodeURIComponent(requestId)}/status`, { creds }) as Promise<HfRequest>;
 }
 
-export async function deleteRequest(requestId: string): Promise<void> {
-  await hf(`/requests/${encodeURIComponent(requestId)}`, { method: "DELETE" });
+export async function deleteRequest(requestId: string, creds?: HfCreds): Promise<void> {
+  await hf(`/requests/${encodeURIComponent(requestId)}`, { method: "DELETE", creds });
 }
 
 export async function waitFor(requestId: string, timeoutMs = 15 * 60_000): Promise<HfRequest> {
@@ -135,8 +150,8 @@ export async function waitFor(requestId: string, timeoutMs = 15 * 60_000): Promi
 }
 
 /** 上传本机文件，返回模型可用的公网 URL（需用户已同意上传） */
-export async function uploadFile(bytes: Buffer, contentType: string): Promise<string> {
-  const u = (await hf("/files/generate-upload-url", { method: "POST", body: { content_type: contentType } })) as {
+export async function uploadFile(bytes: Buffer, contentType: string, creds?: HfCreds): Promise<string> {
+  const u = (await hf("/files/generate-upload-url", { method: "POST", body: { content_type: contentType }, creds })) as {
     public_url: string;
     upload_url: string;
     upload_headers?: Record<string, string>;

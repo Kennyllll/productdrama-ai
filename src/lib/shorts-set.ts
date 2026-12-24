@@ -6,6 +6,8 @@ import { parseOp, poseOf } from "@/lib/shorts-operator";
 import { productPts, project } from "@/lib/brain-camera";
 import { itemAt, productPoint, wallBetween } from "@/lib/stage-rules";
 import type { SceneItem } from "@/lib/shorts-scenes";
+import { cameraPathMotion, cleanCameraPath } from "@/lib/camera-path";
+import { cleanSceneMotion } from "@/lib/scene-motion";
 
 type V3 = [number, number, number];
 const box = (lo: V3, hi: V3, rgb: V3): SetProp => ({ lo, hi, rgb });
@@ -97,49 +99,6 @@ export const MOVES: { id: SetMove["kind"]; label: string }[] = [
   { id: "lower", label: "降低" },
 ];
 
-/** 手持微晃预演：第 sec 秒的机位 */
-export function shakeLayout(l: SetLayout, sec: number): SetLayout {
-  const a = 0.015 + 0.06 * Math.min(1, Math.max(0, l.move?.amount ?? 0.3));
-  const w = (f: number, p: number) => Math.sin(sec * f + p) + 0.5 * Math.sin(sec * f * 2.3 + p * 1.7);
-  return {
-    ...l,
-    camPos: [l.camPos[0] + a * w(5.1, 0), l.camPos[1] + a * w(4.3, 1), l.camPos[2] + 0.7 * a * w(6.7, 2)],
-    lookAt: [l.lookAt[0] + 0.6 * a * w(3.7, 3), l.lookAt[1] + 0.6 * a * w(4.9, 4), l.lookAt[2] + 0.6 * a * w(5.9, 5)],
-  };
-}
-
-/** 运镜落幅：起幅 = layout 本身 */
-export function moveEnd(l: SetLayout): SetLayout {
-  const m = l.move;
-  if (!m || m.kind === "static" || m.kind === "handheld") return l;
-  const a = Math.min(1, Math.max(0, m.amount));
-  const [cx, cy, cz] = l.camPos;
-  const [tx, ty] = l.lookAt;
-  const dx = cx - tx;
-  const dy = cy - ty;
-  switch (m.kind) {
-    case "push":
-      return { ...l, camPos: [tx + dx * (1 - 0.6 * a), ty + dy * (1 - 0.6 * a), cz] };
-    case "pull":
-      return { ...l, camPos: [tx + dx * (1 + a), ty + dy * (1 + a), cz] };
-    case "orbitL":
-    case "orbitR": {
-      const t = ((m.kind === "orbitL" ? -1 : 1) * 70 * a * Math.PI) / 180;
-      return { ...l, camPos: [tx + dx * Math.cos(t) - dy * Math.sin(t), ty + dx * Math.sin(t) + dy * Math.cos(t), cz] };
-    }
-    case "rise":
-      return { ...l, camPos: [cx, cy, cz + 1.5 * a] };
-    case "lower":
-      return { ...l, camPos: [cx, cy, Math.max(0.1, cz - 1.5 * a)] };
-  }
-}
-
-export const lerpLayout = (a: SetLayout, b: SetLayout, t: number): SetLayout => {
-  const f = (x: number, y: number) => x + (y - x) * t;
-  const v = (p: V3, q: V3): V3 => [f(p[0], q[0]), f(p[1], q[1]), f(p[2], q[2])];
-  return { ...a, camPos: v(a.camPos, b.camPos), lookAt: v(a.lookAt, b.lookAt), lens: f(a.lens, b.lens) };
-};
-
 /** 写进视频提示词的运镜（英文） */
 /** 拍法粗分：低机位（蹲 / 坐地拍）、特写、站着拍；一条视频全是同一种就像固定机位 */
 export function camKind(l: SetLayout): "low" | "close" | "stand" {
@@ -148,6 +107,13 @@ export function camKind(l: SetLayout): "low" | "close" | "stand" {
 }
 
 export function moveText(l: SetLayout | null | undefined): string {
+  if (l?.cameraPath) {
+    const motion = cameraPathMotion(l.cameraPath);
+    const feel = l.cameraPath.feel;
+    const shake = feel > 0 ? ` Use ${feel >= 0.65 ? "noticeable walking" : "slight, irregular"} handheld phone shake and subtle roll; no stabilization.` : "";
+    if (motion.length) return `Camera: ${motion.join(", then ")}. Ease in and out of each move.${shake}`;
+    return feel > 0 ? `Camera: hold the same position, framing and focal length.${shake}` : "Camera: locked off, no camera movement.";
+  }
   const m = l?.move;
   if (!m) return "";
   const amt = m.amount > 0.66 ? "strong" : m.amount > 0.33 ? "moderate" : "slight";
@@ -197,7 +163,8 @@ export function layoutText(l: SetLayout): string {
   const frac = d > 0.05 ? 0.6 / (2 * d * tanV) : 1;
   const size = frac > 0.7 ? "close-up" : frac > 0.45 ? "medium close shot" : frac > 0.2 ? "medium shot" : frac > 0.13 ? "full shot, whole bodies in view" : "wide shot";
   const h = l.camPos[2] < 0.6 ? "low angle near the floor" : l.camPos[2] > 1.7 ? "high angle looking down" : "eye level";
-  return [`Camera: ${Math.round(l.lens)}mm, ${size}, ${h}, about ${l.camPos[2].toFixed(1)} m above the floor, about ${d.toFixed(1)} m from the product.`, facingText(l), l.move?.kind === "handheld" ? "Handheld phone snapshot: horizon tilted a couple of degrees, framing slightly off-center, a touch of motion blur on fast-moving hands." : ""].filter(Boolean).join(" ");
+  const handheld = l.cameraPath ? l.cameraPath.feel > 0 : l.move?.kind === "handheld";
+  return [`Camera: ${Math.round(l.lens)}mm, ${size}, ${h}, about ${l.camPos[2].toFixed(1)} m above the floor, about ${d.toFixed(1)} m from the product.`, facingText(l), handheld ? "Handheld phone snapshot: horizon tilted a couple of degrees, framing slightly off-center, a touch of motion blur on fast-moving hands." : ""].filter(Boolean).join(" ");
 }
 
 /** 本镜机位相对产品的角度，换算成 render_product.py 的参数（az -90 正前、0 左侧、90 正后、180 右侧） */
@@ -627,7 +594,10 @@ export function cleanLayout(l: unknown): SetLayout | null {
   if (lens === null || !camPos || !lookAt) return null;
   const bike = Array.isArray(x.bike) && x.bike.length === 2 && x.bike.every((k) => num(k, -1e3, 1e3) !== null) ? (x.bike as [number, number]) : undefined;
   const kind = MOVES.find((m) => m.id === x.move?.kind)?.id ?? "static";
-  return { lens, camPos, lookAt, bike, bikeYaw: num(x.bikeYaw, -720, 720) ?? 0, bikeLift: num(x.bikeLift, 0, 3) ?? 0, bikeGround: num(x.bikeGround, 0, 3) ?? 0, bikePitch: num(x.bikePitch, -90, 90) ?? 0, bikeRoll: num(x.bikeRoll, -180, 180) ?? 0, figure: Boolean(x.figure), figures: cleanFigures(x.figures), aspect: 9 / 16, source: typeof x.source === "string" ? x.source.slice(0, 120) : "", move: { kind, amount: num(x.move?.amount, 0, 1) ?? 0 } };
+  const cameraPath = cleanCameraPath(x.cameraPath);
+  const sceneMotion = cleanSceneMotion(x.sceneMotion);
+  if ((x.cameraPath !== undefined && !cameraPath) || (x.sceneMotion !== undefined && !sceneMotion)) return null;
+  return { lens, camPos, lookAt, bike, bikeYaw: num(x.bikeYaw, -720, 720) ?? 0, bikeLift: num(x.bikeLift, 0, 3) ?? 0, bikeGround: num(x.bikeGround, 0, 3) ?? 0, bikePitch: num(x.bikePitch, -90, 90) ?? 0, bikeRoll: num(x.bikeRoll, -180, 180) ?? 0, figure: Boolean(x.figure), figures: cleanFigures(x.figures), aspect: num(x.aspect, 1 / 4, 4) ?? 9 / 16, source: typeof x.source === "string" ? x.source.slice(0, 120) : "", move: { kind, amount: num(x.move?.amount, 0, 1) ?? 0 }, ...(cameraPath ? { cameraPath } : {}), ...(sceneMotion ? { sceneMotion } : {}) };
 }
 
 /** 没有产品照时用的 3 张模型参考图（浏览器 3D 渲染）。角度沿用原 Blender 约定：azimuth 0° = 相机在模型 +z 方向 */

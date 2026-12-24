@@ -8,25 +8,25 @@ export const isFalModel = (model: string) => model.startsWith("fal-ai/");
 const requestUrl = (model: string, id: string) => `https://queue.fal.run/${model.split("/").slice(0, 2).join("/")}/requests/${id}`;
 const asHf = (e: unknown) => (e instanceof FalError ? new HiggsfieldError(e.message, e.status) : e);
 
-export async function falSubmitImage(model: string, input: Record<string, unknown>): Promise<{ request_id: string }> {
+export async function falSubmitImage(model: string, input: Record<string, unknown>, options?: Parameters<typeof submit>[2]): Promise<{ request_id: string }> {
   try {
-    return { request_id: (await submit(model, input)).request_id };
+    return { request_id: (await submit(model, input, options)).request_id };
   } catch (e) {
     throw asHf(e);
   }
 }
 
-export async function falGetImage(model: string, id: string): Promise<HfRequest> {
+export async function falGetImage(model: string, id: string, key?: string): Promise<HfRequest> {
   const url = requestUrl(model, id);
   let s;
   try {
-    s = await queueStatus(`${url}/status`);
+    s = await queueStatus(`${url}/status`, key);
   } catch (e) {
     throw asHf(e);
   }
   if (s !== "COMPLETED") return { request_id: id, status: s === "IN_PROGRESS" ? "in_progress" : "queued" };
   try {
-    const r = (await queueResult(url)) as { images?: { url?: string }[]; has_nsfw_concepts?: boolean[] } | null;
+    const r = (await queueResult(url, key)) as { images?: { url?: string }[]; has_nsfw_concepts?: boolean[] } | null;
     if (r?.has_nsfw_concepts?.[0]) return { request_id: id, status: "nsfw" };
     const u = r?.images?.[0]?.url;
     return u ? { request_id: id, status: "completed", images: [{ url: u }] } : { request_id: id, status: "failed", error: "fal 没有返回图片" };

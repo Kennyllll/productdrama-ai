@@ -161,6 +161,8 @@ interface Pending {
   quoteErr?: string;
   /** bar = 只重画首帧里的车把 */
   fix?: "bar";
+  useReferenceVideo?: boolean;
+  referenceQuoteRequested?: boolean;
 }
 
 interface AutopilotQuoteView {
@@ -856,9 +858,9 @@ export function ShortStudio({
   };
 
   // 审批框：参数变化时重新估价（免费）
-  const quoteMissing = pending ? !pending.quote && !pending.quoteErr : false;
+  const quoteMissing = pending && !pending.useReferenceVideo ? !pending.quote && !pending.quoteErr : false;
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || (pending.useReferenceVideo && !pending.referenceQuoteRequested)) return;
     let stale = false;
     const t = setTimeout(async () => {
       const r = await quoteJobAction(
@@ -869,10 +871,12 @@ export function ShortStudio({
         pending.reason,
         pending.overLimit,
         pending.fix ?? "",
+        pending.useReferenceVideo === true,
       );
       if (stale) return;
-      if (r.error) setMsg({ tone: "err", text: r.error });
-      setPending((p) => (p ? { ...p, quote: r.result ?? null, quoteErr: r.error } : p));
+      const quoteErr = r.error ? noviceError(r.error, "请检查素材后重新打开报价。") : undefined;
+      if (quoteErr) setMsg({ tone: "err", text: quoteErr });
+      setPending((p) => (p ? { ...p, quote: r.result ?? null, quoteErr } : p));
     }, 300);
     return () => {
       stale = true;
@@ -886,6 +890,8 @@ export function ShortStudio({
     pending?.reason,
     pending?.overLimit,
     pending?.fix,
+    pending?.useReferenceVideo,
+    pending?.referenceQuoteRequested,
     quoteMissing,
     v.id,
   ]);
@@ -1064,6 +1070,7 @@ export function ShortStudio({
                 reason: reason || (js.some((j) => j.kind === kind) ? redoGuess(s, kind) : ""),
                 overLimit: false,
                 quote: null,
+                ...(kind === "video" && !shotHasPeople(s) && !arkReady && hfReady ? { useReferenceVideo: true } : {}),
               });
             const shotSpent = shortSpend(js, st.checkSpend, s.id);
             const locked = s.stage !== "draft";
@@ -1358,7 +1365,7 @@ export function ShortStudio({
                     <span className="font-semibold text-amber-300">你来定</span>
                     <span>镜头：{/特写|近景|中景|全景|远景/.exec(s.camera)?.[0] ?? "中景"}</span>
                     <span>运镜</span>
-                    {s.layout ? (
+                    {s.layout?.cameraPath ? <span className="text-neutral-400">{s.layout.cameraPath.keys.length} 个关键帧</span> : s.layout ? (
 <div className="contents">
                         <select
                           className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm text-neutral-100"
@@ -1386,6 +1393,7 @@ export function ShortStudio({
                         ) : null}
                       </div>
                     ) : null}
+                    {s.hook?.scene !== "car" ? <a href={`/projects/${v.projectId}/shorts/${v.id}/set?shot=${s.id}&camera=1`} className="text-xs text-amber-300 hover:underline">打开 3D 运镜时间轴</a> : null}
                     <span>时长：{s.useSeconds} 秒</span>
                   </div>
                   {s.description ? (
@@ -1970,8 +1978,7 @@ export function ShortStudio({
                         disabled={
                           busy ||
                           dirty ||
-                          (!arkReady && !shotHasPeople(s)) ||
-                          (!hfReady && shotHasPeople(s)) ||
+                          (!hfReady && (shotHasPeople(s) || !arkReady)) ||
                           wait > 0 ||
                           runBusy ||
                           (s.hook?.selfie && !s.hook.line?.trim())
@@ -1981,7 +1988,7 @@ export function ShortStudio({
                         {s.stage === "video_ready" ? "重做视频…" : "生成视频…"}
                       </button>
                       ) : null}
-                      {(s.stage === "frame_ok" || s.stage === "video_ready") && (shotHasPeople(s) ? !hfReady : !arkReady) ? (
+                      {(s.stage === "frame_ok" || s.stage === "video_ready") && !hfReady && (shotHasPeople(s) || !arkReady) ? (
                         shotHasPeople(s) ? <NeedKey name="Higgsfield" anchor="higgsfield" /> : <NeedKey name="火山方舟" anchor="ark" />
                       ) : null}
                       {(() => {
@@ -2955,7 +2962,7 @@ export function ShortStudio({
       ) : null}
       {!arkReady ? (
         <p className="rounded-md bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-          尚未配置火山方舟 Key：只拍产品的镜头生成不了视频，到左边「设置」填写。
+          尚未配置火山方舟 Key：只拍产品的镜头不能用原有方式，可改用 Higgsfield 灰模动作参考。
         </p>
       ) : null}
       {productPhotos === 0 ? (
@@ -3188,6 +3195,10 @@ export function ShortStudio({
           videoId={v.id}
           onStoryFix={storyRecovery(v, pending.shotId) ? () => void repairStory() : undefined}
           pending={pending}
+          videoRoutes={pending.kind === "video" ? {
+            original: shotHasPeople(shots.find((s) => s.id === pending.shotId)!) ? hfReady : arkReady,
+            reference: hfReady,
+          } : undefined}
           shotIndex={shots.findIndex((s) => s.id === pending.shotId) + 1}
           busy={busy}
           onChange={(p) =>
@@ -3215,6 +3226,7 @@ export function ShortStudio({
                   p.overLimit,
                   p.quote!.approvalUsd,
                   p.fix ?? "",
+                  p.useReferenceVideo === true,
                 ),
               `#${shots.findIndex((s) => s.id === p.shotId) + 1} ${kindName(p.kind)}已开始生成，进度看这一镜和右下角`,
             );
@@ -3298,6 +3310,7 @@ function Approval({
   videoId,
   loss,
   pending,
+  videoRoutes,
   shotIndex,
   busy,
   onChange,
@@ -3312,6 +3325,7 @@ function Approval({
   /** 这一镜已有结果的花费：新的出来会替换它（旧的进回收站） */
   loss: number;
   pending: Pending;
+  videoRoutes?: { original: boolean; reference: boolean };
   shotIndex: number;
   busy: boolean;
   onChange: (p: Partial<Pending>) => void;
@@ -3340,7 +3354,15 @@ function Approval({
             新的{kindName(pending.kind)}出来后替换现在这张（现在这张花了 {usd(loss)}），旧的进回收站，可以恢复。
           </p>
         ) : null}
-        {pending.kind === "video" ? (
+        {pending.kind === "video" ? <>
+          <label className="flex items-center justify-between gap-2 text-neutral-400">
+            生成方式
+            <select className={input} value={pending.useReferenceVideo ? "greybox" : "default"} onChange={(e) => { setAck(false); onChange({ useReferenceVideo: e.target.value === "greybox", referenceQuoteRequested: false }); }}>
+              <option value="default" disabled={!videoRoutes?.original}>原有方式</option>
+              <option value="greybox" disabled={!videoRoutes?.reference}>灰模动作参考 · Higgsfield</option>
+            </select>
+          </label>
+          {pending.useReferenceVideo ? <p className="text-xs text-neutral-400">480p。估价会把首帧和灰模上传给 Higgsfield，不会生成视频。还没导出？<a className="underline" href={`/projects/${projectId}/shorts/${videoId}/set?shot=${pending.shotId}&camera=1`}>打开 3D 运镜时间轴</a>。</p> : null}
           <label className="flex items-center justify-between text-neutral-400">
             生成时长（秒）
             <input
@@ -3352,8 +3374,10 @@ function Approval({
               className={`${input} w-20`}
             />
           </label>
-        ) : null}
-        {!q && pending.quoteErr ? (
+        </> : null}
+        {pending.useReferenceVideo && !pending.referenceQuoteRequested ? (
+          <button type="button" className={input} onClick={() => onChange({ referenceQuoteRequested: true })}>上传参考并估价（免费）</button>
+        ) : !q && pending.quoteErr ? (
           <p role="alert" className="rounded-md bg-red-500/10 px-3 py-2 text-red-300">还不能生成：{pending.quoteErr}</p>
         ) : !q ? (
           <p className="flex min-h-48 items-center justify-center rounded-lg border border-white/10 text-neutral-400">估价中（免费）…</p>
@@ -3370,6 +3394,7 @@ function Approval({
             )}
             {row("本次费用预估（含检查）", usd(q.approvalUsd), "text-amber-300 font-semibold")}
             {row("生成", usd(q.costUsd))}
+            {q.pricing ? <p className="text-neutral-400">{q.pricing}</p> : null}
             {q.visualCheckUsd > 0 ? row("生成后检查画面", usd(q.visualCheckUsd)) : null}
             {q.storyCheckUsd > 0 ? row("生成前检查剧本（未通过则不生成）", usd(q.storyCheckUsd)) : null}
             {row("这是本镜第几次", q.total > q.attempt ? `第 ${q.total} 次（这一版构图第 ${q.attempt} 次）` : `第 ${q.attempt} 次`)}

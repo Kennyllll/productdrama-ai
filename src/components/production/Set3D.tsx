@@ -8,13 +8,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { saveSetLayoutAction } from "@/app/production-actions";
 import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
-import { frameShot, lerpLayout, moveEnd, MOVES, shakeLayout } from "@/lib/shorts-set";
+import { frameShot, MOVES } from "@/lib/shorts-set";
+import { alignCameraStart, cameraDuration, cameraFrameCount, cameraFrameSize, cameraPose, cameraPreset, cameraStart, cleanCameraPath, MAX_CAMERA_BATCH, MAX_CAMERA_KEYS, MAX_CAMERA_UPLOAD, rebaseCameraPath, sampleCamera, type CameraPath, type CameraPose } from "@/lib/camera-path";
 import type { SceneItem } from "@/lib/shorts-scenes";
 import { itemAt, itemLabel, roomBox, wallBetween } from "@/lib/stage-rules";
 import { buildFigure, buildScene } from "@/components/shorts/scene-mesh";
 import { estimateRig, figuresOf, KB002_RIG, rideOf, type FigureSpec, type ProductRig } from "@/lib/figures";
 import { OP_POSES, parseOp } from "@/lib/shorts-operator";
 import { short3dSave } from "@/lib/short-3d-save";
+import { MAX_MOTION_KEYS, productProxySize, sampleMotion, type MotionKey, type MotionPose } from "@/lib/scene-motion";
+import { fitProductFraming, framingError, projectProduct, toThree as toV, verticalFov } from "@/lib/product-framing";
+import { FirstFrameFraming } from "./FirstFrameFraming";
 
 export interface SetShot {
   code: string;
@@ -26,14 +30,18 @@ export interface SetShot {
   refs: { label: string; fileId: string; video: boolean; url?: string }[];
   /** 有值时本镜只能看不能保存，值是原因 */
   locked?: string;
+  accepted?: boolean;
   /** 机位已存但还没有 3D 构图：保存按钮要可点 */
   needsCapture?: boolean;
+  seconds?: number;
+  selfie?: boolean;
+  firstFrameUrl?: string;
+  cameraExport?: { url: string; revision: string; ready: boolean };
 }
 
-type V3 = [number, number, number];
-/** Blender 坐标（x 东、y 北、z 上）→ three.js（y 上） */
-const toV = (p: V3) => new THREE.Vector3(p[0], p[2], -p[1]);
-const hfov = (lens: number) => 2 * Math.atan(18 / lens);
+const cameraPathFor = (layout: SetLayout, mounted?: boolean) =>
+  mounted ? cameraPreset(layout, { kind: "static", amount: 0 }) : layout.cameraPath ?? cameraPreset(layout);
+
 /** 镜头朝向：北 = 0°，东 = 90° */
 const heading = (l: SetLayout) => ((Math.atan2(l.lookAt[0] - l.camPos[0], l.lookAt[1] - l.camPos[1]) * 180) / Math.PI + 360) % 360;
 const angleDiff = (a: number, b: number) => {
@@ -65,6 +73,8 @@ export function Set3D({
   mapProps,
   sceneItems,
   glbUrl,
+  productSize,
+  productLengthCm,
   initialCode,
   codePrefix = "E2-",
   onSave,
@@ -100,6 +110,8 @@ export function Set3D({
   /** 短视频场地库：按镜头给出有形状的家具（优先于 mapProps 方块） */
   sceneItems?: Record<string, SceneItem[]>;
   glbUrl: string | null;
+  productSize?: string;
+  productLengthCm?: number | null;
   initialCode: string;
   codePrefix?: string;
   /** 传了就用它保存（短视频），并显示运镜编辑 */
@@ -150,6 +162,7 @@ export function Set3D({
   const [pending, start] = useTransition();
   const camCanvas = useRef<HTMLCanvasElement>(null);
   const productShotRef = useRef<(() => string | null) | null>(null);
+  const productPointsRef = useRef<((layout: SetLayout) => THREE.Vector3[]) | null>(null);
   const proxyRef = useRef<((on: boolean) => void) | null>(null);
   const [modelReady, setModelReady] = useState(!glbUrl);
   const [modelError, setModelError] = useState("");
@@ -165,8 +178,31 @@ export function Set3D({
   }, [rigUse]);
   const viewRef = useRef({ cx: 0, cz: 0, span: 30 });
   const propsRef = useRef<THREE.Group | null>(null);
+  const [timelineTime, setTimelineTime] = useState(0);
+  const frameTimeRef = useRef(0);
+  frameTimeRef.current = timelineTime;
+  const [motionTarget, setMotionTarget] = useState("product");
+  const [playing, setPlaying] = useState(false);
+  const [exportState, setExportState] = useState<{ code: string; status: string; busy?: boolean; ready?: boolean } | null>(null);
   const previewRef = useRef<number | null>(null);
-  const drawRef = useRef<(() => void) | null>(null);
+  const drawRef = useRef<((pose?: CameraPose) => void) | null>(null);
+  const renderFramesRef = useRef<((path: CameraPath, onFrame: (frame: Blob, index: number, count: number) => Promise<void>) => Promise<void>) | null>(null);
+  const timelineShot = useRef(shot);
+  timelineShot.current = shot;
+  const trial = Boolean(shot.locked && shot.cameraExport && !shot.needsCapture && onSave && !captureOnly);
+  const trialRef = useRef(trial);
+  trialRef.current = trial;
+  const seconds = cameraDuration(shot.seconds ?? 3);
+  const path = cameraPathFor(layout, shot.selfie);
+  const motionTargets = [
+    ...(layout.bike ? [{ id: "product", label: "产品" }] : []),
+    ...figuresOf(layout).filter((f) => !f.onProduct || !layout.bike).map((f, i) => ({ id: `figure:${f.id}`, label: `${f.kind === "adult" ? "大人" : "小孩"} · ${i + 1}` })),
+  ];
+  const target = motionTargets.some((t) => t.id === motionTarget) ? motionTarget : motionTargets[0]?.id;
+  const motionKeys = layout.sceneMotion?.find((t) => t.target === target)?.keys ?? [];
+  const motionTime = Math.round(timelineTime * 1000) / 1000;
+  const motionPose = sampleMotion(motionKeys, motionTime);
+  const canRecordMotion = motionKeys.length < MAX_MOTION_KEYS || motionKeys.some((k) => k.time === motionTime);
   const shotProps = useMemo(() => (shot.original.props?.length ? shot.original.props : mapProps), [shot, mapProps]);
   const shotItems = sceneItems?.[shot.code] ?? null;
 
@@ -204,6 +240,9 @@ export function Set3D({
     setCode(s.code);
     onShotChange?.(s.code);
     const l = s.edited ?? s.original;
+    previewRef.current = null;
+    setPlaying(false);
+    setTimelineTime(0);
     setLayout(l);
     setDirty(false);
     setMsg("");
@@ -214,9 +253,64 @@ export function Set3D({
   };
 
   const update = (patch: Partial<SetLayout>) => {
-    setLayout((l) => ({ ...l, ...patch }));
-    setDirty(true);
+    previewRef.current = null;
+    setPlaying(false);
+    setLayout((l) => {
+      const next = { ...l, ...(trial ? { cameraPath: path } : {}), ...patch };
+      return shot.selfie ? cameraStart(next, true) : next;
+    });
+    if (!trial) setDirty(true);
   };
+
+  const scrub = (time: number) => {
+    setPlaying(false);
+    setTimelineTime(time);
+    previewRef.current = time;
+  };
+  const changeMotion = (keys: MotionKey[], time: number) => {
+    if (!target) return;
+    const other = (layout.sceneMotion ?? []).filter((t) => t.target !== target);
+    const sceneMotion = keys.length ? [...other, { target, keys: [...keys].sort((a, b) => a.time - b.time) }] : other;
+    setLayout((l) => ({ ...l, sceneMotion }));
+    if (!trial) setDirty(true);
+    scrub(time);
+  };
+  const recordMotion = (patch: Partial<MotionPose> = {}) => {
+    if (!canRecordMotion) return;
+    const keys = motionKeys.length || motionTime === 0 ? motionKeys : [{ time: 0, x: 0, y: 0, z: 0, yaw: 0 }];
+    changeMotion([...keys.filter((k) => k.time !== motionTime), { ...motionPose, ...patch, time: motionTime }], motionTime);
+  };
+  const editAt = (time: number) => {
+    scrub(time);
+    previewRef.current = null;
+    const pose = cameraPose(sampleCamera(layout, path, time, seconds, code, false, false));
+    setLayout((l) => ({ ...l, ...pose, cameraPath: path }));
+  };
+  const changeKeys = (keys: typeof path.keys) => {
+    update({ cameraPath: { ...path, keys: [...keys].sort((a, b) => a.time - b.time) } });
+  };
+  const recordKey = () => {
+    const time = Math.round(timelineTime * 1000) / 1000;
+    const matching = path.keys.some((k) => k.time === time);
+    if (!matching && path.keys.length >= MAX_CAMERA_KEYS) return;
+    const pose = previewRef.current === null ? cameraPose(layout) : cameraPose(sampleCamera(layout, path, time, seconds, code, false, false));
+    update({ ...pose, cameraPath: { ...path, keys: [...path.keys.filter((k) => k.time !== time), { ...pose, time }].sort((a, b) => a.time - b.time) } });
+  };
+  useEffect(() => {
+    if (!playing) return;
+    const begin = performance.now();
+    const from = previewRef.current ?? 0;
+    let raf = 0;
+    const tick = (now: number) => {
+      const time = Math.min(1, from + (now - begin) / (1000 * seconds));
+      previewRef.current = time;
+      setTimelineTime(time);
+      if (time < 1) raf = requestAnimationFrame(tick);
+      else setPlaying(false);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, seconds]);
 
   const recenterRef = useRef(recenter);
   recenterRef.current = recenter;
@@ -241,8 +335,9 @@ export function Set3D({
 
     const bike = new THREE.Group();
     scene.add(bike);
-    const bikeStandIn = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 0.12), new THREE.MeshLambertMaterial({ color: "#f4f4f2" }));
-    bikeStandIn.position.y = 0.25;
+    const dimensions = productProxySize(productSize, productLengthCm);
+    const bikeStandIn = new THREE.Mesh(new THREE.BoxGeometry(...dimensions), new THREE.MeshLambertMaterial({ color: "#f4f4f2" }));
+    bikeStandIn.position.y = dimensions[1] / 2;
     bike.add(bikeStandIn);
     let disposed = false;
     if (glbUrl) {
@@ -272,6 +367,27 @@ export function Set3D({
     const figGroup = new THREE.Group();
     scene.add(figGroup);
     let figKey = "";
+    const placeProduct = (l: SetLayout, time: number) => {
+      if (!l.bike) return;
+      const m = sampleMotion(l.sceneMotion?.find((track) => track.target === "product")?.keys, time);
+      bike.position.set(l.bike[0] + m.x, (l.bikeLift ?? 0) + m.z, -(l.bike[1] + m.y));
+      bike.rotation.set(((l.bikeRoll ?? 0) * Math.PI) / 180, (((l.bikeYaw ?? 0) + m.yaw - 90) * Math.PI) / 180, (-(l.bikePitch ?? 0) * Math.PI) / 180, "YXZ");
+    };
+    productPointsRef.current = (l) => {
+      if (!l.bike) return [];
+      placeProduct(l, 0);
+      bike.updateWorldMatrix(true, true);
+      const points: THREE.Vector3[] = [];
+      for (const root of bike.children) root.traverseVisible((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const position = object.geometry.getAttribute("position");
+        for (let i = 0; i < (position?.count ?? 0); i++) {
+          points.push(object.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(object.matrixWorld));
+        }
+      });
+      return points;
+    };
+
     const marker = (color: string, r: number) => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color, depthTest: false }));
       m.rotation.x = -Math.PI / 2;
@@ -367,36 +483,37 @@ export function Set3D({
     };
 
     let raf = 0;
-    const draw = () => {
-      let l = layoutRef.current;
-      if (previewRef.current !== null) {
-        const t = (performance.now() - previewRef.current) / 3000;
-        if (t >= 1) previewRef.current = null;
-        else l = l.move?.kind === "handheld" ? shakeLayout(l, t * 3) : lerpLayout(l, moveEnd(l), t);
-      }
+    const draw = (pose?: CameraPose & { roll?: number }, output?: THREE.WebGLRenderTarget, frameTime?: number) => {
+      const base = layoutRef.current;
+      const shot = timelineShot.current;
+      const t = previewRef.current;
+      const motionTime = frameTime ?? t ?? 0;
+      const subject = (id: string) => sampleMotion(base.sceneMotion?.find((track) => track.target === id)?.keys, motionTime);
+      const sampled = !pose && t !== null ? sampleCamera(base, cameraPathFor(base, shot.selfie), t, cameraDuration(shot.seconds ?? 3), shot.code, false) : null;
+      const camera = pose ?? sampled ?? cameraPose(base);
+      const l = { ...base, ...camera };
       const v = viewRef.current;
       const cam = toV(l.camPos);
       const target = toV(l.lookAt);
-      const hf = hfov(l.lens);
-      fit(camR, camEl);
+      const hf = 2 * Math.atan(18 / l.lens);
+      if (!output) fit(camR, camEl);
       shotCam.aspect = l.aspect;
-      shotCam.fov = (2 * Math.atan(Math.tan(hf / 2) / l.aspect) * 180) / Math.PI;
+      shotCam.fov = verticalFov(l.lens, l.aspect);
       shotCam.position.copy(cam);
       shotCam.lookAt(target);
+      shotCam.rotateZ(pose?.roll ?? sampled?.roll ?? 0);
       shotCam.updateProjectionMatrix();
 
       const hasBike = Boolean(l.bike);
       bike.visible = hasBike;
       bikeMark.visible = hasBike;
       if (l.bike) {
-        bike.position.set(l.bike[0], l.bikeLift ?? 0, -l.bike[1]);
-        // KB002 模型车头朝 -x；转 yaw-90 后，朝向 0° 时车头朝世界 -z（地图上方）
-        bike.rotation.set(((l.bikeRoll ?? 0) * Math.PI) / 180, (((l.bikeYaw ?? 0) - 90) * Math.PI) / 180, (-(l.bikePitch ?? 0) * Math.PI) / 180, "YXZ");
-        bikeMark.position.set(l.bike[0], 0.02, -l.bike[1]);
+        placeProduct(l, motionTime);
+        bikeMark.position.set(bike.position.x, 0.02, bike.position.z);
       }
       const figs = figuresOf(l);
       const rg = rigRef.current;
-      const key = JSON.stringify([figs, rg, l.bike, l.bikeYaw, l.bikeLift, l.bikePitch, l.bikeRoll]);
+      const key = JSON.stringify([figs, rg, hasBike]);
       if (key !== figKey) {
         figKey = key;
         for (const c of [...figGroup.children]) {
@@ -404,25 +521,29 @@ export function Set3D({
           c.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
         }
         // 人偶本地 +z 朝前；骑乘时挂在和产品一样的变换下（车侧倾 / 抬头 / 离地，人一起动），原点放在座椅中心
-        const bx = l.bike?.[0] ?? 0;
-        const by = l.bike?.[1] ?? 0;
         for (const f of figs) {
           const ride = f.onProduct && Boolean(l.bike);
           const g = buildFigure(f.kind, ride ? "ride" : f.pose === "ride" ? "stand" : f.pose, { ride: rideOf(rg), custom: f.custom, h: f.h });
           const mount = new THREE.Group();
           if (ride) {
-            mount.position.copy(bike.position);
-            mount.rotation.copy(bike.rotation);
             g.rotation.y = -Math.PI / 2;
             g.position.set(rg.seatBack, 0, 0);
-          } else {
-            g.rotation.y = Math.PI - (f.yaw * Math.PI) / 180;
-            g.position.set(bx + f.dx, 0, -(by + f.dy));
           }
           mount.add(g);
           figGroup.add(mount);
         }
       }
+      figs.forEach((f, i) => {
+        const mount = figGroup.children[i];
+        if (f.onProduct && hasBike) {
+          mount.position.copy(bike.position);
+          mount.rotation.copy(bike.rotation);
+        } else {
+          const m = subject(`figure:${f.id}`);
+          mount.position.set((l.bike?.[0] ?? 0) + f.dx + m.x, m.z, -((l.bike?.[1] ?? 0) + f.dy + m.y));
+          mount.rotation.y = Math.PI - ((f.yaw + m.yaw) * Math.PI) / 180;
+        }
+      });
 
       camMark.position.set(cam.x, 0.03, cam.z);
       targetMark.position.set(target.x, 0.03, target.z);
@@ -441,6 +562,16 @@ export function Set3D({
       targetMark.scale.setScalar(s);
       bikeMark.scale.setScalar(s);
 
+      if (output) {
+        const previous = camR.getRenderTarget();
+        try {
+          camR.setRenderTarget(output);
+          camR.render(scene, shotCam);
+        } finally {
+          camR.setRenderTarget(previous);
+        }
+        return;
+      }
       camR.render(scene, shotCam);
       if (!mapR || !mapEl.clientWidth) return;
       const mapAspect = fit(mapR, mapEl);
@@ -460,6 +591,38 @@ export function Set3D({
     };
     if (!captureOnly) raf = requestAnimationFrame(frame);
     drawRef.current = draw;
+    renderFramesRef.current = async (path, onFrame) => {
+      const l = layoutRef.current;
+      const s = timelineShot.current;
+      const sec = cameraDuration(s.seconds ?? 3);
+      const count = cameraFrameCount(sec);
+      const { width, height } = cameraFrameSize(l.aspect);
+      const rt = new THREE.WebGLRenderTarget(width, height, { samples: 4 });
+      rt.texture.colorSpace = THREE.SRGBColorSpace;
+      const cv = document.createElement("canvas");
+      cv.width = width;
+      cv.height = height;
+      const ctx = cv.getContext("2d");
+      const rgba = new Uint8Array(width * height * 4);
+      try {
+        if (!ctx) throw new Error("浏览器没有画出灰模");
+        const img = ctx.createImageData(width, height);
+        for (let i = 0; i < count; i++) {
+          if (disposed || l !== layoutRef.current || s.code !== timelineShot.current.code) throw new Error("镜头已更改，请重新导出");
+          if (camR.getContext().isContextLost()) throw new Error("3D 画面已断开，请刷新后重新导出");
+          const time = i / (count - 1);
+          draw(sampleCamera(l, path, time, sec, s.code, false), rt, time);
+          camR.readRenderTargetPixels(rt, 0, 0, width, height, rgba);
+          for (let y = 0; y < height; y++) img.data.set(rgba.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4);
+          ctx.putImageData(img, 0, 0);
+          const frame = await new Promise<Blob | null>((resolve) => cv.toBlob(resolve, "image/png"));
+          if (!frame) throw new Error("浏览器没有生成灰模帧");
+          await onFrame(frame, i, count);
+        }
+      } finally {
+        rt.dispose();
+      }
+    };
 
     const ground3 = (e: PointerEvent | WheelEvent) => {
       const r = mapEl.getBoundingClientRect();
@@ -474,10 +637,10 @@ export function Set3D({
       if (!p) return;
       const l = layoutRef.current;
       const near = viewRef.current.span * 0.05;
-      const cands: [Handle, number][] = [
+      const cands: [Handle, number][] = timelineShot.current.locked && !trialRef.current ? [] : [
         ["cam", Math.hypot(p.x - l.camPos[0], -p.z - l.camPos[1])],
         ["target", Math.hypot(p.x - l.lookAt[0], -p.z - l.lookAt[1])],
-        ...(l.bike ? ([["bike", Math.hypot(p.x - l.bike[0], -p.z - l.bike[1])]] as [Handle, number][]) : []),
+        ...(l.bike && !timelineShot.current.locked ? ([["bike", Math.hypot(p.x - l.bike[0], -p.z - l.bike[1])]] as [Handle, number][]) : []),
       ];
       const best = cands.sort((a, b) => a[1] - b[1])[0];
       drag = best && best[1] < near ? { handle: best[0], x: p.x, z: p.z } : { handle: "pan", x: p.x, z: p.z };
@@ -495,10 +658,20 @@ export function Set3D({
         return;
       }
       const h = drag.handle;
-      setLayout((l) =>
-        h === "cam" ? { ...l, camPos: [bx, by, l.camPos[2]] } : h === "target" ? { ...l, lookAt: [bx, by, l.lookAt[2]] } : { ...l, bike: [bx, by] },
-      );
-      setDirty(true);
+      const trial = trialRef.current;
+      const active = timelineShot.current;
+      if (active.locked && (!trial || h === "bike")) return;
+      previewRef.current = null;
+      setPlaying(false);
+      setLayout((l) => {
+        if (h === "bike") return { ...l, bike: [bx, by] };
+        const pose = cameraPose(l);
+        if (h === "cam") pose.camPos = [bx, by, l.camPos[2]];
+        else pose.lookAt = [bx, by, l.lookAt[2]];
+        const next = { ...l, ...(trial && !l.cameraPath ? { cameraPath: cameraPathFor(l, active.selfie) } : {}), ...pose };
+        return active.selfie ? cameraStart(next, true) : next;
+      });
+      if (!trial) setDirty(true);
     };
     const up = () => {
       drag = null;
@@ -533,9 +706,11 @@ export function Set3D({
       mapR?.dispose();
       propsRef.current = null;
       productShotRef.current = null;
+      productPointsRef.current = null;
       drawRef.current = null;
+      renderFramesRef.current = null;
     };
-  }, [captureOnly, glbUrl]);
+  }, [captureOnly, glbUrl, productSize, productLengthCm]);
 
   useEffect(() => {
     const g = propsRef.current;
@@ -561,9 +736,54 @@ export function Set3D({
   const diff = prev ? angleDiff(heading(layout), heading(prev.edited ?? prev.original)) : null;
   const camHeight = layout.camPos[2];
   const dist = Math.hypot(layout.lookAt[0] - layout.camPos[0], layout.lookAt[1] - layout.camPos[1]);
+  const exportGreybox = async () => {
+    if (!shot.cameraExport || shot.needsCapture || !renderFramesRef.current || dirty || otherDirty || exportState?.busy) return;
+    const exportPath = cleanCameraPath(path);
+    if (!exportPath) return;
+    const { url, revision } = shot.cameraExport;
+    const existing = exportState?.code === code && exportState?.ready;
+    const status = (message: string, busy = false, ready = Boolean(existing)) => setExportState({ code, status: message, busy, ready });
+    setPlaying(false);
+    status("正在渲染灰模…", true);
+    try {
+      const batch = crypto.randomUUID();
+      let data = new FormData();
+      let bytes = 0;
+      let batchBytes = 0;
+      let offset = 0;
+      const upload = async (next: number, last: boolean) => {
+        if (offset === 0) {
+          data.set("cameraPath", JSON.stringify(exportPath));
+          if (layout.sceneMotion) data.set("sceneMotion", JSON.stringify(layout.sceneMotion));
+        }
+        const response = await fetch(url, { method: "POST", headers: { "x-camera-revision": revision, "x-camera-batch": batch, "x-camera-offset": String(offset) }, body: data });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || (last ? !result?.ok : result?.next !== next)) throw new Error(result?.error ?? "灰模导出未完成，请重试");
+        offset = next;
+        batchBytes = 0;
+        data = new FormData();
+      };
+      await renderFramesRef.current(exportPath, async (frame, i, count) => {
+        bytes += frame.size;
+        if (bytes > MAX_CAMERA_UPLOAD) throw new Error("这段灰模太大，请缩短镜头后再试");
+        if (batchBytes + frame.size > MAX_CAMERA_BATCH - 128 * 1024) await upload(i, false);
+        data.append("frame", frame, `${i}.png`);
+        batchBytes += frame.size;
+        if (i === count - 1) {
+          status("正在上传并合成 MP4…", true);
+          await upload(count, true);
+        } else if ((i + 1) % 6 === 0) status(`正在渲染灰模 ${i + 1}/${count}…`, true);
+      });
+      status("灰模 MP4 和首尾帧已保存。", false, true);
+    } catch (e) {
+      status(e instanceof Error ? e.message : "灰模导出未完成，请重试");
+    }
+  };
 
   const save = (data: SetLayout | null) =>
     start(async () => {
+      if (timelineShot.current.locked) return;
+      if (data) data = cameraStart(data, Boolean(shot.selfie));
       if (data && dirty) data = { ...data, source: `手动调整（${new Date().toLocaleString("zh-CN", { hour12: false })}）` };
       const writeLayout = () => onSave ? onSave(code, data) : saveSetLayoutAction(projectId, episode, code, data);
       if (data && onCapture) {
@@ -575,9 +795,10 @@ export function Set3D({
           if (data.bike && !modelReady) throw new Error("产品 3D 模型还在加载，等画面出现后再点保存");
           if (!drawRef.current || !camCanvas.current?.clientWidth) throw new Error("浏览器没有画出 3D，请刷新页面再试");
           previewRef.current = null;
+          setPlaying(false);
           if (placeholderProduct) proxyRef.current?.(true);
           try {
-            drawRef.current();
+            drawRef.current(cameraPose(data));
             png = camCanvas.current.toDataURL("image/png");
           } finally {
             proxyRef.current?.(false);
@@ -612,7 +833,7 @@ export function Set3D({
   const resetCam = () => {
     const o = shot.original;
     update({ camPos: o.camPos, lookAt: o.lookAt, lens: o.lens });
-    setMsg("相机放回自动位置了，人和车没动；点「保存」才生效");
+    setMsg(layout.cameraPath ? "相机放回自动位置了。点「记一个关键帧」把这个机位记进运镜。" : "相机放回自动位置了，人和车没动；点「保存」才生效");
   };
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -635,13 +856,15 @@ export function Set3D({
     onDirty?.(dirty);
   }, [dirty, onDirty]);
   useEffect(() => {
-    onCam?.({ camPos: layout.camPos, lookAt: layout.lookAt, lens: layout.lens });
-  }, [layout.camPos, layout.lookAt, layout.lens, onCam]);
+    if (!trial) onCam?.({ camPos: layout.camPos, lookAt: layout.lookAt, lens: layout.lens });
+  }, [layout.camPos, layout.lookAt, layout.lens, onCam, trial]);
   useEffect(() => {
     if (!camSet || shot.locked) return;
-    setLayout((l) => ({ ...l, camPos: camSet.camPos, lookAt: camSet.lookAt, lens: camSet.lens }));
+    previewRef.current = null;
+    setPlaying(false);
+    setLayout((l) => rebaseCameraPath({ ...l, ...cameraPose(camSet) }, l, Boolean(shot.selfie)));
     setDirty(true);
-  }, [camSet, shot.locked]);
+  }, [camSet, shot.locked, shot.selfie]);
   useEffect(() => {
     if (!live) return;
     setLayout((l) => ({ ...l, figures: live.figures, figure: live.figures.length > 0, bike: live.bike, bikeYaw: live.bikeYaw, ...(live.bikeLift === undefined ? {} : { bikeLift: live.bikeLift, bikePitch: live.bikePitch, bikeRoll: live.bikeRoll, bikeGround: live.bikeGround }) }));
@@ -687,8 +910,10 @@ export function Set3D({
           ) : null}
     </>
   );
+  const cameraButton = "rounded border border-white/15 px-2 py-1 text-neutral-200 hover:border-amber-400/60 disabled:opacity-40";
   const controls = (
-        <fieldset disabled={Boolean(compact && shot.locked)} className={`min-w-0 space-y-3 rounded-xl border border-white/10 bg-neutral-900/70 p-4 ${compact && shot.locked ? "opacity-60" : ""}`}>
+    <>
+        <fieldset disabled={Boolean(compact && shot.locked && !trial)} className={`min-w-0 space-y-3 rounded-xl border border-white/10 bg-neutral-900/70 p-4 ${compact && shot.locked && !trial ? "opacity-60" : ""}`}>
           {compact ? <p className="text-sm font-medium text-white">相机</p> : null}
           <Slider label="焦段" value={layout.lens} min={12} max={200} step={1} unit="mm" onChange={(v) => update({ lens: v })} />
           <Slider label="机位高度" value={camHeight} min={0.05} max={Math.max(4, Math.ceil(camHeight))} step={0.05} unit="米" onChange={(v) => update({ camPos: [layout.camPos[0], layout.camPos[1], v] })} />
@@ -699,7 +924,10 @@ export function Set3D({
                 <button type="button" disabled={pending || (!shot.edited && !dirty) || Boolean(shot.locked)} onClick={resetCam} title="只把相机放回自动位置，人和车不动；点保存才生效" className="rounded-lg border border-white/15 px-3 py-1 text-sm text-neutral-300 disabled:opacity-40">
                   恢复自动机位
                 </button>
-                <button type="button" disabled={pending || Boolean(shot.locked)} onClick={() => update(frameShot(layout, opRef.current !== null ? (OP_POSES.find((p) => p.id === parseOp(opRef.current ?? undefined).pose)?.lo ?? 0) : 0, productLen, productHeight ?? rig?.gripY, productWidth))} title="完整拍清人和产品、四边留安全距离，再减少地面留白" className="ml-2 rounded-lg border border-amber-400/40 px-3 py-1 text-sm text-amber-200 disabled:opacity-40">
+                <button type="button" disabled={pending || Boolean(shot.locked)} onClick={() => {
+                  const framed = frameShot(layout, opRef.current !== null ? (OP_POSES.find((p) => p.id === parseOp(opRef.current ?? undefined).pose)?.lo ?? 0) : 0, productLen, productHeight ?? rig?.gripY, productWidth);
+                  update(rebaseCameraPath({ ...layout, ...framed }, layout, Boolean(shot.selfie)));
+                }} title="完整拍清人和产品、四边留安全距离，再减少地面留白" className="ml-2 rounded-lg border border-amber-400/40 px-3 py-1 text-sm text-amber-200 disabled:opacity-40">
                   按构图规则对准
                 </button>
               </div>
@@ -707,39 +935,6 @@ export function Set3D({
           ) : (
             more
           )}
-          {onSave ? (
-            <details className="group border-t border-white/10 pt-3 text-xs text-neutral-400">
-              <summary className="flex cursor-pointer list-none items-center gap-2 text-sm text-white [&::-webkit-details-marker]:hidden">
-                运镜和拍摄者
-                <span className="text-xs text-neutral-400">{MOVES.find((m) => m.id === (layout.move?.kind ?? "static"))?.label}</span>
-                <span className="ml-auto text-xs text-neutral-500 group-open:hidden">展开</span>
-                <span className="ml-auto hidden text-xs text-neutral-500 group-open:inline">收起</span>
-              </summary>
-              <div className="mt-2 space-y-2">
-              <label className="block">
-                运镜
-                <select
-                  value={layout.move?.kind ?? "static"}
-                  onChange={(e) => update({ move: { kind: e.target.value as SetMove["kind"], amount: layout.move?.amount || 0.5 } })}
-                  className="mt-1 w-full rounded border border-white/10 bg-neutral-950 px-2 py-1 text-white"
-                >
-                  {MOVES.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {layout.move && layout.move.kind !== "static" ? (
-                <Slider label={layout.move.kind === "handheld" ? "晃动幅度" : "运镜幅度"} value={layout.move.amount} min={0.1} max={1} step={0.05} unit="" onChange={(v) => update({ move: { kind: layout.move!.kind, amount: v } })} />
-              ) : null}
-              <button type="button" onClick={() => (previewRef.current = performance.now())} className="rounded-lg border border-white/15 px-3 py-1 text-sm text-neutral-300">
-                ▶ 预演运镜（3 秒）
-              </button>
-              {moveExtra?.(code, Boolean(shot.locked), { layout, setCamH: (h) => update({ camPos: [layout.camPos[0], layout.camPos[1], h] }) })}
-              </div>
-            </details>
-          ) : null}
           {compact ? null : (
             <>
           <div className="space-y-1 border-t border-white/10 pt-3 text-xs">
@@ -771,6 +966,129 @@ export function Set3D({
           </p>
           )}
         </fieldset>
+        {onSave && !captureOnly ? (
+          <section className="mt-3 space-y-2 rounded-xl border border-white/10 bg-neutral-900/70 p-4 text-xs text-neutral-400">
+            <h3 className="text-sm font-medium text-white">{trial ? "运镜时间轴 · 试拍" : "运镜时间轴"}</h3>
+            {trial ? <p className="text-amber-200">{shot.accepted ? "已采用的镜头" : "已锁定的镜头"}：这里改的运镜和动作只用于试拍导出，不会改已保存的构图或已采用的视频。切换镜头或刷新会丢弃试拍草稿。</p> : null}
+            {shot.selfie ? <p>对镜讲解用架好的手机，机位固定。</p> : null}
+            <Slider label="预览时间" value={timelineTime * seconds} min={0} max={seconds} step={0.001} unit="秒" onChange={(v) => scrub(v / seconds)} />
+            <div className="flex flex-wrap gap-1">
+              <button type="button" className={cameraButton} onClick={() => {
+                if (playing) return setPlaying(false);
+                if (timelineTime >= 1) scrub(0);
+                else previewRef.current = timelineTime;
+                setPlaying(true);
+              }}>{playing ? "暂停" : "▶ 预览运镜"}</button>
+              {(!shot.locked || trial) && !shot.selfie ? <>
+                <button type="button" className={cameraButton} onClick={() => editAt(timelineTime)}>调整此刻机位</button>
+                <button type="button" className={cameraButton} onClick={recordKey} disabled={path.keys.length >= MAX_CAMERA_KEYS && !path.keys.some((k) => k.time === Math.round(timelineTime * 1000) / 1000)}>记一个关键帧</button>
+              </> : null}
+            </div>
+            {!shot.locked || trial ? <>
+              {shot.firstFrameUrl && layout.bike ? <FirstFrameFraming key={shot.firstFrameUrl} url={shot.firstFrameUrl}
+                disabled={!modelReady || Boolean(modelError || drawError || exportState?.busy)}
+                onFit={(box) => {
+                  const points = productPointsRef.current?.(layout) ?? [];
+                  const pose = fitProductFraming(points, path.keys[0], layout.aspect, box);
+                  if (!pose) return "没能算出这个构图，请重新框选产品。";
+                  const selfie = Boolean(shot.selfie);
+                  const fitted = alignCameraStart(layout, path, pose, selfie);
+                  if (!cleanCameraPath(fitted.cameraPath)) return "框选的位置超出了可用的机位范围。";
+                  const projected = projectProduct(points, sampleCamera(fitted, fitted.cameraPath!, 0, seconds, code, false), layout.aspect);
+                  if (!projected || framingError(projected, box) > 0.035) return "这个框与模型能拍到的形状差别太大，请重新框选或手动调整机位。";
+                  setLayout(fitted);
+                  if (!trial) setDirty(true);
+                  scrub(0);
+                  return "已对齐起幅。可以预览或微调。";
+                }} /> : null}
+              {!shot.selfie ? <>
+              <p>拖到想拍的时间，点「调整此刻机位」，再拖地图上的机位和看向点、调整焦段。点「记一个关键帧」才会记下这个机位；{trial ? "改完直接导出灰模。" : "改完点页面顶部的保存。"}</p>
+              <label className="flex flex-wrap items-center gap-2">运镜预设
+                <select value="" onChange={async (e) => {
+                  const kind = e.target.value as SetMove["kind"];
+                  if (!kind || (layout.cameraPath && !await askConfirm("套用预设会替换已有关键帧，继续吗？"))) return;
+                  const base = cameraStart(layout, Boolean(shot.selfie));
+                  const move = { kind, amount: kind === "static" ? 0 : 0.5 };
+                  update({ ...cameraPose(base), move, cameraPath: cameraPreset(base, move, shot.selfie) });
+                  scrub(0);
+                }} className="rounded border border-white/10 bg-neutral-950 px-2 py-1 text-white">
+                  <option value="">选择后套用</option>
+                  {MOVES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+              </label>
+              <Slider label="手感（0 三脚架 · 1 走着拍）" value={path.feel} min={0} max={1} step={0.05} unit="" onChange={(feel) => {
+                update({ cameraPath: { ...path, feel } });
+                scrub(timelineTime);
+              }} />
+              </> : null}
+            </> : null}
+            <ol className="max-h-44 space-y-1 overflow-y-auto">
+              {path.keys.map((key, i) => (
+                <li key={key.time} className="flex flex-wrap items-center gap-1">
+                  <button type="button" className={cameraButton} onClick={() => shot.locked && !trial ? scrub(key.time) : editAt(key.time)}>第 {i + 1} 帧{shot.locked && !trial ? ` · ${(key.time * seconds).toFixed(2)} 秒` : ""}</button>
+                  {(!shot.locked || trial) && !shot.selfie ? <>
+                    <label>
+                      <input type="number" aria-label={`第 ${i + 1} 帧时间（秒）`} className="w-16 rounded border border-white/10 bg-neutral-950 px-1 py-1 text-white" min={0} max={seconds} step="any" defaultValue={Number((key.time * seconds).toFixed(3))} onBlur={(e) => {
+                        const value = e.currentTarget.valueAsNumber;
+                        const time = Math.round(value / seconds * 1000) / 1000;
+                        if (!Number.isFinite(time) || time < 0 || time > 1 || path.keys.some((k) => k.time === time)) {
+                          e.currentTarget.value = String(Number((key.time * seconds).toFixed(3)));
+                          return;
+                        }
+                        changeKeys(path.keys.map((k) => k === key ? { ...key, time } : k));
+                        scrub(time);
+                      }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /> 秒
+                    </label>
+                    <button type="button" className={cameraButton} aria-label={`删除第 ${i + 1} 帧`} disabled={path.keys.length <= 1} onClick={() => {
+                      changeKeys(path.keys.filter((k) => k !== key));
+                      scrub(timelineTime);
+                    }}>删除</button>
+                  </> : null}
+                </li>
+              ))}
+            </ol>
+            {(!shot.locked || trial) && target ? <details className="space-y-2 border-t border-white/10 pt-2">
+              <summary className="cursor-pointer text-white">人物和产品动作</summary>
+              <p>拖到想修改的时间，选择对象。调整位置或转向会在这一刻记一帧。坐在产品上的人偶跟着产品走。</p>
+              <label>对象 <select value={target} onChange={(e) => setMotionTarget(e.target.value)} className="rounded bg-neutral-950 px-2 text-white">
+                {motionTargets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select></label>
+              <fieldset disabled={!canRecordMotion || Boolean(exportState?.busy)} className="space-y-1">
+                <Slider label="左右移动" value={motionPose.x} min={-20} max={20} step={0.05} unit="米" onChange={(x) => recordMotion({ x })} />
+                <Slider label="前后移动" value={motionPose.y} min={-20} max={20} step={0.05} unit="米" onChange={(y) => recordMotion({ y })} />
+                <Slider label="抬高" value={motionPose.z} min={0} max={3} step={0.05} unit="米" onChange={(z) => recordMotion({ z })} />
+                <Slider label="转向" value={motionPose.yaw} min={-360} max={360} step={1} unit="°" onChange={(yaw) => recordMotion({ yaw })} />
+                <button type="button" className={cameraButton} onClick={() => recordMotion()}>记一帧动作</button>
+              </fieldset>
+              <ol className="max-h-36 space-y-1 overflow-y-auto">
+                {motionKeys.map((k) => <li key={k.time} className="flex gap-2">
+                  <button type="button" className={cameraButton} onClick={() => scrub(k.time)}>跳到</button>
+                  <label><input type="number" aria-label={`动作关键帧 ${(k.time * seconds).toFixed(2)} 秒`} className="w-16 rounded bg-neutral-950 px-1 py-1 text-white" min={0} max={seconds} step="any" defaultValue={Number((k.time * seconds).toFixed(3))} onBlur={(e) => {
+                    const value = Math.round((e.currentTarget.valueAsNumber / seconds) * 1000) / 1000;
+                    if (!Number.isFinite(value) || value < 0 || value > 1 || motionKeys.some((key) => key.time === value)) {
+                      e.currentTarget.value = String(Number((k.time * seconds).toFixed(3)));
+                      return;
+                    }
+                    changeMotion(motionKeys.map((key) => key === k ? { ...k, time: value } : key), value);
+                  }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /> 秒</label>
+                  <button type="button" className={cameraButton} aria-label={`删除 ${(k.time * seconds).toFixed(2)} 秒的动作`} onClick={() => changeMotion(motionKeys.filter((m) => m !== k), motionTime)}>删除</button>
+                </li>)}
+              </ol>
+            </details> : null}
+            <div className="space-y-1 border-t border-white/10 pt-2">
+              <button type="button" className={cameraButton} onClick={exportGreybox} disabled={!shot.cameraExport || shot.needsCapture || dirty || otherDirty || pending || Boolean(exportState?.busy) || Boolean(drawError) || Boolean(layout.bike && (!modelReady || modelError))}>导出灰模（MP4 + 首尾帧）</button>
+              {!shot.cameraExport || shot.needsCapture || dirty || otherDirty ? <p>请先保存 3D 构图，再导出。</p> : null}
+              {exportState?.code === code ? <p role="status">{exportState.status}</p> : null}
+              {shot.cameraExport && !dirty && !otherDirty && (shot.cameraExport.ready || (exportState?.code === code && exportState.ready)) ? (
+                <div className="flex flex-wrap gap-2 text-amber-300">
+                  {([["video", "下载 MP4"], ["start", "下载首帧"], ["end", "下载尾帧"]] as const).map(([file, label]) => <a key={file} href={`${shot.cameraExport!.url}&file=${file}`} download className="hover:underline">{label}</a>)}
+                </div>
+              ) : null}
+            </div>
+            {moveExtra?.(code, Boolean(shot.locked), { layout, setCamH: (h) => update({ camPos: [layout.camPos[0], layout.camPos[1], h] }) })}
+          </section>
+        ) : null}
+    </>
   );
   return (
     <div className="space-y-4">
@@ -805,7 +1123,7 @@ export function Set3D({
         <figure>
           <figcaption className="mb-1 text-xs text-neutral-400">
             俯视地图：拖<span className="text-amber-300">黄点</span>挪机位，拖<span className="text-sky-300">蓝点</span>改看向哪里
-            {layout.bike ? <>，拖<span className="text-rose-300">红点</span>挪车</> : null}；拖空白处平移。缩放：按住 Ctrl 滚轮，或点右上角 + / −。上方是北
+            {layout.bike && !shot.locked ? <>，拖<span className="text-rose-300">红点</span>挪车</> : null}；拖空白处平移。缩放：按住 Ctrl 滚轮，或点右上角 + / −。上方是北
           </figcaption>
           <div className="relative">
             <canvas ref={mapCanvas} className={`aspect-[2.33] w-full cursor-crosshair touch-none rounded-lg border bg-black ${camOut ? "border-rose-500" : "border-white/10"}`} />

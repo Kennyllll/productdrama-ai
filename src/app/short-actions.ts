@@ -50,6 +50,7 @@ import {
   paramsKey,
   quoteJob,
   VIDEO_MIN_SEC,
+  VIDEO_MAX_SEC,
   shotHasPeople,
   videoUsdPerSec,
   VIDEO_USD_PER_SEC,
@@ -77,6 +78,9 @@ import { createTemplate, deleteTemplate, getTemplate, saveTemplate, type Templat
 import type { Scene } from "@/lib/shorts-scenes";
 import { cadDir, getColor, getProductModel, modelFor, modelPath, modelPrecision } from "@/lib/model-repo";
 import { addRule, type SetLayout, type SetMove } from "@/lib/production-repo";
+import { cameraPathMotion, cameraPose, cameraPreset, cameraStart, rebaseCameraPath, scaleCameraPose } from "@/lib/camera-path";
+import { currentCameraExport } from "@/lib/camera-greybox";
+import { REFERENCE_VIDEO_MODEL, REFERENCE_VIDEO_RESOLUTION, referenceVideoInput, referenceVideoPrice } from "@/lib/reference-video";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
 import { gripCount, gripsBoth, unsupportedBalanceBike, wantsGrip } from "@/lib/stage-rules";
 import { basisOf, shotChecks, shotSync, TEXT_FIELDS, THEME_WORDS, type ShotSync, type TextField } from "@/lib/shorts-sync";
@@ -290,6 +294,7 @@ function cleanShot(s: Partial<ShortShot>, prev?: ShortShot): ShortShot {
     frameModel: prev?.frameModel,
     layout: prev?.layout ?? null,
     compFile: prev?.compFile ?? null,
+    cameraGreybox: prev?.cameraGreybox,
     frameJobId: prev?.frameJobId ?? null,
     videoJobId: prev?.videoJobId ?? null,
     endCard: prev?.endCard,
@@ -562,6 +567,7 @@ export async function setHookSelfieAction(videoId: string, shotId: string, selfi
     s.hook = selfie ? { ...rest, selfie: true, line: nl, ...(_z && nl === (_l ?? "").trim() ? { lineZh: _z } : {}) } : rest;
     // 3D 跟着改：开自拍 = 拿手机的人摆到镜头前；关自拍 = 去掉他，摄影机回到 Hook 预设机位
     if (toggled && s.layout) {
+      const previous = s.layout;
       const stage = (s.hook.libId ? getHook(s.hook.libId)?.stage : undefined) ?? DEFAULT_STAGE;
       const grip = rigOf(v)?.gripY ?? 0.51;
       if (selfie) s.layout = applySelfie(s.layout, stage.view, grip, selfieMe(v, s, []));
@@ -569,6 +575,7 @@ export async function setHookSelfieAction(videoId: string, shotId: string, selfi
         const cam = buildHookLayout({ ...stage, people: [] }, s.layout, grip);
         s.layout = { ...s.layout, lens: cam.lens, camPos: cam.camPos, lookAt: cam.lookAt, figures: (s.layout.figures ?? []).filter((f) => f.id !== "self"), source: cam.source };
       }
+      s.layout = rebaseCameraPath(s.layout, previous, selfie);
       s.compFile = null;
     }
     saveShortVideo(v);
@@ -578,7 +585,7 @@ export async function setHookSelfieAction(videoId: string, shotId: string, selfi
   }
 }
 
-/** 运镜在「生成视频」旁边选：只影响视频提示词，不动 3D 构图和首帧，任何阶段都能改（生成中除外） */
+/** 旧镜头可以在工作台把运镜转为关键帧 */
 export async function setShotMoveAction(videoId: string, shotId: string, kind: string, amount: number): Promise<Result<StudioState>> {
   try {
     const v = load(videoId);
@@ -588,7 +595,15 @@ export async function setShotMoveAction(videoId: string, shotId: string, kind: s
     const ok: SetMove["kind"][] = s.hook?.selfie ? ["static"] : ["static", "handheld", "push", "pull", "orbitL", "orbitR", "rise", "lower"];
     if (!ok.includes(kind as SetMove["kind"])) throw new Error(s.hook?.selfie ? "对镜讲解用架好的手机，机位固定" : "运镜不存在");
     if (listJobs(videoId).some((j) => j.shotId === s.id && (j.status === "submitting" || j.status === "submitted"))) throw new Error("这一镜正在生成，等生成完再改");
-    s.layout = { ...s.layout, move: { kind: kind as SetMove["kind"], amount: Math.min(1, Math.max(0.1, Number(amount) || 0.5)) } };
+    if (s.layout.cameraPath) throw new Error("这一镜已有运镜关键帧，请到 3D 时间轴修改");
+    const move = { kind: kind as SetMove["kind"], amount: kind === "static" ? 0 : Math.min(1, Math.max(0.1, Number(amount) || 0.5)) };
+    if (s.stage === "draft" && s.hook?.scene !== "car") {
+      const next = cameraStart({ ...s.layout, move, cameraPath: cameraPreset(s.layout, move, s.hook?.selfie) }, Boolean(s.hook?.selfie));
+      if (JSON.stringify(cameraPose(next)) !== JSON.stringify(cameraPose(s.layout))) s.compFile = null;
+      s.layout = next;
+    } else {
+      s.layout = { ...s.layout, move };
+    }
     saveShortVideo(v);
     return { result: state(videoId) };
   } catch (e) {
@@ -1788,8 +1803,12 @@ async function videoCheck(videoId: string, shotId: string, jobId: string, bytes:
       if (!frames.length) throw new Error("视频截不出画面");
       const car = s0.hook?.scene === "car";
       const ref = car ? undefined : (await productRefFiles(v0.projectId, v0.colorId))[0];
-      const move = s0.layout?.move;
-      const cameraMove = !s0.hook?.selfie && move && move.amount > 0 && move.kind !== "static" && move.kind !== "handheld" ? moveText(s0.layout) : undefined;
+      const job = getJob(jobId);
+      const referencePath = job?.model === REFERENCE_VIDEO_MODEL ? currentCameraExport(v0, s0)?.cameraPath : undefined;
+      const layout = referencePath && s0.layout ? { ...s0.layout, cameraPath: referencePath } : s0.layout;
+      const move = layout?.move;
+      const hasMove = layout?.cameraPath ? cameraPathMotion(layout.cameraPath).length > 0 : move && move.amount > 0 && move.kind !== "static" && move.kind !== "handheld";
+      const cameraMove = !s0.hook?.selfie && hasMove ? moveText(layout) : undefined;
       const r = await reviewShortVideo({ frames, productRef: ref ? fs.readFileSync(ref.file) : null, productName: getProduct(v0.projectId)?.name ?? "", productFacts: productText(v0.projectId, true), productAbsent: car, closeUp: !fullProductShot(s0), skipPresentation: !showsProduct(s0), hasPeople: shotHasPeople(s0), setDressing: shotSetDressing(v0, s0), directAddress: s0.hook?.selfie, cameraMove, physics: getProduct(v0.projectId)?.bible.find((f) => f.key === "physics")?.value ?? "", shotText: [s0.description, s0.framePrompt, withoutFilmerGestures(s0.motionPrompt), ...(s0.layout ? figuresOf(s0.layout).map((figure) => figure.action) : [])].filter(Boolean).join(" ") });
       const back = car ? null : await checkMoveDirection(frames).catch(() => null);
       if (back) Object.assign(r, { pass: false, issues: [...r.issues, back] });
@@ -2070,9 +2089,9 @@ function soundPrompt(v: ShortVideo, s: ShortShot, filmer: string): string {
   return "Audio: ambient sound and the sound effects of the actions on screen. Use only explicitly scripted dialogue; no music.";
 }
 
-function videoPromptOf(v: ShortVideo, s: ShortShot): string {
+function videoPromptOf(v: ShortVideo, s: ShortShot, followsGreybox = false): string {
   return [
-    videoDirection(v, s),
+    videoDirection(v, s, followsGreybox),
     SPOKEN_LANGUAGE_RULE,
     allowedPropPrompt(shotSetDressing(v, s)),
     fullProductShot(s) ? PRODUCT_FRAMING_RULE : "",
@@ -2084,7 +2103,7 @@ function videoPromptOf(v: ShortVideo, s: ShortShot): string {
 const showsProduct = (s: ShortShot) => s.hook?.scene !== "car" && !s.endCard && !/^\s*(无产品|没有产品|不出现产品)/.test(s.productNote);
 const fullProductShot = (s: ShortShot) => showsProduct(s) && !/特写|近景|close/i.test(s.camera);
 
-function videoDirection(v: ShortVideo, s: ShortShot): string {
+function videoDirection(v: ShortVideo, s: ShortShot, followsGreybox: boolean): string {
   if (s.hook?.scene === "car")
     return `${dropCameraMoves(withoutFilmerGestures(s.motionPrompt))}\nCamera: the phone is mounted at this angle for the whole clip; the camera does not zoom, push in, pan or drift.\nThe product does not appear in this clip: no tricycle, bike, stroller or ride-on toy. Same person, wardrobe, car interior and light as the first frame throughout; nobody else appears. Looks like real phone footage for TikTok: natural speed, casual and unposed. No text overlays.\n${OFF_CAMERA_RULE}\n${soundPrompt(v, s, selfieWho(v, s))}`;
   // 画面里没人，产品不能自己动。
@@ -2093,12 +2112,14 @@ function videoDirection(v: ShortVideo, s: ShortShot): string {
   const au = soundPrompt(v, s, s.hook?.selfie ? selfieWho(v, s) : filmerText(v, s));
   const sp = specialText(v, s);
   const riding = (s.layout ? figuresOf(s.layout) : []).some((f) => f.onProduct);
-  const pedals = s.layout?.bike && rigOf(v)?.footY !== undefined ? `The two pedals stay 180° apart${riding ? " and go round in opposite directions" : ""}.\n` : "";
+  const pedals = !followsGreybox && s.layout?.bike && rigOf(v)?.footY !== undefined ? `The two pedals stay 180° apart${riding ? " and go round in opposite directions" : ""}.\n` : "";
   const steer = `${s.layout?.bike && rigOf(v) && !still ? "The handlebar and front wheel turn together; the rear wheels never steer.\n" : ""}${s.layout?.bike && noPushBar(v.projectId) ? `${NO_PUSH_BAR} Nothing grows out of it.\n` : ""}`;
   // 骑向镜头时车越来越大、角度一直变，模型最容易画错结构：改成横着骑过画面
   const motion0 = dropSlow(dropGlare(withoutFilmerGestures(s.motionPrompt.replace(/^English:\s*/i, ""))));
   const motion = riding ? dropCameraMoves(motion0).replace(/\b(?:straight |directly )?(?:toward|towards|at|into) (?:the )?(?:camera|lens|viewer|parents|mom|dad|mommy|daddy|them)\b/gi, "forward across the frame, front wheel first") : dropCameraMoves(motion0);
-  const moving = !!s.layout?.move && s.layout.move.kind !== "static";
+  const cameraPath = s.layout?.cameraPath;
+  const moving = !s.hook?.selfie && (cameraPath ? cameraPath.feel > 0 || cameraPathMotion(cameraPath).length > 0 : !!s.layout?.move && s.layout.move.kind !== "static");
+  const shotMove = s.hook?.selfie ? "Camera: the phone is mounted and stays at this angle throughout; no zoom, push, pan or drift." : moveText(s.layout);
   // 视频模型常在后半段凭空加一个小孩：写死画面里一共几个人、叫什么
   const famM = castOf(v.families, famOf(s, v))?.members ?? [];
   const figs = s.layout ? figuresOf(s.layout) : [];
@@ -2107,11 +2128,11 @@ function videoDirection(v: ShortVideo, s: ShortShot): string {
   const cast = !still && figs.length && names.length === figs.length
     ? ` Exactly ${figs.length} ${figs.length === 1 ? "person" : "people"} (${names.join(", ")}) from the first to the last frame: nobody walks in, steps out from behind anyone or appears later. ${footwearText(outdoor)}`
     : "";
-  const stay = still
+  const stay = followsGreybox ? "Keep the product's shape, parts and logo consistent from first to last frame. Follow the subjects' three-dimensional motion in the reference video.\n" : still
     ? `The product stands still on the ground for the whole clip: it never rolls, turns, slides or moves by itself, and its wheels do not spin.${moving ? " Only the camera moves." : " Nothing moves except natural ambient motion in the background."}\n`
     : `The product keeps its exact shape, parts and logo in every frame.${s.hook?.scene === "car" ? "" : " It never stands upright by itself: whenever nobody rides it, a hand keeps gripping its handlebar or it leans on something it visibly touches."}${riding ? ` The rider is already seated and ${rigOf(v)?.footY !== undefined ? "pedals" : "pushes along with both feet"} forward at a normal kid's pace, front wheel first; never backward or toward the camera.${s.layout?.bike ? ` ${rideDirText(s.layout)}`.trimEnd() : ""}` : ""}
 `;
-  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${s.hook?.selfie ? "Camera: the phone is mounted and stays at this angle throughout; no zoom, push, pan or drift." : moveText(s.layout)}${s.hook?.selfie ? "" : " Follow any scripted gaze or expression. Otherwise nobody looks into the lens."}\n${op}\n${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : `Same people, wardrobe, room and lighting as the first frame throughout; no new people appear.${cast}`} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), no smooth cinematic camera glide, casual unposed behavior.${still ? "" : " Faces change naturally unless the shot calls for holding a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
+  return `${motion ? `${motion}\n` : ""}${sp ? `${sp}\n` : ""}${shotMove}${s.hook?.selfie ? "" : " Follow any scripted gaze or expression. Otherwise nobody looks into the lens."}\n${op}\n${stay}${pedals}${steer}${still ? "Same place and lighting as the first frame throughout; no people appear." : `Same people, wardrobe, room and lighting as the first frame throughout; no new people appear.${cast}`} Looks like real phone footage a parent shot for TikTok: real-time 1x speed, never slow motion (a young child moves quick and a little jerky), ${followsGreybox ? "" : "no smooth cinematic camera glide, "}casual unposed behavior.${still ? "" : " Faces change naturally unless the shot calls for holding a smile or pose."} No text overlays.${au ? `\n${au}` : ""}`;
 }
 
 async function unitPrice(kind: JobKind, s: ShortShot, v: ShortVideo, seconds: number): Promise<number> {
@@ -2137,11 +2158,12 @@ interface Prepared {
   hash: string;
   unit: number;
   quote: Quote;
+  referenceInput?: ReturnType<typeof referenceVideoInput>;
   /** 只重画车把：原首帧、裁哪一块、放大到多大 */
   patch?: { base: string; box: PatchBox; size: { width: number; height: number }; mask: MaskRect; plan: import("@/lib/bar-patch").BarPatchPlan };
 }
 
-async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = ""): Promise<Prepared> {
+async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = "", useReferenceVideo = false): Promise<Prepared> {
   const v = load(videoId);
   const s = v.shots.find((x) => x.id === shotId);
   if (!s) throw new Error("镜头不存在");
@@ -2203,13 +2225,41 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   const me = kind === "scene" ? shotScene(v, s) : null;
   if (kind === "scene" && !me) throw new Error("本镜还没有场地");
   if (kind === "frame") await ensureHandlebar(v.projectId);
-  const prompt = kind === "video" ? videoPromptOf(v, s) : kind === "scene" ? scenePromptOf(me!, !!sceneComp(v, s)) : framePromptOf(v, s);
+  const reference = kind === "video" && useReferenceVideo;
+  const greybox = reference ? currentCameraExport(v, s) : undefined;
+  const promptShot = greybox?.cameraPath && s.layout ? { ...s, layout: { ...s.layout, cameraPath: greybox.cameraPath } } : s;
+  let prompt = kind === "video" ? videoPromptOf(v, promptShot, reference) : kind === "scene" ? scenePromptOf(me!, !!sceneComp(v, s)) : framePromptOf(v, s);
+  if (reference) prompt += "\nUse the rendered reference video only for camera motion, subject movement and timing. Follow the whole motion path without copying the proxy geometry, materials or lighting. Preserve the first reference image's photorealistic appearance.";
   if (kind !== "scene" && hasChineseSpeech(prompt)) throw new Error(SPEECH_BLOCK);
   // 5000 字上限只有 Sunburst（首帧选 Sunburst、场地参考图）有；Seedream 不拦
   if ((kind === "scene" || (kind === "frame" && frameModelOf(s).id === "sunburst")) && prompt.length > 5000) throw new Error(`提示词 ${prompt.length} 字符，超过 Sunburst 的 5000 上限：首帧换成 Seedream 4.5 就能出`);
-  const hash = paramsKey(kind, { prompt, seconds: secs, resolution: kind === "video" ? v.resolution : kind === "frame" ? jobModelOf(kind, s) : "", frameJobId: kind === "video" ? s.frameJobId : kind === "scene" ? `${me!.sc.id}:v${me!.ver.v}` : s.compFile });
-  const unit = await unitPrice(kind, s, v, secs);
+  const hash = paramsKey(kind, { prompt, seconds: secs, resolution: reference ? `${REFERENCE_VIDEO_MODEL}:${REFERENCE_VIDEO_RESOLUTION}:${greybox?.video ?? ""}` : kind === "video" ? v.resolution : kind === "frame" ? jobModelOf(kind, s) : "", frameJobId: kind === "video" ? s.frameJobId : kind === "scene" ? `${me!.sc.id}:v${me!.ver.v}` : s.compFile });
+  let referenceInput: Prepared["referenceInput"];
+  let pricing: ReturnType<typeof referenceVideoPrice> | undefined;
+  if (reference) {
+    if (!greybox || !s.layout || !/^camera-[a-f0-9-]+-video\.mp4$/.test(greybox.video)) throw new Error("先到 3D 运镜时间轴导出这一镜的灰模 MP4");
+    if (s.stage !== "frame_ok" && s.stage !== "video_ready") throw new Error("请先通过首帧检查；已采用的镜头需要先退回返工");
+    if (!Number.isFinite(secs) || secs < VIDEO_MIN_SEC || secs > VIDEO_MAX_SEC) throw new Error(`生成时长必须在 ${VIDEO_MIN_SEC}–${VIDEO_MAX_SEC} 秒之间`);
+    const first = s.frameJobId ? getJob(s.frameJobId) : null;
+    const file = first && jobFilePath(first);
+    const greyFile = path.join(videoDir(v.projectId, v.id), greybox.video);
+    if (!first || first.videoId !== v.id || first.shotId !== s.id || !file || !fs.existsSync(file) || !fs.existsSync(greyFile)) throw new Error("首帧或灰模文件不存在，请重新选择首帧或导出灰模");
+    const creds = getHfCreds();
+    if (!creds.keyId || !creds.secret) throw new Error("请先在设置里配置 Higgsfield");
+    const [image, video] = await Promise.all([
+      uploadFile(await fs.promises.readFile(file), first.outputMime ?? "image/png", creds),
+      uploadFile(await fs.promises.readFile(greyFile), "video/mp4", creds),
+    ]);
+    referenceInput = referenceVideoInput(prompt, image, video, secs, s.layout.aspect < 1 ? "9:16" : "16:9", shotSound(v, s));
+    pricing = referenceVideoPrice((await estimate(REFERENCE_VIDEO_MODEL, referenceInput, creds)).usd, secs);
+  }
+  const unit = pricing?.unit ?? await unitPrice(kind, s, v, secs);
   const quote = quoteJob({ kind, shot: s, video: v, jobs, paramsHash: hash, unitUsd: unit, seconds: secs, reason, overLimit, ...checks });
+  if (reference && pricing) {
+    quote.model = REFERENCE_VIDEO_MODEL;
+    quote.resolution = REFERENCE_VIDEO_RESOLUTION;
+    quote.pricing = pricing.label;
+  }
   if (blockedStory) quote.blocked.push(blockedStory);
   if (kind === "frame" && !s.endCard && s.hook?.scene !== "car" && !s.compFile) quote.blocked.push("这张 3D 构图要更新：先点「退回构图」，再点「自动摆好（免费）」或进入 3D 保存构图。");
   if (kind === "video" && s.frameJobId) {
@@ -2242,12 +2292,12 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
   }
   const overTrial = trialBlock(quote.approvalUsd);
   if (overTrial) quote.blocked.push(overTrial);
-  return { v, s, kind, seconds: secs, prompt, hash, unit, quote };
+  return { v, s, kind, seconds: secs, prompt, hash, unit, quote, referenceInput };
 }
 
-export async function quoteJobAction(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = ""): Promise<Result<Quote>> {
+export async function quoteJobAction(videoId: string, shotId: string, kind: JobKind, seconds: number, reason: string, overLimit: boolean, fix: "" | "bar" = "", useReferenceVideo = false): Promise<Result<Quote>> {
   try {
-    return { result: (await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix)).quote };
+    return { result: (await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix, useReferenceVideo)).quote };
   } catch (e) {
     return fail(e);
   }
@@ -2669,7 +2719,7 @@ export async function saveShortLayoutAction(videoId: string, shotId: string, lay
     const fam = castOf(v.families, s.family ?? 1)?.members ?? [];
     const filmer = filmerId(v, s, fam);
     const cast = fam.filter((m) => !!s.hook?.selfie || m.id !== filmer).map((m) => ({ id: m.id, name: m.name, kind: memberKind(m), h: m.heightCm / 100 }));
-    const l = l0 ? fillActions(bindFigures(l0, s.description, cast), s.description, fam) : null;
+    const l = l0 ? cameraStart(fillActions(bindFigures(l0, s.description, cast), s.description, fam), Boolean(s.hook?.selfie)) : null;
     if (l) keepActionText(l, s.layout);
     s.layout = l;
     if (l && !s.hook?.selfie) fitOp(s, l.camPos[2], l, !!shotScene(v, s)?.sc.outdoor);
@@ -2858,7 +2908,7 @@ const sendable = (i: Record<string, unknown>) => Object.fromEntries(Object.entri
 async function runInBackground(key: string, videoId: string, shotId: string, kind: JobKind, p: Prepared, reason: string) {
   try {
     const sent: SentRef[] = [];
-      const input: Record<string, unknown> = p.patch
+      const input: Record<string, unknown> = p.referenceInput ?? (p.patch
         ? await barPatchInput(p)
         : kind === "video"
           ? await (async () => {
@@ -2881,13 +2931,13 @@ async function runInBackground(key: string, videoId: string, shotId: string, kin
                 return frameModelOf(p.s).id === "sunburst"
                   ? { prompt: p.prompt, image_urls: refs, quality: "high", resolution: "2k", aspect_ratio: "9:16", enhance_prompt: false }
                   : { prompt: p.prompt, image_urls: refs, image_size: { width: 1440, height: 2560 }, num_images: 1, enable_safety_checker: true };
-              })();
+              })());
       const job = insertJob({
         projectId: p.v.projectId,
         videoId,
         shotId,
         kind,
-        model: p.patch ? BAR_PATCH_MODEL : jobModelOf(kind, p.s),
+        model: p.quote.model,
         input,
         paramsHash: p.hash,
         seconds: p.seconds,
@@ -2921,10 +2971,11 @@ export async function runJobAction(
   overLimit: boolean,
   approvedUsd: number,
   fix: "" | "bar" = "",
+  useReferenceVideo = false,
 ): Promise<Result<StudioState>> {
   try {
     const verifyQuote = async () => {
-      const p = await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix);
+      const p = await prepare(videoId, shotId, kind, seconds, reason, overLimit, fix, useReferenceVideo);
       if (!approvedPriceMatches(approvedUsd, p.quote.approvalUsd))
         throw new Error("价格变了，请重新审批");
       if (p.quote.blocked.length) throw new Error(p.quote.blocked[0]);
@@ -2952,7 +3003,7 @@ export async function runJobAction(
             return;
           }
           if (runs.get(key) === info) runs.delete(key);
-          const r = await runJobAction(videoId, shotId, kind, seconds, reason, overLimit, afterCheckUsd, fix);
+          const r = await runJobAction(videoId, shotId, kind, seconds, reason, overLimit, afterCheckUsd, fix, useReferenceVideo);
           if (r.error) {
             runs.set(key, { ...info, error: r.error });
             void autopilotTick(videoId);
@@ -2977,7 +3028,7 @@ export async function runJobAction(
       runs.set(key, { kind, startedAt: Date.now(), step: "prep", usd: p.quote.costUsd });
       return { p, key, approval };
     });
-    await auditSubmit(p.v, p.s, kind, p.quote.costUsd, p.patch ? BAR_PATCH_MODEL : jobModelOf(kind, p.s), reason, approval);
+    await auditSubmit(p.v, p.s, kind, p.quote.costUsd, p.quote.model, reason, approval);
     void runInBackground(key, videoId, shotId, kind, p, reason);
     return { result: state(videoId) };
   } catch (e) {
@@ -3375,9 +3426,8 @@ export async function brainShotInputs(videoId: string, shotId: string) {
 
 /** 3D 摆位换到另一台车：摄影机离看点的距离、看点高度（第 3 位是高度）、人偶离车的距离按握把高度比例缩放；产品姿势放平 */
 function scaleLayout(l: NonNullable<ShortShot["layout"]>, k: number): NonNullable<ShortShot["layout"]> {
-  const look: [number, number, number] = [l.lookAt[0], l.lookAt[1], l.lookAt[2] * k];
-  const cam = [0, 1, 2].map((i) => look[i] + (l.camPos[i] - l.lookAt[i]) * k) as [number, number, number];
-  return { ...l, camPos: cam, lookAt: look, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, props: undefined, figures: l.figures?.map((f) => (f.onProduct ? f : { ...f, dx: f.dx * k, dy: f.dy * k })) };
+  const cameraPath = l.cameraPath && { ...l.cameraPath, keys: l.cameraPath.keys.map((key) => scaleCameraPose(key, k)) };
+  return { ...scaleCameraPose(l, k), cameraPath, bikeLift: 0, bikePitch: 0, bikeRoll: 0, bikeGround: 0, props: undefined, figures: l.figures?.map((f) => (f.onProduct ? f : { ...f, dx: f.dx * k, dy: f.dy * k })) };
 }
 
 /** 存为模板：正文 + 第一个开头的文字、机位、场地内容、家庭位、节日；整条视频级的返工问题并进每镜特殊要求。不存生成结果和花费 */
@@ -3537,7 +3587,7 @@ export async function createFromTemplateAction(projectId: string, templateId: st
     v.shots = tp.shots.map((t) => {
       const { sceneKey, layout, family, special, ...txt } = t;
       const s = cleanShot({ ...txt, id: undefined });
-      s.layout = layout ? scaleLayout(layout, k) : null;
+      s.layout = layout ? cameraStart(scaleLayout(layout, k), Boolean(s.hook?.selfie)) : null;
       const sc = sceneKey ? scenes.get(sceneKey) : undefined;
       if (sc) s.scene = themedScene(sc, sc.versions[sc.versions.length - 1].v, th, text);
       s.family = family;

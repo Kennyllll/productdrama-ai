@@ -6,7 +6,7 @@ import { ShortSet, type StageProps } from "@/components/shorts/ShortSet";
 import { Card } from "@/components/ui";
 import { getProductModel, modelFor } from "@/lib/model-repo";
 import { getRig } from "@/lib/product-rig-repo";
-import { findLocalProject } from "@/lib/repo";
+import { findLocalProject, getProduct } from "@/lib/repo";
 import { getShortVideo, listJobs, listShortVideos } from "@/lib/shorts-repo";
 import { videoTheme } from "@/lib/shorts";
 import { autoLayout, BACK_CAM, lowerProductFrame } from "@/lib/shorts-set";
@@ -21,10 +21,12 @@ import { JobPill } from "@/components/shorts/JobPill";
 import { castOf } from "@/lib/families-repo";
 import { memberKind, roleOf, filmerId, nameRoles } from "@/lib/families";
 import { parseOp } from "@/lib/shorts-operator";
+import { cameraExportRevision, currentCameraExport } from "@/lib/camera-greybox";
+import { rebaseCameraPath } from "@/lib/camera-path";
 
 export const dynamic = "force-dynamic";
 
-export default async function ShortSetPage({ params, searchParams }: { params: Promise<{ id: string; videoId: string }>; searchParams: Promise<{ shot?: string; capture?: string; mode?: string; fig?: string; next?: string; run?: string }> }) {
+export default async function ShortSetPage({ params, searchParams }: { params: Promise<{ id: string; videoId: string }>; searchParams: Promise<{ shot?: string; capture?: string; mode?: string; fig?: string; next?: string; run?: string; camera?: string }> }) {
   const { id, videoId } = await params;
   const sp = await searchParams;
   const v = getShortVideo(videoId);
@@ -40,7 +42,12 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
     return {
       needsCapture: !s.compFile,
       locked: s.stage !== "draft" ? "构图已确认：要改机位先在工作台点“退回构图”" : undefined,
+      accepted: s.stage === "accepted",
       code: s.id,
+      seconds: s.useSeconds,
+      selfie: s.hook?.selfie,
+      firstFrameUrl: frame?.outputFile ? `/api/shorts/${frame.id}` : undefined,
+      cameraExport: s.layout && s.compFile ? { url: `/api/shorts/${v.id}/camera-path?shot=${encodeURIComponent(s.id)}`, revision: cameraExportRevision(v, s), ready: Boolean(currentCameraExport(v, s)) } : undefined,
       label: labelOf(s, i),
       title: `${labelOf(s, i)} ${s.beat} · ${s.camera || "机位未写"} — ${s.description}`,
       original: autoLayout(s, i),
@@ -132,7 +139,8 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
       }
     }
     if (s.layout && !s.compFile && s.stage === "draft" && !carIds.has(s.id) && !stage[s.id].noProduct && !stage[s.id].closeUp) {
-      const framed = lowerProductFrame(stage[s.id].layout, stage[s.id].productLen, stage[s.id].productHeight ?? (base ? getRig(base.id)?.gripY : undefined), stage[s.id].productWidth);
+      const layout = stage[s.id].layout;
+      const framed = rebaseCameraPath(lowerProductFrame(layout, stage[s.id].productLen, stage[s.id].productHeight ?? (base ? getRig(base.id)?.gripY : undefined), stage[s.id].productWidth), layout, Boolean(s.hook?.selfie));
       stage[s.id].layout = framed;
       shots[i].edited = framed;
     }
@@ -175,6 +183,7 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
           key={`${sp.shot ?? ""}:${sp.capture ?? ""}`}
           stage={stage}
           initialSel={sp.fig}
+          initialCamera={sp.camera === "1"}
           projectId={id}
           videoId={videoId}
           shots={shots.filter((x) => !carIds.has(x.code))}
@@ -184,6 +193,8 @@ export default async function ShortSetPage({ params, searchParams }: { params: P
           scenes={scenes}
           sceneItems={sceneItems}
           glbUrl={model ? `/api/models/${model.id}` : null}
+          productSize={getProduct(id)?.bible.find((field) => field.key === "size")?.value ?? ""}
+          productLengthCm={base?.lengthCm}
           modelId={base?.id ?? null}
           rig={base ? getRig(base.id) : null}
           initialCode={sp.shot ?? v.shots.find((s) => s.stage !== "accepted")?.id ?? ""}

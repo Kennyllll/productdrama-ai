@@ -138,6 +138,8 @@ export interface SetMove {
 /** 一个镜头的 3D 布景（坐标沿用 Blender：x 东、y 北、z 上，单位米） */
 export interface SetLayout {
   move?: SetMove;
+  cameraPath?: import("@/lib/camera-path").CameraPath;
+  sceneMotion?: import("@/lib/scene-motion").MotionTrack[];
   /** 人偶（每镜）；没有时看旧字段 figure */
   figures?: import("@/lib/figures").FigureSpec[];
   lens: number;
