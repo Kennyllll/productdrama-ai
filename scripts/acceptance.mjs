@@ -229,7 +229,11 @@ try {
     await click("创建短片，查看自动摆位 →");
   });
   const nav = 'nav[aria-label="选择镜头"]';
-  const chooseShot = (i) => until(() => ev(`(()=>{const el=document.querySelectorAll(${q(nav + " button")})[${i}];if(!el||el.disabled||!Object.keys(el).some(k=>k.startsWith("__reactProps")))return false;if(el.getAttribute("aria-current")!=="true"){el.click();return false}return document.querySelector("canvas[data-world]")?.width>100})()`), `第 ${i + 1} 镜`);
+  const chooseShot = async (i) => {
+    const selector = q(`${nav} button:nth-child(${i + 1})`);
+    await until(() => ev(`(()=>{const el=document.querySelector(${selector});if(!el||el.disabled||!Object.keys(el).some(k=>k.startsWith("__reactProps")))return false;if(el.getAttribute("aria-current")!=="true")el.click();return true})()`), `选择第 ${i + 1} 镜`);
+    await until(() => ev(`document.querySelector(${selector})?.getAttribute("aria-current")==="true" && document.querySelector("canvas[data-world]")?.width>100`), `第 ${i + 1} 镜`, 45000);
+  };
   const shotSaved = () => until(() => ev(`document.querySelector(${q(nav)}+" [aria-current=true]")?.innerText.includes("已保存")`), "当前镜头已保存");
   const modelReady = () => env.PD_ACCEPTANCE_KB002_GLB
     ? until(() => ev('!!document.querySelector("canvas[data-model-ready=true]")'), "已加载真实 KB002 模型")
@@ -278,7 +282,8 @@ try {
     await picture("18-旧第2镜手动修正后.png");
     await click("保存这一镜");
     await shotSaved();
-    assert.deepEqual(JSON.parse(fixture("legacy-fixed", video)), JSON.parse(camera));
+    const cameraCoordinates = (value) => JSON.parse(value, (_, x) => typeof x === "number" ? Number(x.toFixed(8)) : x);
+    assert.deepEqual(cameraCoordinates(fixture("legacy-fixed", video)), cameraCoordinates(camera));
     await chooseShot(0);
   });
   await check("选择产品动作和运镜立即预览；结束后只播放一次", async () => {
@@ -335,7 +340,8 @@ try {
     fixture("saved", video);
   });
   await check("自定义故事按镜编辑；增减人物和改变动作同步到摘要及两份最终提示词开头", async () => {
-    await until(() => ev(`document.querySelector('nav[aria-label="制作步骤"] a[href*="step=2"]')?.click() || location.search.includes("step=2")`), "回到第 2 步");
+    await until(() => ev(`(()=>{if(new URLSearchParams(location.search).get("step")==="2")return true;const a=document.querySelector('nav[aria-label="制作步骤"] a[href*="step=2"]');if(!a)return false;a.click();return true})()`), "前往第 2 步");
+    await until(() => ev(`new URLSearchParams(location.search).get("step")==="2" && document.querySelector("canvas[data-world]")?.width>100`), "回到第 2 步");
     await chooseShot(2);
     const people = '[aria-label="出镜人物"] input';
     const editor = 'details textarea[maxlength="1200"]';
@@ -395,7 +401,38 @@ try {
     await shotSaved();
     await chooseShot(0);
   });
+  if (env.PD_ACCEPTANCE_KB002_GLB) await check("真实 KB002：四种扶车姿势与尺寸矩阵，动作选择同步到两个提示词", async () => {
+    fixture("hold-variants", video);
+    const firstShotUrl = await ev("location.href");
+    await chooseShot(2);
+    const member = await until(() => ev(`document.querySelector('[aria-label="出镜人物"] input:checked')?.parentElement.innerText.trim()`), "扶车人物");
+    await ev(`[...document.querySelectorAll("details")].find(d=>d.querySelector("summary")?.innerText==="查看最终生成提示词").open=true`);
+    for (const [variant, label, prompt] of [
+      ["push", "同向双手扶车把", "facing the bike's direction"],
+      ["front", "车头前双手扶车把", "stands at the front wheel facing the bike"],
+      ["grip-seat", "一手扶车把、一手扶车座", "one hand on the near handlebar grip and the other on the saddle"],
+      ["one-hand", "单手扶车把", "one hand on the near handlebar grip and the free arm relaxed"],
+    ]) {
+      await select(label, `select[aria-label="${member}的动作"]`);
+      await until(() => ev(`!!document.querySelector(${q(`[data-hold-variant="${variant}"]`)})`), label + "已摆好");
+      await modelReady();
+      await ev('document.querySelector("canvas[data-world]").scrollIntoView({block:"center"})');
+      await picture(`20-扶车-${variant}.png`);
+      await until(() => ev(`["第一张画面提示词", "视频提示词"].every(label =>
+        (document.querySelector('textarea[aria-label="'+label+'"]')?.value ?? "").split("Occasion rule")[0].split("\\n").some(line =>
+          /^Person \\d+:/.test(line) && line.includes(${q(prompt)})))`), label + "已同步到提示词");
+    }
+    await click("保存这一镜");
+    await has("下一步，看成片");
+    await shotSaved();
+    await cdp("Page.navigate", { url: firstShotUrl });
+    await until(() => ev(`location.href===${q(firstShotUrl)} && document.querySelector(${q(nav + " button:first-child")})?.getAttribute("aria-current")==="true"`), "回到已保存的第 1 镜");
+  });
   await check("先显示完整报价；超试用额度不能确认；取消后零任务零消费", async () => {
+    await modelReady();
+    await click("一键摆好");
+    await click("保存这一镜");
+    await has("这一镜的摆位已保存");
     await until(() => ev(`document.querySelector('nav[aria-label="制作步骤"] a[href*="step=3"]')?.click() || location.search.includes("step=3")`), "成片步骤");
     await click("确认三维构图");
     await click("查看第一张画面的价格");

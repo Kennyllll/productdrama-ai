@@ -85,6 +85,8 @@ import { currentCameraExport } from "@/lib/camera-greybox";
 import { noviceStageConfig, stageNoviceShot } from "@/lib/novice-stage-repo";
 import { noviceCameraOf, noviceCameraText } from "@/lib/novice-draft";
 import { NOVICE_AUTO_STAGE, noviceStageItems } from "@/lib/novice-stage";
+import { noviceStagePose } from "@/lib/novice-contact";
+import { holdHasContact } from "@/lib/novice-holds";
 import { stageSamples } from "@/lib/stage-consistency";
 import { REFERENCE_VIDEO_MODEL, REFERENCE_VIDEO_RESOLUTION, referenceVideoInput, referenceVideoPrice } from "@/lib/reference-video";
 import { figuresOf, KB002_RIG, RIDE_KINDS, rideKindOf } from "@/lib/figures";
@@ -2239,10 +2241,11 @@ async function prepare(videoId: string, shotId: string, kind: JobKind, seconds: 
         const groundBlock = v.studioProductOnly && !shotHasPeople(s) ? "" : productGroundBlock(l, len);
         if (groundBlock) throw new Error(groundBlock);
       }
-      const pose = { ...l, figures: figuresOf(l), bikeYaw: l.bikeYaw ?? 0, bikeLift: l.bikeLift ?? 0, bikePitch: l.bikePitch ?? 0, bikeRoll: l.bikeRoll ?? 0, bikeGround: l.bikeGround ?? 0 };
+      const pose = noviceStagePose(l);
       const rig = rigOf(v);
-      if (pose.figures.some((f) => !f.onProduct && wantsGrip(f) && gripCount(f, pose, rig) < (gripsBoth(f) ? 2 : 1)))
-        throw new Error("有人写了扶车把，但手还够不到握把：打开 3D，把人移近或调整姿势，再保存构图。");
+      if (pose.figures.some((f) => !f.onProduct && (f.bikeHold ? !holdHasContact(f, pose, rig) :
+        wantsGrip(f) && gripCount(f, pose, rig) < (gripsBoth(f) ? 2 : 1))))
+        throw new Error("人物的手没有碰到所选的握把或车座：打开 3D，调整姿势后再保存构图。");
     }
   }
   if (kind === "video" && s.hook?.selfie && !s.hook.line?.trim()) throw new Error("对镜台词必填：在「生成视频」旁边填");

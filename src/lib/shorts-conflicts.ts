@@ -3,6 +3,7 @@ import type { SetLayout } from "@/lib/production-repo";
 import { figureDims, figuresOf, type ProductRig } from "@/lib/figures";
 import type { Conflict, ShortShot } from "@/lib/shorts";
 import { figureInFrame, handContacts } from "@/lib/shorts-blocking";
+import { holdHasContact, HOLD_OPTIONS } from "@/lib/novice-holds";
 import { BACK_CAM, FACE_RE, productView } from "@/lib/shorts-set";
 import { stripNeg } from "@/lib/shorts-sync";
 import { adultTooClose, GRIP_RE as GRIP, gripCount, gripHandlebar, gripsBoth, SEAT_RE as SEAT, touchSeat, type StagePose } from "@/lib/stage-rules";
@@ -69,6 +70,10 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
     if (!ride && /蹲/.test(a) && !crouched(f)) fig(`${who}的动作写了蹲，3D 人偶不是蹲姿`);
     if (!ride && /坐/.test(a) && !RIDE_ZH.test(a) && f.pose !== "sit") fig(`${who}的动作写了坐，3D 人偶不是坐姿`);
     if (!ride && rig && l.bike) {
+      if (f.bikeHold) {
+        if (!holdHasContact(f, l as unknown as StagePose, rig)) fig(`${who}的动作写扶车，3D 里的手没有碰到所选位置`);
+        return;
+      }
       const grips = gripCount(f, l as unknown as StagePose, rig);
       if ((GRIP.test(a) || GRIP.test(f.actionEn ?? "")) && grips < (gripsBoth(f) ? 2 : 1)) fig(`${who}的动作写扶车把，3D 里手没碰到车把`);
       else if ((SEAT.test(a) || SEAT.test(f.actionEn ?? "")) && !handContacts(f, l, rig).includes("seat")) fig(`${who}的动作写扶车座，3D 里手没碰到车座`);
@@ -80,6 +85,7 @@ export function promptConflicts(s: Pick<ShortShot, "layout" | "description" | "f
 
 /** 3D 做得到的动作（给 AI 写错的动作兜底）：骑车的坐座椅握车把，旁边的人按姿势站 / 蹲 / 坐着看 */
 export function safeAction(f: ReturnType<typeof figuresOf>[number], l: SetLayout, rig: ProductRig | null | undefined): { action: string; actionEn: string } {
+  if (f.bikeHold && rig && holdHasContact(f, l as unknown as StagePose, rig)) return { action: HOLD_OPTIONS[f.bikeHold].label, actionEn: HOLD_OPTIONS[f.bikeHold].en };
   if (f.onProduct && l.bike)
     return rig?.footY !== undefined
       ? { action: "坐在座椅上，双手握车把，双脚踩在脚踏上", actionEn: "sitting on the saddle, both hands on the handlebar grips, both feet on the pedals" }

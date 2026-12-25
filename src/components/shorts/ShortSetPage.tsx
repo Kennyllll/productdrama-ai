@@ -27,7 +27,7 @@ import { NoviceStage } from "@/components/novice/NoviceStage";
 import { NOVICE_AUTO_STAGE, noviceStageItems } from "@/lib/novice-stage";
 import { noviceStageConfig, stageNoviceShot } from "@/lib/novice-stage-repo";
 import { noviceBeat } from "@/lib/novice-draft";
-import { noviceHandAdjusted, noviceMissingContact } from "@/lib/novice-contact";
+import { noviceHandAdjusted, noviceMissingContact, noviceNeedsNaturalHold } from "@/lib/novice-contact";
 
 export interface ShortSetPageProps {
   params: Promise<{ id: string; videoId: string }>;
@@ -165,6 +165,8 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
     const config = noviceStageConfig(v);
     const contactFailed = new Set(v.shots.filter(({ layout }) =>
       config.rideKind !== "other" && layout && noviceMissingContact(layout, config.rig)).map((s) => s.id));
+    const postureFailed = new Set(v.shots.filter(({ layout }) =>
+      config.rideKind !== "other" && layout && !noviceHandAdjusted(layout) && noviceNeedsNaturalHold(layout, config.rig)).map((s) => s.id));
     const eligible = shots.filter((s) => !carIds.has(s.code));
     const selected = shots.find((s) => s.code === sp.shot) ?? eligible.find((s) => !s.locked && s.needsCapture)
       ?? eligible.find((s) => !s.locked) ?? eligible[0] ?? shots[0];
@@ -175,19 +177,20 @@ export default async function ShortSetPage({ params, searchParams, novice }: Sho
     const saved = selected.edited;
     const failed = contactFailed.has(story.id);
     const handAdjusted = noviceHandAdjusted(story.layout);
-    const autoRepair = story.stage === "draft" && failed && !handAdjusted && auto !== null && !noviceMissingContact(auto, config.rig);
+    const autoRepair = story.stage === "draft" && (failed || postureFailed.has(story.id)) && !handAdjusted && auto !== null && !noviceMissingContact(auto, config.rig);
     const stage = autoRepair || story.stage === "draft" && auto && !story.compFile && (!saved || saved.source === NOVICE_AUTO_STAGE) ? auto : saved;
     const people = (castOf(v.families, story.family ?? 1)?.members ?? []).map(({ id, name }) => ({ id, name }));
     const items = v.studioProductOnly ? {} : sceneItems;
     const keepGround = !v.studioProductOnly || Boolean((selected.edited ?? auto)?.figures?.length);
     return <NoviceStage key={selected.code} projectId={id} videoId={videoId} selected={selected.code}
-      shot={carIds.has(selected.code) ? undefined : { ...selected, edited: stage, needsCapture: selected.needsCapture || failed, original: auto ?? selected.original, noviceAuto: auto ?? undefined,
-        ...(failed ? { refs: selected.refs?.filter((ref) => ref.label !== "已保存的 3D 构图"), cameraExport: undefined } : {}) }}
-      legacyContact={failed ? autoRepair ? "auto" : "manual" : undefined}
+      shot={carIds.has(selected.code) ? undefined : { ...selected, edited: stage, needsCapture: selected.needsCapture || failed || autoRepair, original: auto ?? selected.original, noviceAuto: auto ?? undefined,
+        ...(failed || autoRepair ? { refs: selected.refs?.filter((ref) => ref.label !== "已保存的 3D 构图"), cameraExport: undefined } : {}) }}
+      legacyContact={failed ? autoRepair ? "auto" : "manual" : autoRepair ? "posture" : undefined}
       story={story} people={people}
       shots={v.shots.map((s, i) => ({ code: s.id, label: `第 ${i + 1} 镜 · ${noviceBeat(s.beat)}`,
         status: carIds.has(s.id) ? "不用摆位" : s.stage !== "draft" ? STAGE_LABELS[s.stage] :
           contactFailed.has(s.id) ? noviceHandAdjusted(s.layout) ? "待修正" : "待重新保存" :
+          postureFailed.has(s.id) ? "待重新保存" :
           !shots[i].needsCapture ? "已保存" : !s.layout || s.layout.source === NOVICE_AUTO_STAGE ? NOVICE_AUTO_STAGE : "待保存" }))}
       sceneItems={items} noviceKeepGround={keepGround}
       glbUrl={model ? `/api/models/${model.id}` : null}

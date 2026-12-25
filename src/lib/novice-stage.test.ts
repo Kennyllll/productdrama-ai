@@ -1,13 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { figuresOf, KB002_RIG } from "@/lib/figures";
+import { BIKE_HOLDS, cleanFigures, estimateRig, figuresOf, KB002_RIG } from "@/lib/figures";
 import { draftNoviceShots, noviceStory } from "@/lib/novice-draft";
 import { NOVICE_AUTO_STAGE, noviceStageItems, noviceStageLayout } from "@/lib/novice-stage";
 import { noviceMotionIssues, noviceStagePose } from "@/lib/novice-contact";
+import { HOLD_OPTIONS, holdHasContact, holdPosture, naturalHold } from "@/lib/novice-holds";
+import { blockingText } from "@/lib/shorts-blocking";
 import { noviceActionKeys, NOVICE_ACTIONS } from "@/lib/novice-framing";
 import { activeItems, newItem, presetScenes } from "@/lib/shorts-scenes";
 import { productPresentation } from "@/lib/shorts-set";
 import { gripCount, touchesSeat, unsupportedBalanceBike } from "@/lib/stage-rules";
+
+test("novice hold variants are balanced across sizes, persist, and describe their actual contacts", () => {
+  const cast = [{ id: "child", name: "Leo", kind: "child" as const, h: 1.02 }];
+  for (const [length, height, width] of [[.70, .50, .35], [.78, .53, .36], [.82, .59, .40]]) {
+    const rig = estimateRig(length, width, height, "balance");
+    for (const variant of BIKE_HOLDS) {
+      const [shot] = draftNoviceShots([{ beat: "开场画面", description: `Leo ${HOLD_OPTIONS[variant].label}。`, camera: "中景，固定机位", useSeconds: 5, caption: "" }], () => "holds");
+      const layout = noviceStageLayout(shot, 0, { cast, offCamera: [], items: [], rig, rideKind: "balance", length, width, height, studio: false });
+      const d = noviceStagePose(layout);
+      const f = d.figures[0];
+      const posture = holdPosture(f, rig);
+      const tag = `${variant}/${length}: ${f.bikeHold}; ${JSON.stringify(posture)}`;
+      const expected = variant === "push" && length === .82 ? "front" : variant;
+      assert.equal(f.bikeHold, expected, tag);
+      assert.ok(naturalHold(posture), tag);
+      assert.ok(holdHasContact(f, d, rig), tag);
+      assert.equal(noviceMotionIssues(layout, rig, [length, height, width]).overlap.size, 0, tag);
+      assert.equal(cleanFigures([f])?.[0]?.bikeHold, expected, tag);
+      assert.ok(blockingText(layout, rig, true, () => "Leo").split("\n")[0].includes(HOLD_OPTIONS[expected].en), tag);
+    }
+  }
+});
 
 test("novice staging hides generic toys without removing furniture or authored props from the scene", () => {
   const { items } = presetScenes()[0];

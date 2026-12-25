@@ -13,10 +13,11 @@ import { newItem, occasionRule, presetScenes } from "../src/lib/shorts-scenes";
 import { addLedgerEntry, createShortVideo, finalPath, getShortVideo, getShortVideoAny, insertJob, listNoviceShortVideos, listShortVideos, saveJobOutput, saveShortVideo, updateJob, videoDir } from "../src/lib/shorts-repo";
 import { draftNoviceShots } from "../src/lib/novice-draft";
 import { MOVES, productPresentation } from "../src/lib/shorts-set";
-import { figuresOf } from "../src/lib/figures";
+import { BIKE_HOLDS, figuresOf } from "../src/lib/figures";
 import { noviceStageConfig } from "../src/lib/novice-stage-repo";
 import { noviceMissingContact, noviceMotionIssues, noviceStagePose } from "../src/lib/novice-contact";
 import { noviceStageLayout } from "../src/lib/novice-stage";
+import { HOLD_OPTIONS, holdHasContact, holdPosture, naturalHold } from "../src/lib/novice-holds";
 import { NOVICE_ACTIONS, noviceActionKeys } from "../src/lib/novice-framing";
 import { gripCount, unsupportedBalanceBike } from "../src/lib/stage-rules";
 import { hasChineseSpeech } from "../src/lib/short-speech";
@@ -77,6 +78,32 @@ if (mode === "verify") {
     }
     assert.equal(cases, 504);
   }
+} else if (mode === "hold-variants") {
+  const v = getShortVideo(videoId)!;
+  const cfg = noviceStageConfig(v);
+  assert.ok(cfg.model && Math.abs(cfg.height - .529) < .002, "real KB002 GLB height");
+  const cast = [{ id: "child", name: "Leo", kind: "child" as const, h: 1.02 }];
+  let cases = 0;
+  for (const scale of [.9, 1, 1.1]) {
+    const dims = [cfg.length * scale, cfg.height * scale, cfg.width * scale] as const;
+    const [length, height, width] = dims;
+    const rig = { seatBack: cfg.rig.seatBack * scale, seatY: cfg.rig.seatY * scale,
+      gripX: cfg.rig.gripX * scale, gripY: cfg.rig.gripY * scale, gripFwd: cfg.rig.gripFwd * scale,
+      footX: cfg.rig.footX * scale, footFwd: cfg.rig.footFwd * scale };
+    for (const variant of BIKE_HOLDS) {
+      const l = noviceStageLayout({ ...v.shots[0], description: `Leo ${HOLD_OPTIONS[variant].label}`, noviceCast: undefined }, 0,
+        { ...cfg, length, height, width, rig, cast, offCamera: [], items: [], studio: false });
+      const d = noviceStagePose(l);
+      const f = d.figures[0];
+      const posture = holdPosture(f, rig);
+      const tag = `${variant} × ${scale}: ${f.bikeHold}; ${JSON.stringify(posture)}`;
+      assert.equal(f.bikeHold, variant, tag);
+      assert.ok(naturalHold(posture) && holdHasContact(f, d, rig), tag);
+      assert.deepEqual(noviceMotionIssues(l, rig, dims), { overlap: new Set(), lostGrip: new Set() }, tag);
+      cases++;
+    }
+  }
+  assert.equal(cases, 12);
 } else if (mode === "legacy-auto" || mode === "legacy-manual") {
   const v = getShortVideo(videoId)!;
   const s = v.shots[1];

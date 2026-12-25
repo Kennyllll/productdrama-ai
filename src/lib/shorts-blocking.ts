@@ -2,6 +2,8 @@
 import type { SetLayout } from "@/lib/production-repo";
 import { figureDims, figuresOf, handReach, presetPose, rideOf, type FigureSpec, type P3, type ProductRig } from "@/lib/figures";
 import { facingText } from "@/lib/shorts-set";
+import { noviceStagePose } from "@/lib/novice-contact";
+import { HOLD_OPTIONS, holdHasContact } from "@/lib/novice-holds";
 
 type V3 = [number, number, number];
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -204,7 +206,8 @@ export function stagedCastSummary(l: SetLayout | null | undefined, nameOf: (id: 
     const hands = handContacts(f, l, rig);
     const contact = hands.includes("grip") ? (hands.every((h) => h === "grip") ? "双手扶车把" : "单手扶车把")
       : hands.includes("seat") ? "扶车座" : hands.includes("back") ? "扶座椅靠背" : "";
-    const action = f.onProduct && l.bike ? "骑车" : [side ? `${pose}在${side}` : `${pose}在画面中`, f.action || contact].filter(Boolean).join("，");
+    const hold = f.bikeHold && rig && holdHasContact(f, noviceStagePose(l), rig) ? HOLD_OPTIONS[f.bikeHold].label : "";
+    const action = f.onProduct && l.bike ? "骑车" : [side ? `${pose}在${side}` : `${pose}在画面中`, hold || f.action || contact].filter(Boolean).join("，");
     return `${name}（${action}）`;
   }).join(" · ");
 }
@@ -260,16 +263,17 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
     const kind = f.kind === "adult" ? "an adult" : "a small child";
     const name = nameOf?.(f.memberId);
     const who = name ? `${name} (${kind})` : kind;
+    const hold = f.bikeHold && rig && holdHasContact(f, noviceStagePose(l), rig) ? HOLD_OPTIONS[f.bikeHold].en : "";
     if (!figureInFrame(f, l)) {
       // 特写里人在画面外、手扶着车：只有手伸进画面，不算画面里的人
       if (handContacts(f, l, rig).some(Boolean)) {
         hands.push(k + 1);
-        return void out.push(`Only the hands and forearms of person ${k + 1} (${who}) reach into the frame${f.actionEn ? `, ${f.actionEn}` : ""}; the rest of their body is outside the frame.`);
+        return void out.push(`Only the hands and forearms of person ${k + 1} (${who}) reach into the frame${hold || f.actionEn ? `, ${hold || f.actionEn}` : ""}; the rest of their body is outside the frame.`);
       }
       return void out.push(`Person ${k + 1} (${who}) is outside the frame.`);
     }
     let rel = "";
-    const facts = bodyFacts(f, l, rig);
+    const facts = hold ? "" : bodyFacts(f, l, rig);
     if (l.bike && !(f.onProduct && l.bike)) {
       const pb = proj([l.bike[0], l.bike[1], 0.3]);
       const dist = Math.hypot(x - l.bike[0], y - l.bike[1]);
@@ -277,13 +281,13 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
       rel = `, ${side} the product, about ${dist.toFixed(1)} m from it`;
       // 离得近（尤其手扶车）时生图模型常画成跨在车上：写死不骑不跨；稍远只提一句，省提示词字数
       const touching = handContacts(f, l, rig).some(Boolean);
-      if (dist < 0.8) rel += touching || dist < 0.4 ? ", beside it, not sitting on, riding or straddling it (not between their legs)" : ", not riding it";
+      if (dist < 0.8) rel += hold ? ", not riding it" : touching || dist < 0.4 ? ", beside it, not sitting on, riding or straddling it (not between their legs)" : ", not riding it";
       if (dist < 0.8 && rig && (f.custom?.handL || f.custom?.handR) && !touching) rel += ", hands not touching it";
     }
     const cut = head.ny > 1 ? " (head cropped by the top edge)" : feet.ny < -1 ? " (feet cropped by the bottom edge)" : "";
     // 没写动作也没拖手脚时，“standing / sitting on the ground” 已经在 facts 里，不重复
     const plain = !f.actionEn && !f.custom && ["stand", "sit", "crouch"].includes(effPose(f));
-    const act = [plain && facts ? "" : doing(f, l, rig, still), facts].filter(Boolean).join(", ");
+    const act = hold || [plain && facts ? "" : doing(f, l, rig, still), facts].filter(Boolean).join(", ");
     out.push(`Person ${k + 1}: ${who}, ${act}, ${facingWord(f, l)}, in the ${hPos(feet.nx)} of the frame, about ${feet.z.toFixed(1)} m from the camera${rel}${cut}${f.custom && !f.actionEn ? "; arms and legs exactly as posed in the 3D blocking" : ""}.`);
   });
   if (still && figs.some((f) => !f.onProduct && handContacts(f, l, rig).includes("grip"))) out.push("Handlebar points straight ahead, square to the front wheel, not turned: its crossbar is parallel to the rear axle and the stem meets it at its middle.");
@@ -298,5 +302,5 @@ export function blockingText(l: SetLayout | null | undefined, rig?: ProductRig |
 export function blockingKey(l: SetLayout | null | undefined): string {
   if (!l) return "";
   const r = (n: number) => Math.round(n * 20) / 20;
-  return JSON.stringify([l.lens, l.camPos.map(r), l.lookAt.map(r), l.bike?.map(r), Math.round(l.bikeYaw ?? 0), r(l.bikeLift ?? 0), Math.round(l.bikePitch ?? 0), Math.round(l.bikeRoll ?? 0), figuresOf(l).map((f) => [f.kind, f.pose, f.action ?? "", f.onProduct, r(f.dx), r(f.dy), Math.round(f.yaw), f.custom ?? null])]);
+  return JSON.stringify([l.lens, l.camPos.map(r), l.lookAt.map(r), l.bike?.map(r), Math.round(l.bikeYaw ?? 0), r(l.bikeLift ?? 0), Math.round(l.bikePitch ?? 0), Math.round(l.bikeRoll ?? 0), figuresOf(l).map((f) => [f.kind, f.pose, f.action ?? "", f.onProduct, r(f.dx), r(f.dy), Math.round(f.yaw), f.custom ?? null, ...(f.bikeHold ? [f.bikeHold] : [])])]);
 }

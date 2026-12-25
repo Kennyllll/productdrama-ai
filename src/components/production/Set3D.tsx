@@ -11,10 +11,10 @@ import type { SetLayout, SetMove, SetProp } from "@/lib/production-repo";
 import { frameShot, MOVES } from "@/lib/shorts-set";
 import { autoFrameNovice, frameNoviceLayout, NOVICE_ACTIONS, NOVICE_MOVE_DESCRIPTIONS, noviceActionKeys, noviceActionOf, noviceCameraPreset } from "@/lib/novice-framing";
 import { dragSceneObject, type HandleObject, type SceneHandle } from "@/lib/novice-handles";
-import { noviceMotionIssues, noviceMotionPose, noviceStagePose, noviceWantsGrip } from "@/lib/novice-contact";
+import { noviceMissingContact, noviceMotionIssues, noviceMotionPose, noviceStagePose } from "@/lib/novice-contact";
 import { alignCameraStart, cameraDuration, cameraFrameCount, cameraFrameSize, cameraPose, cameraPreset, cameraStart, cleanCameraPath, MAX_CAMERA_BATCH, MAX_CAMERA_KEYS, MAX_CAMERA_UPLOAD, rebaseCameraPath, sampleCamera, type CameraPath, type CameraPose } from "@/lib/camera-path";
 import type { SceneItem } from "@/lib/shorts-scenes";
-import { gripCount, itemAt, itemLabel, roomBox, touchesSeat, wallBetween, wantsSeat } from "@/lib/stage-rules";
+import { gripCount, itemAt, itemLabel, roomBox, wallBetween } from "@/lib/stage-rules";
 import { buildFigure, buildScene } from "@/components/shorts/scene-mesh";
 import { estimateRig, figuresOf, KB002_RIG, rideOf, type FigureSpec, type ProductRig, type RideKind } from "@/lib/figures";
 import { OP_POSES, parseOp } from "@/lib/shorts-operator";
@@ -1146,10 +1146,9 @@ export function Set3D({
   const currentAction = noviceActionOf(motionKeys);
   const contact = novice ? noviceStagePose(layout) : null;
   const motionIssues = novice ? noviceMotionIssues(layout, rigUse, dims) : null;
-  const holder = contact?.figures.some((f) => gripCount(f, contact, rigUse) === 2 && !motionIssues?.lostGrip.has(f.id) && !motionIssues?.overlap.has(f.id));
+  const holder = contact && !noviceMissingContact(layout, rigUse) && contact.figures.some((f) => gripCount(f, contact, rigUse) > 0 && !motionIssues?.lostGrip.has(f.id) && !motionIssues?.overlap.has(f.id));
   const productPose = target === "product" && contact?.bike ? contact.figures.some((f) => f.onProduct) ? "骑行" : holder ? "扶住车把" : "" : "";
-  const missingGrip = rideKind !== "other" && contact?.bike && contact.figures.some((f) =>
-    noviceWantsGrip(f) ? gripCount(f, contact, rigUse) < 2 : wantsSeat(f) && !touchesSeat(f, contact, rigUse));
+  const missingGrip = novice && rideKind !== "other" && noviceMissingContact(layout, rigUse);
   const currentMove = shot.selfie ? "static" : layout.move?.kind ?? "";
   const selectedFigure = figuresOf(layout).find((f) => `figure:${f.id}` === selectedObject);
   const selectedLabel = selectedObject === "camera" ? "相机" : selectedObject === "product" ? "产品" : selectedFigure?.kind === "adult" ? "大人" : "小孩";

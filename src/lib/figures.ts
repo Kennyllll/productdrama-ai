@@ -40,6 +40,9 @@ export const JOINTS = [
 ] as const;
 export type JointId = (typeof JOINTS)[number]["id"];
 
+export const BIKE_HOLDS = ["push", "front", "grip-seat", "one-hand"] as const;
+export type BikeHold = (typeof BIKE_HOLDS)[number];
+
 export interface FigureSpec {
   id: string;
   kind: FigureKind;
@@ -53,6 +56,7 @@ export interface FigureSpec {
   /** 面朝方向：北 = 0°，东 = 90° */
   yaw: number;
   custom?: PoseTargets;
+  bikeHold?: BikeHold;
   /** 用户写的这个人在做什么（中文原话）；提示词里的动作只来自这里 */
   action?: string;
   /** action 的英文，保存时自动翻译 */
@@ -181,6 +185,7 @@ export function cleanFigures(v: unknown): FigureSpec[] | undefined {
         ...(typeof x.lift === "number" && Number.isFinite(x.lift) ? { lift: num(x.lift, 0, 3, 0) } : {}),
         yaw: num(x.yaw, -360, 360, 0),
         ...(Object.keys(custom).length ? { custom } : {}),
+        ...(BIKE_HOLDS.includes(x.bikeHold as BikeHold) ? { bikeHold: x.bikeHold as BikeHold } : {}),
         ...(typeof x.action === "string" && x.action.trim()
           ? { action: x.action.trim().slice(0, 200), ...(typeof x.actionEn === "string" && x.actionEn.trim() ? { actionEn: x.actionEn.trim().slice(0, 400) } : {}) }
           : {}),

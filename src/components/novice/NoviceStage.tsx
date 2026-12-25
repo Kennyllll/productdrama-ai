@@ -13,7 +13,8 @@ import type { SceneItem } from "@/lib/shorts-scenes";
 import { noviceHref } from "@/lib/novice-flow";
 import { noviceError } from "@/lib/novice-error";
 import { askConfirm } from "@/components/ConfirmHost";
-import { noviceHandAdjusted, noviceMissingContact, repairNoviceGrip } from "@/lib/novice-contact";
+import { noviceHandAdjusted, noviceMissingContact, noviceWantsGrip, repairNoviceGrip } from "@/lib/novice-contact";
+import { HOLD_OPTIONS, requestedHold } from "@/lib/novice-holds";
 import { stagedCastSummary } from "@/lib/shorts-blocking";
 
 type SetProps = Pick<ComponentProps<typeof Set3D>, "sceneItems" | "glbUrl" | "productSize" | "productLengthCm" | "productLen" | "productWidth" | "productHeight" | "rig" | "noviceKeepGround" | "rideKind">;
@@ -23,7 +24,7 @@ const actions = ["按故事摆位", "站在产品旁看产品", "蹲在产品旁
 export function NoviceStage({ projectId, videoId, shot, shots, story, people, selected, legacyContact, ...props }: SetProps & {
   projectId: string; videoId: string; shot?: SetShot; selected: string; shots: { code: string; label: string; status: string }[];
   story: ShortShot; people: { id: string; name: string }[];
-  legacyContact?: "auto" | "manual";
+  legacyContact?: "auto" | "manual" | "posture";
 }) {
   const router = useRouter();
   const [dirty, setDirty] = useState(false);
@@ -148,6 +149,7 @@ export function NoviceStage({ projectId, videoId, shot, shots, story, people, se
     {error ? <p role="alert" className="nv-error">{error}</p> : null}
     {!contactRepaired && legacyContact === "manual" && !shot?.locked ? <button type="button" className="nv-button" disabled={busy || needsStage} onClick={repairContact}>这一镜人没扶到车，点此修正</button> : null}
     {legacyContact === "auto" ? <p className="nv-sub">旧摆位里人物的手没有碰到车，已重新摆好。请保存这一镜以更新构图。</p> : null}
+    {legacyContact === "posture" ? <p className="nv-sub">已把旧扶车姿势换成更自然的站姿。请保存这一镜以更新构图。</p> : null}
     {shot ? <details open className="nv-card"><summary>这一镜的故事与人物</summary>
       <fieldset disabled={Boolean(shot.locked) || busy} className="space-y-2">
         <label className="grid">要拍的画面<textarea rows={3} maxLength={1200} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
@@ -159,11 +161,20 @@ export function NoviceStage({ projectId, videoId, shot, shots, story, people, se
         <div className="flex flex-wrap gap-3" aria-label="出镜人物">
           {people.map(({ id, name }) => {
             const entry = activeCast.find((f) => f.id === id);
+            const figure = layout?.figures?.find((f) => f.memberId === id);
+            const hold = figure?.bikeHold ? HOLD_OPTIONS[figure.bikeHold] : undefined;
+            const wanted = figure && noviceWantsGrip(figure) ? requestedHold(entry?.action || figure.action || "") ?? "front" : undefined;
+            const balanced = !wanted || wanted === figure?.bikeHold;
             return <div key={id} className="nv-row">
               <label><input type="checkbox" checked={Boolean(entry)} onChange={(e) => setCast(e.target.checked ? [...activeCast, { id, action: "" }] : activeCast.filter((f) => f.id !== id))} /> {name}</label>
-              {entry ? <select aria-label={`${name}的动作`} value={entry.action} onChange={(e) => setCast(activeCast.map((f) => f.id === id ? { ...f, action: e.target.value } : f))}>
+              {entry ? <div><select aria-label={`${name}的动作`} value={entry.action} onChange={(e) => setCast(activeCast.map((f) => f.id === id ? { ...f, action: e.target.value } : f))}>
                 {actions.map((a, i) => <option key={a} value={i ? a : ""}>{a}</option>)}
-              </select> : null}
+                {props.rideKind !== "other" && Object.values(HOLD_OPTIONS).map(({ label, hint }) => <option key={label} value={label}>{label} · {hint}</option>)}
+              </select>
+              {!needsStage && hold ? <p className="nv-sub" data-hold-variant={figure?.bikeHold}>{balanced ? "当前摆法：" : "原姿势够不到或站不稳，已改为："}{hold.label}。{hold.hint}。</p> :
+                !needsStage && props.rideKind !== "other" && layout?.bike && figure && noviceWantsGrip(figure) && !figure.custom ?
+                  <p className="nv-sub">这个身高和车的尺寸没有合适的扶车姿势，先让人物站在车旁。</p> : null}
+              </div> : null}
             </div>;
           })}
           {!activeCast.length ? <p className="nv-sub">没有出镜人物，只拍产品。</p> : null}
@@ -196,7 +207,7 @@ export function NoviceStage({ projectId, videoId, shot, shots, story, people, se
       {preview ? (["frame", "video"] as const).map((kind) => <div key={kind} className="grid gap-2">
         <label className="grid">{kind === "frame" ? "第一张画面" : "视频"} · {prompt?.[kind] ? "手动修改，不随摆位变化" : "自动同步"}
           <textarea aria-label={kind === "frame" ? "第一张画面提示词" : "视频提示词"} rows={7} maxLength={16000}
-            readOnly={Boolean(shot.locked)} value={prompt?.[kind] ?? preview[kind]} onChange={(e) => { setPrompt({ ...prompt, [kind]: e.target.value || undefined }); setStoryDirty(true); }} />
+            readOnly={Boolean(shot.locked)} value={prompt?.[kind] || preview[kind]} onChange={(e) => { setPrompt({ ...prompt, [kind]: e.target.value || undefined }); setStoryDirty(true); }} />
         </label>
         {prompt?.[kind] && !shot.locked ? <button type="button" className="nv-button" onClick={() => { setPrompt({ ...prompt, [kind]: undefined }); setStoryDirty(true); }}>恢复自动提示词</button> : null}
       </div>) : <p className="nv-sub">正在准备提示词…</p>}
